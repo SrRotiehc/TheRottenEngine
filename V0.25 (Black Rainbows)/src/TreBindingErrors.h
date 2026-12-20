@@ -16,7 +16,7 @@ static void tre_usage(PyObject *self, Buffer &buf) noexcept {
     else if (!strcmp(name, "loadModel") || !strcmp(name, "loadHud"))
         buf.put("Check the asset, coordinates and dimensions. ");
     else if (!strcmp(name, "pos") || !strcmp(name, "velocity"))
-        buf.put(q && !strncmp(q,"Hud.",4) ? "Use a pair of numbers. " : "Use three numbers. ");
+        buf.put_dstr(q && !strncmp(q,"Hud.",4) ? "Use a pair of numbers. " : "Use three numbers. ");
     else if (!strcmp(name, "attachTo"))
         buf.put("Pass a model or tre.camera as the target. ");
     else if (!strcmp(name, "loadVideo") || !strcmp(name, "loadAnimation"))

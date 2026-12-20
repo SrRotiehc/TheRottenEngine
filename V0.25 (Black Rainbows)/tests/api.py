@@ -1,0 +1,256 @@
+"""Call every public binding in a valid state. Discovery fails on untested additions."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import wave
+
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "Compilations"))
+import tre as e
+
+scopes = [e] + [v for k,v in vars(e).items() if not k.startswith("_") and isinstance(v,type)]
+public = {f.__qualname__ for cls in scopes for k,f in vars(cls).items()
+          if not k.startswith("_") and callable(f) and not isinstance(f,type)}
+tested = set()
+
+
+def call(function, *args, **kwargs):
+    result = function(*args, **kwargs)
+    tested.add(function.__qualname__)
+    return result
+
+
+def window():
+    assert isinstance(call(e.setGPU), list)
+    call(e.start, 320, 240, "TRE audit")
+    assert call(e.running)
+    call(e.setFPS, 0)
+    call(e.ver)
+    assert call(e.gpuName) and call(e.deltaTime) > 0
+    call(e.windowTitle, "Teste 雨")
+    assert call(e.windowTitle) == "Teste 雨"
+    call(e.windowIcon, str(root / "src/tre-icon.png"))
+    call(e.windowColor, (2,3,4))
+    call(e.windowResizable, True)
+    call(e.windowBordered, True)
+    call(e.windowLimits, (120,90), (960,720))
+    call(e.windowAspect, 4/3)
+    call(e.windowSize, 320,240)
+    assert call(e.windowSize) == (320,240)
+    call(e.windowAspect)
+    call(e.windowLimits)
+    call(e.windowPosition, 5,5)
+    assert len(call(e.windowPosition)) == 2
+    call(e.windowCenter)
+    assert 0 <= call(e.windowMonitor) < call(e.monitorCount)
+    call(e.windowMonitor, e.windowMonitor())
+    assert isinstance(call(e.displayModes),list)
+    assert 0 <= call(e.windowOpacity) <= 1
+    if sys.platform == "win32":
+        call(e.windowOpacity, .8)
+        assert abs(e.windowOpacity()-.8)<.01
+        call(e.windowOpacity, 1.)
+    call(e.windowAlwaysOnTop, False)
+    for action in [e.windowHide, e.windowShow, e.windowFocus, e.windowMaximize,
+                   e.windowRestore, e.windowMinimize, e.windowRestore]:
+        call(action)
+    assert isinstance(call(e.windowFocused),bool)
+    call(e.toggleFullscreen)
+    call(e.windowMode, "windowed")
+    assert call(e.windowMode)=="windowed"
+    primary = call(e.currentWindow)
+    secondary = call(e.createWindow, 180,120,"Second")
+    call(e.useWindow,secondary)
+    assert call(e.windowOpen,secondary) and e.currentWindow()==secondary
+    call(e.closeWindow,secondary)
+    assert call(e.windows)==[primary] and e.currentWindow()==primary
+    call(e.setResolution,192,128)
+    assert call(e.resolution)==(192,128)
+    call(e.setMouseCap,False)
+    call(e.setMouseGrab,False)
+    assert not call(e.mouseCap) and not call(e.mouseGrab)
+    for f in (e.mousePos,e.mousePosXY,e.mouseScroll):
+        assert len(call(f))==2
+    for f in (e.keyDown,e.keyPressed):
+        assert isinstance(call(f,"a"),bool)
+    for f in (e.mouseBTDown,e.mouseBTPressed):
+        assert isinstance(call(f,1),bool)
+    call(e.setWireframe,False)
+    call(e.setShade,(255,255,255))
+    call(e.setSmoothing,True)
+    assert call(e.smoothing)
+    for f in (e.setGpuSkinning,e.setInstancing,e.setHudBatching):
+        call(f,True)
+    call(e.loadLighting,str(root / "lighting.txt"))
+    call(e.setLighting,True)
+    c=e.camera
+    call(c.pos,0,0,5)
+    call(c.yaw,0)
+    call(c.pitch,0)
+    call(c.fov,60)
+    call(c.rotate,0,0)
+    assert call(c.point,5)==(0,0,0)
+
+
+def body(item,other,dims):
+    zero = (0,)*dims
+    call(item.addPhysics,gravity=False)
+    call(other.addPhysics,"static")
+    assert call(item.hasPhysics) and call(item.collidesWith,other)
+    assert isinstance(call(item.isGrounded),bool)
+    call(item.collision,False)
+    call(item.gravity,True)
+    assert not item.collision() and item.gravity()
+    call(item.force,zero)
+    call(item.velocity,zero)
+    call(item.applyImpulse,(1,)*dims)
+    assert item.velocity()==(1,)*dims
+    call(item.removePhysics)
+    other.removePhysics()
+
+
+def scene():
+    call(e.setPhysicsAuto,False)
+    call(e.setPhysicsAuto2D,False)
+    call(e.setGravity,(0,-10,0))
+    call(e.setGravity2D,(0,600))
+    assert call(e.getGravity)==(0,-10,0) and call(e.getGravity2D)==(0,600)
+    a=call(e.loadModel,"cube")
+    b=e.loadModel("cube")
+    h=call(e.loadHud,"square",size=(15,15))
+    k=e.loadHud("square")
+    body(a,b,3)
+    body(h,k,2)
+    call(e.stepPhysics,1/60)
+    call(e.stepPhysics2D,1/60)
+    for obj,dims in [(a,3),(h,2)]:
+        call(obj.pos,(0,)*dims)
+        call(obj.rotate,5)
+        call(obj.rotation,*([0]*dims if dims==3 else [0]))
+        call(obj.move,*([0]*dims))
+        call(obj.color,(200,180,80))
+        call(obj.smooth,False)
+        call(obj.transparent,False)
+        assert obj.pos()==(0,)*dims and obj.color()==(200,180,80)
+    for f in (a.lighting,a.receiveShadow,a.castShadow):
+        call(f,True)
+    call(a.scale,1)
+    assert len(call(a.axes))==3 and call(a.point,2)==(0,0,-2)
+    call(b.attachTo,a,1,rotation="copy")
+    assert call(b.isAttached)
+    call(b.attachmentRotation,"face")
+    call(b.detach)
+    assert not b.isAttached()
+    verts=call(a.vertices)
+    assert verts and call(a.triangles)
+    call(a.setVertex,0,verts[0])
+    call(a.setVertices,verts)
+    call(a.setMesh,[(-1,0,0),(1,0,0),(0,1,0)],[(0,1,2)])
+    call(a.resetMesh)
+    actor=e.loadModel(str(root/"Scout.gltf"))
+    assert "Head" in call(actor.nodes)
+    assert isinstance(call(actor.bones),list)
+    assert call(actor.nodeParent,"Beacon")=="Antenna"
+    call(actor.setNodeParent,"Beacon","Head")
+    call(actor.resetHierarchy)
+    call(actor.setNode,"Antenna",scale=(1,2,1))
+    assert len(call(actor.nodePosition,"Beacon"))==3
+    call(actor.resetNode)
+    call(a.addAnimation,"Jump",[{"time":0,"pos":(0,0,0)},{"time":1,"pos":(0,1,0)}])
+    assert "Jump" in call(a.animations)
+    call(a.playAnimation,"Jump")
+    assert call(a.animationLength)==1 and call(a.currentAnimation)=="Jump"
+    call(a.animationAuto,False)
+    call(a.animationSpeed,1)
+    call(a.animationTime,0)
+    call(a.updateAnimation,.25)
+    assert a.animationTime()==.25
+    call(a.pauseAnimation)
+    call(a.resumeAnimation)
+    assert call(a.isAnimationPlaying)
+    call(a.stopAnimation)
+    call(a.render)
+    call(b.renderInstances,[(-1,0,0),(1,0,0)])
+    call(h.size,(16,18))
+    call(h.opacity,.7)
+    call(h.pivot,(.5,.5))
+    assert len(call(h.imageSize))==2
+    line=e.loadHud("line",points=[(10,20),(90,30)])
+    call(line.thickness,3)
+    assert len(call(line.points))==2 and line.thickness()==3
+    call(h.render)
+    call(h.renderInstances,[(25,10),(45,10)],rotations=[30,75])
+    call(e.renderHuds,[line,k])
+    call(e.renderScene)
+    assert call(e.renderStats)["hudItems"]==5
+    call(e.flip)
+    call(h.unload)
+    call(a.unload)
+
+
+def media(folder):
+    path=folder/"ação.wav"
+    with wave.open(str(path),"wb") as file:
+        file.setparams((1,2,8000,0,"NONE",""))
+        file.writeframes(bytes(16000))
+    sound=call(e.loadSound,str(path))
+    assert call(sound.duration)==1
+    player=call(e.playSound,sound,loop=True)
+    call(e.setSoundVolume,player,.3)
+    call(e.setMasterVolume,.6)
+    assert call(e.getMasterVolume)==.6
+    call(e.pauseSound,player)
+    assert call(e.isSoundPaused,player)
+    call(e.resumeSound,player)
+    assert call(e.isSoundPlaying,player)
+    call(e.stopSound,player)
+    call(e.stopAllSounds)
+    call(sound.unload)
+    fontpath=Path(os.environ.get("WINDIR","C:/Windows"))/"Fonts/arial.ttf" if sys.platform=="win32" else Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    font=call(e.loadFont,str(fontpath),22)
+    assert call(font.size)==22
+    label=call(e.loadText,"A",font)
+    call(label.text,"Olá")
+    assert call(label.font) is font and label.text()=="Olá"
+    assert call(label.size)[0]>0
+    call(label.unload)
+    image=str(root/"src/tre-icon.png")
+    clip=call(e.loadAnimation,[image,image],fps=2)
+    assert call(clip.duration)==1 and call(clip.fps)==2
+    assert not call(clip.hasAudio)
+    call(clip.play,loop=True)
+    assert call(clip.looping) and call(clip.playing)
+    call(clip.pause)
+    assert call(clip.paused)
+    call(clip.volume,.25)
+    call(clip.seek,.5)
+    assert call(clip.time)==.5 and clip.volume()==.25
+    call(clip.resume)
+    call(clip.stop)
+    clip.unload()
+    film=folder/"vídeo.mov"
+    subprocess.run(["ffmpeg","-v","error","-nostdin","-filter_threads","1","-loop","1",
+                    "-framerate","5","-i",image,"-i",str(path),"-t","1","-c:v","qtrle",
+                    "-pix_fmt","argb","-c:a","pcm_s16le",str(film)],check=True,timeout=30)
+    video=call(e.loadVideo,str(film))
+    assert video.hasAudio() and video.duration()>0
+    video.play()
+    e.loadHud(video).render()
+    e.flip()
+    video.unload()
+
+
+window()
+try:
+    scene()
+    with tempfile.TemporaryDirectory() as folder:
+        media(Path(folder))
+    call(e.stop)
+    assert not e.running()
+finally:
+    call(e.quit)
+assert tested==public, (sorted(public-tested), sorted(tested-public))
+print("API_CALLS_OK",sys.version.split()[0],len(tested))

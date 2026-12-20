@@ -161,6 +161,7 @@ jobs:
             xvfb-run -a python$v -I -S -u -X faulthandler tests/formats.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/primitives.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/diagnostics.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/api.py
           done
           cd Compilations
           sha256sum -c SHA256SUMS
@@ -273,7 +274,14 @@ jobs:
           if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
             choco install ffmpeg --no-progress -y
           }
-          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/media.py
+          $mesa = "$env:RUNNER_TEMP/mesa/x64"
+          $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
+          foreach ($python in $pythons) {
+            foreach ($test in 'tests/media.py','tests/api.py') {
+              & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
+              if ($LASTEXITCODE) { throw "$test failed on $python" }
+            }
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: TRE-V0.25-Windows-x64
