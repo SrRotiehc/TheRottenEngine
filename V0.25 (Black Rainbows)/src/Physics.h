@@ -22,7 +22,7 @@ struct Body {
     std::size_t slot=0;
     Bounds local;
     const Type type;
-    bool sphere, gravity, sensor, collision=true;
+    bool sphere, gravity, sensor, collision=true, planar=false;
     double inverseMass, friction, restitution;
     Vec velocity{}, force{};
 

@@ -447,3 +447,4 @@ if "--events" in sys.argv:
     runpy.run_path(str(Path(__file__).parent/"tests"/"rendering.py"),run_name="__main__")
     runpy.run_path(str(Path(__file__).parent/"tests"/"regressions.py"),run_name="__main__")
     runpy.run_path(str(Path(__file__).parent/"tests"/"points.py"),run_name="__main__")
+    runpy.run_path(str(Path(__file__).parent/"tests"/"worlds.py"),run_name="__main__")
