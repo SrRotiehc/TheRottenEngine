@@ -29,8 +29,9 @@ jobs:
             3.12
       - name: Install build dependencies
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsdl2-dev libgl-dev zlib1g-dev nasm libturbojpeg0-dev libwebp-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth ffmpeg
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          sudo apt-get "${apt_options[@]}" update -qq
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends libsdl2-dev libgl-dev zlib1g-dev nasm libturbojpeg0-dev libwebp-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth ffmpeg
           python3.12 -m pip install nanobind==3.1.0
       - name: Restore the static import libraries
         id: formats
@@ -163,6 +164,12 @@ jobs:
           done
           cd Compilations
           sha256sum -c SHA256SUMS
+      - name: Measure simulation, submission and full-frame latency
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LP_NUM_THREADS: "3"
+          SDL_VIDEODRIVER: x11
+        run: xvfb-run -a python3.12 -ISBu tests/benchmark.py
       - name: Check the CPython stable ABI
         run: |
           python3.12 -m venv "$RUNNER_TEMP/audit"
@@ -256,6 +263,9 @@ jobs:
               if ($LASTEXITCODE) { throw "$test failed on $python" }
             }
           }
+      - name: Measure simulation, submission and full-frame latency
+        run: |
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/benchmark.py
       - uses: actions/upload-artifact@v6
         with:
           name: TRE-V0.25-Windows-x64
