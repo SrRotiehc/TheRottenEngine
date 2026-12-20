@@ -44,8 +44,8 @@ void queueInstance(const Submission& item,bool light) {
     auto& dst=instanceData.emplace_back();
     dst.clip=light?item.lightClip:item.cameraClip;
     for (int i=0;i<3;++i) {
-        for (int j=0;j<4;++j) dst.rows[i][j]=float(item.transform.m[4*j+i]);
-        for (int j=0;j<3;++j) dst.normal[i][j]=float(item.normal.m[4*i+j]);
+        for (int j=0;j<4;++j) dst.rows[i][j]=item.transform[4*j+i];
+        for (int j=0;j<3;++j) dst.normal[i][j]=item.normal[4*i+j];
         dst.rgb[i]=float(item.shade[i]*batch.color[i]*m.color[i]/255);
     }
 }

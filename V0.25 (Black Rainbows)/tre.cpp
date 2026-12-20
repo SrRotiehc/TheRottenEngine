@@ -331,7 +331,6 @@ struct Mat4{
     }
 };
 Mat4 matScale(double x,double y,double z){ Mat4 r; r.m[0]=x; r.m[5]=y; r.m[10]=z; return r; }
-Mat4 matTranslate(double x,double y,double z){ Mat4 r; r.m[12]=x; r.m[13]=y; r.m[14]=z; return r; }
 Mat4 matRotX(double deg){ double a=deg*pi_val/180.0, c=cos(a), s=sin(a); Mat4 r; r.m[5]=c; r.m[9]=-s; r.m[6]=s; r.m[10]=c; return r; }
 Mat4 matRotY(double deg){ double a=deg*pi_val/180.0, c=cos(a), s=sin(a); Mat4 r; r.m[0]=c; r.m[8]=s; r.m[2]=-s; r.m[10]=c; return r; }
 Mat4 g_proj; //perspective projection (rebuilt by applyProjection when the fov changes)
@@ -781,7 +780,7 @@ using ClipMatrix=std::array<float,16>;
 struct Submission {
     Model_set model;
     std::array<float,3> shade;
-    Mat4 transform,normal;
+    ClipMatrix transform,normal;
     ClipMatrix cameraClip,lightClip;
     bool visible,caster;
     GLuint sampler;
@@ -820,9 +819,8 @@ struct ShadowCache {
 // Separate conservative tests for the camera and the light. Project the
 // local bounds in homogeneous coordinates, without dividing by w. This also
 // works for rotated, nonuniform and near-plane crossing geometry.
-bool inVolume(const Mat4& clip,const phys::Bounds& box,ClipMatrix& out,
+bool inVolume(const ClipMatrix& out,const phys::Bounds& box,
               blue::ShadowRegion* region=nullptr) {
-    for (int i=0;i<16;++i) out[i]=float(clip.m[i]);
     double center[4],radius[4];
     for (int i=0;i<4;++i) {
         center[i]=out[i+12];
@@ -913,8 +911,8 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
     if (!countInstances) gl.UniformMatrix4fv(p.uMVP,1,GL_FALSE,(lightPass?item.lightClip:item.cameraClip).data());
     if (pass==1 || pass==2) {
         if (!countInstances) {
-            sendMatrix(p.uModel,item.transform);
-            sendMatrix(p.uNormal,item.normal);
+            gl.UniformMatrix4fv(p.uModel,1,GL_FALSE,item.transform.data());
+            gl.UniformMatrix4fv(p.uNormal,1,GL_FALSE,item.normal.data());
         }
         gl.Uniform1f(p.uStrength,m.receiveShadow && lighting.shadows ? lighting.strength : 0.f);
     }
@@ -1045,13 +1043,13 @@ void flushScene() {
 }
 
 void flushHud();
-void drawModel(Model_set& m,const anim::SkinBinding* layout,bool defer=false) {
-    if (!g_glAlive) return;
+bool prepareView(const Model_set& m) {
+    if (!g_glAlive) return false;
     // Keep background readback valid without locking the resolution on an empty draw.
-    if (!m.mesh) { clearFrame(); return; }
+    if (!m.mesh) { clearFrame(); return false; }
     flushHud();
     beginFrame();
-    if (m.blank && m.transparent) return;
+    if (m.blank && m.transparent) return false;
     if (g_camera.dirty) applyProjection();
     const auto& c=view.camera;
     if (view.active && (c.pos!=g_camera.pos || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch ||
@@ -1068,31 +1066,64 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout,bool defer=false) {
         view.active=view.opaque=true;
         view.lit=false;
     }
-    Mat4 rotation;
-    const auto axes=m.axes();
-    for (int col=0;col<3;++col)
-        for (int row=0;row<3;++row) rotation.m[4*col+row]=axes[col][row];
-    Mat4 model=matTranslate(m.pos[0]-c.pos[0],m.pos[1]-c.pos[1],m.pos[2]-c.pos[2])
-              *rotation*matScale(m.scale[0],m.scale[1],m.scale[2]);
-    ClipMatrix cameraClip{},lightClip{};
-    const auto& bounds=m.skin?m.skin->bounds:m.mesh->bounds;
-    bool visible=inVolume(view.vp*model,bounds,cameraClip);
-    blue::ShadowRegion region;
-    bool caster=lighting.needsMap() && m.castShadow && inVolume(view.lightVP*model,bounds,lightClip,&region);
-    if (!visible && !caster) return;
-    // Evaluate bounds before streaming. Keep offscreen poses pending until
-    // one copy needs them in the camera or light volume.
-    if (m.skin && m.skin->pending) m.skin->upload(*layout);
-    std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
-    Mat4 normal;
-    if (lighting.enabled) normal=rotation*matScale(1./m.scale[0],1./m.scale[1],1./m.scale[2]);
-    // Resolve the inherited setting now so queued draws keep their filter.
-    GLuint sampler=m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
-    scene.push_back({m,shade,model,normal,cameraClip,lightClip,visible,caster,sampler,region});
-    if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,m,m.color,shade,m.transparent,sampler,region});
-    view.lit|=visible && lighting.enabled && m.lit;
-    view.opaque&=!m.transparent;
-    if (!lighting.enabled && !defer) flushScene();
+    return true;
+}
+
+// The translation column is the only one that changes in a position-only
+// batch. Keep camera-relative projection in double until the final GPU cast.
+struct DrawBasis {
+    ClipMatrix model{},normal{},camera{},light{};
+    bool cast;
+    static void projectAxes(ClipMatrix& out,const Mat4& vp,const Mat4& basis) {
+        for (int col=0;col<12;col+=4)
+            for (int i=0;i<4;++i)
+                out[col+i]=float(vp.m[i]*basis.m[col]+vp.m[4+i]*basis.m[col+1]+vp.m[8+i]*basis.m[col+2]);
+    }
+    static void projectPosition(ClipMatrix& out,const Mat4& vp,const phys::Vec& p) {
+        for (int i=0;i<4;++i)
+            out[12+i]=float(vp.m[i]*p[0]+vp.m[4+i]*p[1]+vp.m[8+i]*p[2]+vp.m[12+i]);
+    }
+    explicit DrawBasis(const Model_set& m):cast(lighting.needsMap() && m.castShadow) {
+        const auto axes=m.axes();
+        Mat4 basis;
+        model[15]=normal[15]=1;
+        for (int col=0;col<3;++col) {
+            const double inv=1./m.scale[col];
+            for (int row=0;row<3;++row) {
+                const int i=4*col+row;
+                basis.m[i]=axes[col][row]*m.scale[col];
+                model[i]=float(basis.m[i]);
+                normal[i]=float(axes[col][row]*inv);
+            }
+        }
+        projectAxes(camera,view.vp,basis);
+        if (cast) projectAxes(light,view.lightVP,basis);
+    }
+    void submit(Model_set& m,const anim::SkinBinding* layout) {
+        phys::Vec pos;
+        for (int i=0;i<3;++i) pos[i]=m.pos[i]-view.camera.pos[i];
+        const auto& bounds=m.skin?m.skin->bounds:m.mesh->bounds;
+        projectPosition(camera,view.vp,pos);
+        const bool visible=inVolume(camera,bounds);
+        blue::ShadowRegion region;
+        if (cast) projectPosition(light,view.lightVP,pos);
+        const bool caster=cast && inVolume(light,bounds,&region);
+        if (!visible && !caster) return;
+        if (m.skin && m.skin->pending) m.skin->upload(*layout);
+        for (int i=0;i<3;++i) model[12+i]=float(pos[i]);
+        const std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
+        const GLuint sampler=m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
+        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region});
+        if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,m,m.color,shade,m.transparent,sampler,region});
+        view.lit|=visible && lighting.enabled && m.lit;
+        view.opaque&=!m.transparent;
+    }
+};
+
+void drawModel(Model_set& m,const anim::SkinBinding* layout) {
+    if (!prepareView(m)) return;
+    DrawBasis(m).submit(m,layout);
+    if (!lighting.enabled) flushScene();
 }
 
 //---------------- HUD: 2D images over the screen ----------------
@@ -2525,12 +2556,15 @@ NB_MODULE(tre,m){
             if (!m.data.mesh) throw std::runtime_error("Model was unloaded");
             m.syncPose();
             auto copy=m.data;
+            if (!prepareView(copy)) return;
+            std::optional<DrawBasis> basis;
             for (std::size_t i=0;i<positions.size();++i) {
                 copy.pos=positions[i];
                 if (colors) copy.color=(*colors)[i];
                 if (rotations) for (int k=0;k<3;++k) copy.rot[k]=float((*rotations)[i][k]);
                 if (scales) for (int k=0;k<3;++k) copy.scale[k]=float((*scales)[i][k]);
-                drawModel(copy,m.binding.get(),true);
+                if (!basis || rotations || scales) basis.emplace(copy);
+                basis->submit(copy,m.binding.get());
             }
             if (!lighting.enabled) flushScene();
         },py::arg("positions"),py::arg("rotations")=py::none(),
