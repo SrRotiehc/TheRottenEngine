@@ -120,3 +120,4 @@ FetchContent_Declare(tre_freetype
 FetchContent_MakeAvailable(tre_freetype)
 set_target_properties(freetype PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 target_link_libraries(tre PRIVATE freetype)
+include(cmake/BindingErrors.cmake)

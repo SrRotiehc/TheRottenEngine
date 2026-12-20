@@ -80,3 +80,18 @@ assert time.perf_counter() - started >= .065
 tre.setFPS(0)
 tre.quit()
 print("DIAGNOSTICS_OK", sys.version.split()[0])
+
+# Discover new functions on every run, counting inherited methods once.
+# An unexpected keyword must fail before any resource or window is touched.
+def public_api(module):
+    scopes = [module] + [v for k, v in vars(module).items()
+                         if not k.startswith("_") and isinstance(v, type)]
+    return {f.__qualname__: f for scope in scopes for k, f in vars(scope).items()
+            if not k.startswith("_") and callable(f) and not isinstance(f, type)}
+
+
+functions = public_api(tre)
+for qualified, function in functions.items():
+    expect(TypeError, [qualified, "tre_unknown_option"], function, tre_unknown_option=object())
+assert not tre.running()
+print("API_ERRORS_OK", sys.version.split()[0], len(functions))
