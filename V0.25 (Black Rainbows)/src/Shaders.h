@@ -93,12 +93,6 @@ vec3 surfaceNormal(out vec3 face) {
     return safeUnit(t*m.x+b*m.y+n*max(m.z,0.001));
 }
 
-// Shadow maps have power-of-two sides. Wrap the physical ring only
-// after clipping in logical coordinates. All three attachments use nearest.
-ivec2 shadowTexel(ivec2 pixel,int side) {
-    return (pixel+ivec2(uShadowOffset*float(side))) & ivec2(side-1);
-}
-
 // Depth comparison with a separable tent filter. The bias follows texel
 // size in world space, so changing shadow distance does not change its units.
 float visibility(vec3 q,vec3 face) {
@@ -117,8 +111,8 @@ float visibility(vec3 q,vec3 face) {
         vec2 w=max(vec2(0),float(uFilter)+0.5-abs(xy-p));
         float compare=z+dot(xy-p,slope)/size;
         // Clamp in the logical light volume before wrapping physical texels.
-        ivec2 pixel=ivec2(clamp(xy,vec2(0),vec2(size-1.0)));
-        sum+=w.x*w.y*float(compare>texelFetch(uDepth,shadowTexel(pixel,int(size)),0).r);
+        vec2 uv=(clamp(xy,vec2(0),vec2(size-1.0))+0.5)/size;
+        sum+=w.x*w.y*float(compare>texture(uDepth,fract(uv+uShadowOffset)).r);
         weight+=w.x*w.y;
     }
     return 1.0-uStrength*sum/max(weight,0.001);
@@ -130,7 +124,6 @@ vec3 bounce(vec3 q,vec3 n) {
     vec3 result=vec3(0);
     if (uIndirect<=0.0) return result;
     const int samples=12;
-    float size=float(textureSize(uDepth,0).x);
     vec2 axis=vec2(1,0);
     for (int i=0;i<samples;++i) {
         float r=(float(i)+0.5)/float(samples);
@@ -138,22 +131,22 @@ vec3 bounce(vec3 q,vec3 n) {
         vec2 offset=axis*r*uBounce;
         vec2 uv=q.xy+offset/(2.0*uRadius);
         if (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) continue;
-        vec2 pixel=min(floor(uv*size),vec2(size-1.0));
-        ivec2 texel=shadowTexel(ivec2(pixel),int(size));
-        float depth=texelFetch(uDepth,texel,0).r;
+        float size=float(textureSize(uDepth,0).x);
+        uv=(min(floor(uv*size),vec2(size-1.0))+0.5)/size;
+        offset=(uv-q.xy)*(2.0*uRadius);
+        uv=fract(uv+uShadowOffset);
+        float depth=texture(uDepth,uv).r;
         if (depth>=1.0) continue;
-        offset=((pixel+0.5)/size-q.xy)*(2.0*uRadius);
         vec3 delta=vec3(offset,(q.z-depth)*4.0*uRadius);
         float d2=dot(delta,delta);
-        if (d2>=uBounce*uBounce) continue;
         vec3 dir=safeUnit(delta);
         float incoming=max(0.0,dot(n,dir)-0.04);
         if (incoming<=0.0) continue;
-        vec2 xy=texelFetch(uFacing,texel,0).rg*2.0-1.0;
+        vec2 xy=texture(uFacing,uv).rg*2.0-1.0;
         vec3 facing=vec3(xy,sqrt(max(0.0,1.0-dot(xy,xy))));
         float outgoing=max(0.0,-dot(facing,dir)-0.04);
         float falloff=max(0.0,1.0-d2/(uBounce*uBounce));
-        result+=texelFetch(uFlux,texel,0).rgb*incoming*outgoing*falloff*2.0*r/(d2+0.02*uBounce*uBounce);
+        result+=texture(uFlux,uv).rgb*incoming*outgoing*falloff*2.0*r/(d2+0.02*uBounce*uBounce);
     }
     return result*(uIndirect*uBounce*uBounce/float(samples));
 }

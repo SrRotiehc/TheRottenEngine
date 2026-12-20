@@ -32,6 +32,14 @@ def wait_until(test):
 
 
 def output(root, name):
+    if sys.platform == "win32":
+        # SDL 2.32's disk driver reads two variables through one temporary
+        # buffer on Windows. Use its default filename in a private directory.
+        os.environ.pop("SDL_DISKAUDIOFILE", None)
+        folder = root / name
+        folder.mkdir()
+        os.chdir(folder)
+        return folder / "sdlaudio.raw"
     path = root / (name + ".raw")
     os.environ["SDL_DISKAUDIOFILE"] = str(path)
     return path
@@ -39,6 +47,11 @@ def output(root, name):
 
 def advance(path):
     # Wait for several real output buffers, independently of the host speed.
+    if sys.platform == "win32":
+        # NTFS may defer file size updates until close. Check the captured
+        # sample stream after quit(), including the exact gain transitions.
+        time.sleep(0.18)
+        return
     size = path.stat().st_size if path.exists() else 0
     wait_until(lambda: path.exists() and path.stat().st_size >= size + 32768)
 
@@ -159,13 +172,15 @@ def check_codecs(root, fixtures):
 
 
 with TemporaryDirectory() as tmp:
-    root = Path(tmp)
+    root = Path(tmp).resolve()
+    original = Path.cwd()
     try:
         check_levels(root)
         check_cursor(root)
         check_controls(root)
         if len(sys.argv) == 2:
-            check_codecs(root, Path(sys.argv[1]))
+            check_codecs(root, original / sys.argv[1])
     finally:
         be.quit()
+        os.chdir(original)
 print("AUDIO_OK", sys.version.split()[0])

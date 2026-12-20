@@ -7,7 +7,7 @@ Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベ�
 - Build native code for speed. Keep camera-relative coordinates in double precision and store the final GPU matrices in floats. Each queued model uses 128 fewer bytes for its model and normal matrices.
 - Reuse the camera setup within an instance batch. When only positions or tints vary, compute the projected axes once and update only the translation column.
 - Skip physics shape reconstruction in static worlds while preserving fractional simulation time. With one dynamic body, skip sorting when no other collider overlaps it.
-- Fetch shadow texels directly and skip indirect light samples outside the bounce radius. Use a high-resolution timer for explicit frame caps on supported Windows systems.
+- Use a high-resolution timer for explicit frame caps on supported Windows systems.
 - Add reproducible CPU submission, physics and complete animated frame measurements in [tests/benchmark.py](tests/benchmark.py).
 
 ## Windows x64

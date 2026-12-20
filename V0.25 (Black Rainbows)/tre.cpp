@@ -168,7 +168,7 @@ std::array<double,N> finiteValues(std::array<double,N> v,const char* field="coor
 blue::Pixel hudPixels(blue::Pixel p,bool size=false) {
     for (double v:p)
         if (!std::isfinite(v) || std::abs(v)>std::numeric_limits<float>::max() || (size && v<0))
-            throw py::value_error(size ? "Invalid HUD size" : "Invalid HUD position");
+            throw py::value_error(size ? "TRE HUD dimensions must be finite, nonnegative pixel values." : "TRE HUD coordinates must be finite pixel values.");
     return p;
 }
 float hudOpacity(double value) {
@@ -1259,7 +1259,7 @@ bool validScale(float s) {
 float scaleFactor(float s){
     if (s==0.0f) return 1.0f;
     const float result=s>0 ? s : 1.f/(-s);
-    if (!validScale(result)) throw py::value_error("Invalid model scale");
+    if (!validScale(result)) throw py::value_error("TRE model.scale() needs finite scale factors with finite reciprocals.");
     return result;
 }
 
@@ -2384,8 +2384,10 @@ NB_MODULE(tre,m){
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
     py::class_<Camera>(m,"Camera")
         .def("pos",[](const Camera& c){ return std::make_tuple(c.pos[0],c.pos[1],c.pos[2]); })
-        .def("pos",[](Camera& c,double x,double y,double z){ c.pos=finiteValues<3>({x,y,z}); },py::arg("x"),py::arg("y"),py::arg("z"))
-        .def("pos",[](Camera& c,std::array<double,3> v){ c.pos=finiteValues(v); },py::arg("xyz"))
+        .def("pos",[](Camera& c,double x,double y,double z){ c.pos=finiteValues<3>({x,y,z},"camera.pos()"); },py::arg("x"),py::arg("y"),py::arg("z"))
+        .def("pos",[](Camera& c,py::handle xyz){
+            c.pos=finiteValues(argument<phys::Vec>(xyz,"camera.pos()","three numbers (x, y, z)"),"camera.pos()");
+        },py::arg("xyz").none())
         //Angles go from 0 to 360 (anything else is an error). yaw: 90 = turned to the right, 270 = to the left
         .def("yaw",[](const Camera& c){ return (float)wrapAngle(c.yaw); })
         .def("yaw",[](Camera& c,double degrees){ c.yaw=(float)checkAngle(degrees,"yaw"); },py::arg("degrees"))
@@ -2414,19 +2416,24 @@ NB_MODULE(tre,m){
     py::class_<Model>(m,"Model")
         //Called with values they set them (model.pos(0,-1,-5)), called without values they return the current ones (model.pos())
         .def("pos",[](const Model& md){ return std::make_tuple(md.data.pos[0],md.data.pos[1],md.data.pos[2]); })
-        .def("pos",[](Model& md,double x,double y,double z){ md.data.pos=finiteValues<3>({x,y,z}); },
+        .def("pos",[](Model& md,double x,double y,double z){ md.data.pos=finiteValues<3>({x,y,z},"model.pos()"); },
              py::arg("x"),py::arg("y"),py::arg("z"))
-        .def("pos",[](Model& md,std::array<double,3> v){ md.data.pos=finiteValues(v); },py::arg("xyz"))
+        .def("pos",[](Model& md,py::handle xyz){
+            md.data.pos=finiteValues(argument<phys::Vec>(xyz,"model.pos()","three numbers (x, y, z)"),"model.pos()");
+        },py::arg("xyz").none())
         .def("scale",[](const Model& md){ return std::make_tuple(md.data.scale[0],md.data.scale[1],md.data.scale[2]); })
         .def("scale",[](Model& md,float x,float y,float z){
                  md.data.scale={scaleFactor(x),scaleFactor(y),scaleFactor(z)}; },
              py::arg("x"),py::arg("y"),py::arg("z"))
-        .def("scale",[](Model& md,const py::object& o){ setScaleFrom(md.data,o); },py::arg("value")) //one number or (x,y,z)
+        .def("scale",[](Model& md,const py::object& o){ setScaleFrom(md.data,o); },py::arg("value").none()) //one number or (x,y,z)
         .def("rotation",[](const Model& md){ return std::make_tuple(md.data.rot[0],md.data.rot[1],md.data.rot[2]); })
         //rotation angles go from 0 to 360 degrees (anything else is an error)
         .def("rotation",[](Model& md,double x,double y,double z){ setModelRotation(md.data,x,y,z); },
              py::arg("x"),py::arg("y"),py::arg("z"))
-        .def("rotation",[](Model& md,std::array<double,3> v){ setModelRotation(md.data,v[0],v[1],v[2]); },py::arg("xyz"))
+        .def("rotation",[](Model& md,py::handle xyz){
+            const auto v=argument<phys::Vec>(xyz,"model.rotation()","three angles (x, y, z) in degrees");
+            setModelRotation(md.data,v[0],v[1],v[2]);
+        },py::arg("xyz").none())
         .def("axes",[](const Model& md){
                  const auto a=md.data.axes();
                  return std::make_tuple(vectorTuple(a[0]),vectorTuple(a[1]),vectorTuple(a[2])); })
@@ -2435,7 +2442,7 @@ NB_MODULE(tre,m){
                  phys::Vec d={x*step,y*step,z*step};
                  if (local) d=md.data.toWorld(d);
                  const auto& p=md.data.pos;
-                 md.data.pos=finiteValues<3>({p[0]+d[0],p[1]+d[1],p[2]+d[2]}); },
+                 md.data.pos=finiteValues<3>({p[0]+d[0],p[1]+d[1],p[2]+d[2]},"model.move()"); },
              py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0,py::kw_only(),
              py::arg("local")=true,py::arg("perSecond")=false)
         //turns the model by these amounts (how much to turn, not angles: negative and bigger than 360 are fine); the rotation read stays from 0 to 360
@@ -2608,11 +2615,11 @@ NB_MODULE(tre,m){
 
     m.def("loadModel",&engineLoadModel,
           py::arg("obj").none()="",py::arg("texture").none()="",
-          py::arg("pos")=std::make_tuple(0.0,0.0,0.0),
-          py::arg("scale")=1.0,
-          py::arg("rotation")=std::make_tuple(0.0,0.0,0.0),
+          py::arg("pos").none()=std::make_tuple(0.0,0.0,0.0),
+          py::arg("scale").none()=1.0,
+          py::arg("rotation").none()=std::make_tuple(0.0,0.0,0.0),
           py::arg("transparent")=false,
-          py::arg("color")=std::make_tuple(255,255,255),
+          py::arg("color").none()=std::make_tuple(255,255,255),
           py::arg("normalMap")="",py::arg("lit")=true,py::arg("castShadow")=true,py::arg("receiveShadow")=true,
           py::arg("smooth")=py::none(),
           "Load a model file or a built-in shape such as cube, sphere or cylinder.");
@@ -2622,13 +2629,16 @@ NB_MODULE(tre,m){
         //Called with values they set them (hud.pos(10,20)), called without values they return the current ones (hud.pos())
         .def("pos",[](const Hud& h){ return std::make_tuple(h.data.pos[0],h.data.pos[1]); })
         .def("pos",[](Hud& h,double x,double y){ h.data.pos=hudPixels({x,y}); },py::arg("x"),py::arg("y"))
-        .def("pos",[](Hud& h,std::array<double,2> v){ h.data.pos=hudPixels(v); },py::arg("xy"))
+        .def("pos",[](Hud& h,py::handle xy){
+            h.data.pos=hudPixels(argument<blue::Pixel>(xy,"hud.pos()","two pixel coordinates (x, y)"));
+        },py::arg("xy").none())
         //size in pixels (it starts as the size of the image)
         .def("size",[](const Hud& h){ return std::make_tuple(h.data.size[0],h.data.size[1]); })
         .def("size",[](Hud& h,double w,double hgt){
                  h.data.size=hudPixels({w,hgt},true); },py::arg("width"),py::arg("height"))
-        .def("size",[](Hud& h,std::array<double,2> v){
-                 h.data.size=hudPixels(v,true); },py::arg("wh"))
+        .def("size",[](Hud& h,py::handle wh){
+            h.data.size=hudPixels(argument<blue::Pixel>(wh,"hud.size()","two pixel dimensions (width, height)"),true);
+        },py::arg("wh").none())
         .def("rotation",[](const Hud& h){ return h.data.rot; })
         .def("rotation",[](Hud& h,double degrees,const std::optional<blue::Pixel>& pivot){
                  setHudRotation(h.data, degrees, pivot);
@@ -2692,7 +2702,7 @@ NB_MODULE(tre,m){
           py::arg("rotation")=0.0,
           py::arg("opacity")=1.0,
           py::arg("transparent")=true,
-          py::arg("color")=std::make_tuple(255,255,255),
+          py::arg("color").none()=std::make_tuple(255,255,255),
           py::arg("points").none()=py::none(),
           py::arg("thickness")=py::none(),
           py::arg("pivot")=py::none(),
