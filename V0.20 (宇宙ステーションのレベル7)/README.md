@@ -31,6 +31,53 @@ be.quit()
 
 Run `python3 model_lighting_demo.py` beside the extension and `Scout.gltf`. L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
 
+## Movement and mouse controls
+
+`model.pos()` reads world coordinates. Setting a rotation turns the model around its own origin without changing that position. `model.axes()` returns its local X, Y and Z unit vectors in world coordinates, in that order. A 90° rotation around Y points local +Z along world +X.
+
+`move()` follows those axes. **For an existing game that uses world directions, add `local=False`**. By default one call moves a fixed distance. Use `perSecond=True` to supply units per second. TRE multiplies by `deltaTime()` once. If you already do that multiplication in Python, keep the default. The first interval is 1/60 s and subsequent intervals are capped at 0.1 s to limit jumps after pauses.
+
+Use W and S to drive and A and D to turn. Press G to confine or release the visible cursor.
+
+```python
+import tre
+
+tre.start(960, 540)
+tre.camera.pos(0, 5, 6)
+tre.camera.pitch(40)
+player = tre.loadModel("cube", scale=(0.6, 0.4, 1.2), color=(255, 160, 60))
+
+while tre.running() and not tre.keyPressed("escape"):
+    if tre.keyPressed("g"):
+        tre.setMouseGrab(not tre.mouseGrab())
+    if tre.keyDown("a"):
+        player.rotate(y=90 * tre.deltaTime())
+    if tre.keyDown("d"):
+        player.rotate(y=-90 * tre.deltaTime())
+    if tre.keyDown("w"):
+        player.move(z=-4, perSecond=True)
+    if tre.keyDown("s"):
+        player.move(z=4, perSecond=True)
+    player.render()
+    tre.flip()
+
+tre.quit()
+```
+
+| Cursor | Call |
+| --- | --- |
+| Free and visible, the default | `tre.setMouseCap(False)` or `tre.setMouseGrab(False)` |
+| Visible and confined to the focused window | `tre.setMouseGrab(True)` |
+| Hidden with relative motion for mouse look | `tre.setMouseCap(True)` |
+
+Buttons, the wheel, `mousePos()` deltas and `mousePosXY()` coordinates are available with a free cursor while the window receives mouse events. Once the pointer leaves the window, the desktop controls event delivery. In relative mode use deltas for turning. Call `mouseCap()` to check relative mode and `mouseGrab()` for the window grab. Support depends on the SDL video driver and compositor.
+
+### Diagnosing occasional pauses
+
+Run `TRE_TRACE_STALLS=1 python3 game.py` and exit normally after a pause. TRE prints the first frame separately, the highest interval after startup and up to 16 recent intervals of at least 150 ms. The timer uses elapsed time before the simulation cap. The summary compares elapsed seconds, simulated seconds and average FPS. The trace is off by default.
+
+`cpu` counts CPU time on the calling thread. `clear`, `scene`, `hud`, `present`, `flush` and `swap` time graphics calls on that thread, including any waits. `audio` covers playback cleanup, `limit` the frame limiter, `events` SDL polling and `simulation` automatic physics and animation. `other` includes game code and work outside those sections. These timings cannot measure how long an image stays on a physical display.
+
 ## Model animation and editing
 
 Run `python3 animation_demo.py` beside the extension and [Scout.gltf](Scout.gltf). Scout is one articulated model. Press 1 for idle, 2 to walk in place and 3 to wave. Space toggles pause, E extends the antenna, R resets it and Escape exits. The [demo](animation_demo.py) needs no extra packages.
