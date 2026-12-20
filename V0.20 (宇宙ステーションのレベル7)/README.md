@@ -336,9 +336,35 @@ Each switch is independent. Set it to `True` to restore that behavior on subsequ
 
 These controls apply to built-in shapes, imported models, animations and copies drawn with `renderInstances()`. They leave other models sharing the mesh unchanged. With `transparent=True`, texels with alpha at or below 0.5 do not enter the light pass.
 
+## Pixel art and image filtering
+
+By default TRE blends neighboring texels when it scales an image. Set `smooth=False` to sample the nearest texel instead. Save a small image as `sprite.png` next to this script and press Space to compare the two modes.
+
+```python
+import tre
+
+tre.start(640, 360)
+sprite = tre.loadHud("sprite.png", pos=(192, 52), size=(256, 256), smooth=False)
+
+while tre.running() and not tre.keyPressed("escape"):
+    if tre.keyPressed("space"):
+        sprite.smooth(not sprite.smooth())
+    sprite.render()
+    tre.flip()
+
+tre.quit()
+```
+
+- Use `tre.loadModel(texture="sprite.png", transparent=True, lit=False, smooth=False)` for a pixel art plane. The same option works on textured 3D meshes.
+- Call `tre.setSmoothing(False)` to select nearest sampling for the whole game, including the final copy from an internal resolution to the window. `tre.setSmoothing(True)` restores linear filtering. `tre.smoothing()` reads the global setting.
+- Images and models follow the global setting until you pass a boolean to `smooth`. Use `sprite.smooth(None)` to follow it again. Each draw keeps the filter selected when you called `render()`. This also works for batched sprites and instanced models.
+- For even pixel sizes, use whole-number positions and integer scale factors. A 320 × 180 internal image fits a 1280 × 720 window at 4×. With a different internal size, the final copy may soften a sharp sprite if global smoothing is on.
+
+Filtering affects color images. Normal maps, shadow filtering and the antialiasing of procedural HUD shapes keep their own settings.
+
 ## Internal resolution
 
-Use `be.setResolution(1280, 720)` after startup and before drawing a frame. This sets the pixel grid for the 3D camera, HUD and `mousePosXY()`. `be.resolution()` reads it. The setting persists across windowed, fullscreen, borderless and exclusive transitions. The image is fitted to the drawable with a linear framebuffer copy and black bars where needed. Mouse coordinates in the bars are outside the HUD. `be.setResolution()` restores automatic matching to the drawable.
+Use `be.setResolution(1280, 720)` after startup and before drawing a frame. This sets the pixel grid for the 3D camera, HUD and `mousePosXY()`. `be.resolution()` reads it. The setting persists across windowed, fullscreen, borderless and exclusive transitions. The image is fitted to the drawable with black bars where needed. The final copy uses linear filtering by default. Use `be.setSmoothing(False)` for nearest-neighbor scaling. Mouse coordinates in the bars are outside the HUD. `be.setResolution()` restores automatic matching to the drawable.
 
 The operating system window size is independent. Use `be.windowSize(1280, 720)` to resize the actual window or `be.windowMode("exclusive", 1920, 1080, 144)` to request a supported display mode. For example, a game can render at 1280 by 720 in a 1920 by 1080 fullscreen desktop without switching monitor modes.
 

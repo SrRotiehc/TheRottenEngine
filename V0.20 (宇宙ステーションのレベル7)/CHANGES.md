@@ -17,6 +17,7 @@ Changes since **BlueEngine V0.15 (Erl King)** on Linux x86_64. The [guide](READM
 - **Runtime and identity.** TheRottenEngine uses the `tre` module, a TRE window icon, the new default title, `tre.__version__` and updated `ver()` output. The C++17 extension handles input, timing, GPU discovery and selection, geometry and image processing. It no longer embeds the Python loader or depends on NumPy or Pillow. Python remains the game scripting interface.
 - **Models and materials.** OBJ gains MTL groups, texture selection, diffuse colors, transparency and separate normal indices. Import glTF 2.0, GLB, FBX, COLLADA, 3DS, PLY and STL. Use embedded and external textures, material tints and explicit overrides where supported.
 - **Images.** Native RGBA8 loading supports PNG, JPEG, BMP, TGA, WebP, DDS, KTX, KTX2 and Radiance HDR, including supported BC1–BC7 textures. HDR inputs are converted for SDR display. The model and HUD loaders share the same decoding and alpha-edge handling.
+- **Pixel art.** Toggle linear or nearest-neighbor sampling for HUD images, 3D color textures and the final scaling of the internal resolution. [Compare the filters](README.md#pixel-art-and-image-filtering) with Space.
 - **Shapes.** Create a cube, sphere, cylinder, cone, pyramid, capsule, torus, plane, circle or triangle without an external mesh. The aliases are `box`, `quad` and `square`. Shapes have UVs, normals and reusable geometry.
 - **HUD.** Create a square, circle, ring, line, capsule or three-point polygon. Set color, line thickness, points and a normalized rotation pivot. V0.15 already allowed rotating image HUDs. The controls now extend to procedural shapes and off-center pivots.
 - **Audio.** Decode WAV, AIFF, FLAC, MP3 and Ogg Vorbis. Play up to 64 simultaneous instances with separate volume and looping, per-sound or per-playback control and a master volume. Audio works without a window.
@@ -30,10 +31,11 @@ Changes since **BlueEngine V0.15 (Erl King)** on Linux x86_64. The [guide](READM
 
 ## API additions
 
-The V0.15 public names remain available under `tre`. The following inventory counts a name once per owner, excluding private names, overloads and version metadata. There are 48 new module functions, two new types and 49 new methods across the types.
+The V0.15 public names remain available under `tre`. The following inventory counts a name once per owner, excluding private names, overloads and version metadata. There are 50 new module functions, two new types and 51 new methods across the types.
 
 | Owner | Area | New names |
 | --- | --- | --- |
+| `tre` | Image filtering | `setSmoothing()`, `smoothing()` |
 | `tre` | Mouse | `setMouseGrab()`, `mouseGrab()` |
 | `tre` | Window and displays | `windowMode()`, `toggleFullscreen()`, `monitorCount()`, `displayModes()`, `windowSize()`, `windowPosition()`, `windowCenter()`, `windowMonitor()`, `windowBordered()`, `windowResizable()`, `windowLimits()`, `windowAspect()`, `windowMaximize()`, `windowMinimize()`, `windowRestore()`, `windowHide()`, `windowShow()`, `windowFocus()`, `windowIcon()`, `windowAlwaysOnTop()`, `windowOpacity()` |
 | `tre` | Resolution and lighting | `setResolution()`, `resolution()`, `loadLighting()`, `setLighting()` |
@@ -42,12 +44,12 @@ The V0.15 public names remain available under `tre`. The following inventory cou
 | `tre` | Audio | `loadSound()`, `playSound()`, `setSoundVolume()`, `pauseSound()`, `resumeSound()`, `stopSound()`, `isSoundPlaying()`, `isSoundPaused()`, `setMasterVolume()`, `getMasterVolume()`, `stopAllSounds()` |
 | `tre` | Types | `Sound`, `Playback` |
 | `Model` | Orientation | `axes()` |
-| `Model` | Rendering | `color()`, `lighting()`, `castShadow()`, `receiveShadow()`, `renderInstances()` |
+| `Model` | Rendering | `smooth()`, `color()`, `lighting()`, `castShadow()`, `receiveShadow()`, `renderInstances()` |
 | `Model` | Physics | `addPhysics()`, `removePhysics()`, `hasPhysics()`, `velocity()`, `force()`, `applyImpulse()`, `gravity()`, `collision()`, `collidesWith()`, `isGrounded()` |
 | `Model` | Animation | `animations()`, `animationLength()`, `addAnimation()`, `playAnimation()`, `currentAnimation()`, `isAnimationPlaying()`, `pauseAnimation()`, `resumeAnimation()`, `stopAnimation()`, `animationTime()`, `animationSpeed()`, `animationAuto()`, `updateAnimation()` |
 | `Model` | Hierarchy | `nodes()`, `bones()`, `nodePosition()`, `nodeParent()`, `setNode()`, `resetNode()`, `setNodeParent()`, `resetHierarchy()` |
 | `Model` | Geometry | `vertices()`, `triangles()`, `setVertex()`, `setVertices()`, `setMesh()`, `resetMesh()` |
-| `Hud` | Shapes and pivots | `color()`, `pivot()`, `points()`, `thickness()` |
+| `Hud` | Images, shapes and pivots | `smooth()`, `color()`, `pivot()`, `points()`, `thickness()` |
 | `Sound` | Duration and disposal | `duration()`, `unload()` |
 
 ## Existing calls with new options
@@ -56,6 +58,7 @@ The V0.15 public names remain available under `tre`. The following inventory cou
 | --- | --- |
 | `start()` | Adds `mode`, `monitor`, `maximized`, `bordered` and `refresh`. The default window is still 1600 × 800. In exclusive mode, omitting both dimensions selects the desktop size. |
 | `loadModel()` | Accepts a shape name or supported model path and adds `color`, `normalMap`, `lit`, `castShadow` and `receiveShadow`. |
+| `loadHud()` and `loadModel()` | Accept `smooth=False` for pixel art or `smooth=True` for linear filtering. Omit the option to follow the global setting. |
 | `loadHud()` and `Hud.render()` | Add `color`, `points`, `thickness` and `pivot`. A polygon requires three points and a line accepts two. |
 | `Hud.rotation()` and `Hud.rotate()` | Accept an optional `pivot` when setting or changing the angle. |
 | `flip()` | Finishes queued draws, polls input and advances physics and playing clips once per frame when automatic updates are enabled. |
