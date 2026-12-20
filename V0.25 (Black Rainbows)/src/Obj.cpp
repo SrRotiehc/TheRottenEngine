@@ -121,7 +121,7 @@ struct Materials {
 
 MeshData loadObj(const std::string& path, bool materials) {
     std::ifstream file(fs::u8path(path));
-    if (!file) throw std::runtime_error("Cannot open model: " + path);
+    if (!file) throw std::runtime_error("TRE loadModel() cannot open '"+path+"'. Check the path or use a built-in name such as cube.");
     MeshData mesh;
     Materials library;
     if (materials) library.root = fs::canonical(fs::u8path(path)).parent_path();

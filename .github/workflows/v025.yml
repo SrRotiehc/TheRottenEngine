@@ -159,6 +159,7 @@ jobs:
             xvfb-run -a python$v -I -S -u -X faulthandler smoke.py --events
             xvfb-run -a python$v -I -S -u -X faulthandler tests/formats.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/primitives.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/diagnostics.py
           done
           cd Compilations
           sha256sum -c SHA256SUMS
@@ -246,7 +247,7 @@ jobs:
           foreach ($python in $pythons) {
             & $python -ISB -c "import sys; sys.path.insert(0,'Compilations'); import tre; print(sys.version,tre.__file__,tre.setGPU())"
             if ($LASTEXITCODE) { throw "Import failed on $python" }
-            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py') {
+            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py') {
               & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
               if ($LASTEXITCODE) { throw "$test failed on $python" }
             }

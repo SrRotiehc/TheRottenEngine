@@ -62,10 +62,10 @@ Get-Source webp webmproject/libwebp 4fa21912338357f89e4fd51cf2368325b59e9bd9
 Build-Library webp webpdecoder -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF `
     -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF `
     -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
-Copy-Archive webp 'webpdecoder.lib' webpdecoder
+Copy-Archive webp '*webpdecoder.lib' webpdecoder
 Copy-Item "$work/webp/src/webp" "$Prefix/include" -Recurse -Force
 Get-Source jpeg libjpeg-turbo/libjpeg-turbo 1c00544ba99ec151c3f4aa3c93c099f9079950cc
-Build-Library jpeg turbojpeg-static -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_TOOLS=OFF -DWITH_TESTS=OFF
-Copy-Archive jpeg 'turbojpeg-static.lib' turbojpeg
+Build-Library jpeg turbojpeg-static -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_TOOLS=OFF -DWITH_TESTS=OFF -DWITH_SYSTEM_ZLIB=ON "-DZLIB_LIBRARY=$Prefix/lib/zlibstatic.lib" "-DZLIB_INCLUDE_DIR=$Prefix/include"
+Copy-Archive jpeg '*turbojpeg*.lib' turbojpeg
 Copy-Item "$work/jpeg/src/turbojpeg.h" "$Prefix/include"
 Set-Content "$Prefix/complete" (Get-FileHash $PSCommandPath).Hash

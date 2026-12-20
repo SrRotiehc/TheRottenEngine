@@ -231,7 +231,7 @@ Image loadImage(const std::string& path, unsigned limit) {
         throw std::invalid_argument("Image path contains a null character");
     try {
         std::ifstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
-        if (!file) throw std::runtime_error("Cannot open image");
+        if (!file) throw std::runtime_error("TRE could not open this image. Check the texture path and read permissions.");
         auto length = file.tellg();
         if (length < 2 || length > 256*1024*1024) throw std::runtime_error("Invalid image size");
         Bytes bytes(static_cast<std::size_t>(length));

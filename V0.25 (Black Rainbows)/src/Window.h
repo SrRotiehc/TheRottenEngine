@@ -30,7 +30,7 @@ public:
     }
     static SDL_Rect bounds(int index) {
         if (index < 0 || index >= SDL_GetNumVideoDisplays())
-            throw std::invalid_argument("Invalid monitor index");
+            throw std::invalid_argument("TRE monitor index is out of range. Use 0 for the primary monitor.");
         SDL_Rect rect{};
         check(SDL_GetDisplayBounds(index, &rect));
         return rect;
@@ -126,7 +126,7 @@ public:
     }
     void change(const std::string& target, Mode spec={}, int index=-1) {
         if (target!="windowed" && target!="fullscreen" && target!="borderless" && target!="exclusive")
-            throw std::invalid_argument("Expected windowed, fullscreen, borderless or exclusive");
+            throw std::invalid_argument("TRE window mode must be windowed, fullscreen, borderless or exclusive.");
         if (target!="exclusive" && spec!=Mode{})
             throw std::invalid_argument("Resolution and refresh rate require exclusive mode");
         if (target=="windowed") {

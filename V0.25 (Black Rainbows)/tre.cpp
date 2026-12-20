@@ -135,21 +135,34 @@ struct Batch {
 
 using Color = std::array<double,3>;
 
+// Build diagnostics only on a failed conversion. Keep the normal path in C++
+// and preserve Python exception categories for callers that handle errors.
+template<class T>
+T argument(py::handle value,const char* parameter,const char* expected) {
+    T result;
+    if (py::try_cast(value,result)) return result;
+    std::string msg=std::string("TRE ")+parameter+" expects "+expected+". Received "+
+        py::cast<std::string>(value.type().attr("__name__"));
+    if (PyList_CheckExact(value.ptr()) || PyTuple_CheckExact(value.ptr()))
+        msg+=" with "+std::to_string(py::len(value))+" items";
+    throw py::type_error((msg+".").c_str());
+}
+
 auto vectorTuple(const Color& rgb) {
     return std::make_tuple(rgb[0], rgb[1], rgb[2]);
 }
 
 Color checkColor(const Color& rgb) {
-    for (double component : rgb)
-        if (!(component >= 0 && component <= 255))
-            throw py::value_error("Color components must be between 0 and 255");
+    for (int i=0; i<3; ++i)
+        if (!(rgb[i]>=0 && rgb[i]<=255))
+            throw py::value_error(("TRE color["+std::to_string(i)+"] must be between 0 and 255. Received "+std::to_string(rgb[i])+".").c_str());
     return rgb;
 }
 
 template<std::size_t N>
-std::array<double,N> finiteValues(std::array<double,N> v) {
-    for (double value:v) if (!std::isfinite(value))
-        throw py::value_error("Expected finite coordinates");
+std::array<double,N> finiteValues(std::array<double,N> v,const char* field="coordinates") {
+    for (std::size_t i=0;i<N;++i) if (!std::isfinite(v[i]))
+        throw py::value_error((std::string("TRE ")+field+"["+std::to_string(i)+"] must be finite. Check for NaN or infinity.").c_str());
     return v;
 }
 blue::Pixel hudPixels(blue::Pixel p,bool size=false) {
@@ -1282,12 +1295,12 @@ public:
     std::unique_ptr<anim::Player> player;
     bool autoSize=true,autoCenter=true;
     const anim::Rig& skeleton() const {
-        if (!data.mesh) throw std::runtime_error("Model was unloaded");
+        if (!data.mesh) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
         static const anim::Rig empty;
         return player ? player->skeleton() : (rig ? *rig : empty);
     }
     anim::Player& animation() {
-        if (!data.mesh || !g_glAlive) throw std::runtime_error("Model was unloaded");
+        if (!data.mesh || !g_glAlive) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
         if (!player) {
             auto source=readGeometry(*data.mesh);
             player=std::make_unique<anim::Player>(std::move(source),rig?std::move(*rig):anim::Rig{});
@@ -1389,7 +1402,7 @@ public:
     }
 
     phys::Body& physics() {
-        if (!body) throw std::runtime_error("Call model.addPhysics() on a loaded model first");
+        if (!body) throw std::runtime_error("TRE needs a physics body. Call model.addPhysics() on each participating model first.");
         return *body;
     }
     void removePhysics() {
@@ -1405,9 +1418,9 @@ public:
         if (kind=="dynamic") type=phys::Type::Dynamic;
         else if (kind=="static") type=phys::Type::Static;
         else if (kind=="kinematic") type=phys::Type::Kinematic;
-        else throw py::value_error("Expected dynamic, static or kinematic");
+        else throw py::value_error("TRE model.addPhysics() accepts dynamic, static or kinematic for body.");
         if (collider!="auto" && collider!="box" && collider!="sphere")
-            throw py::value_error("Expected auto, box or sphere");
+            throw py::value_error("TRE model.addPhysics() accepts auto, box or sphere for collider.");
         auto bounds=this->bounds();
         if (size) {
             for (double x:*size) if (!(x>0)) throw py::value_error("Collider dimensions must be positive");
@@ -1484,18 +1497,18 @@ void forgetReleasedModels(){ forgetReleased(g_models,g_modelsPruneAt); }
 void forgetReleasedHuds(){ forgetReleased(g_huds,g_hudsPruneAt); }
 
 //Scale from python: one number (all directions) or three numbers (x,y,z)
-void setScaleFrom(Model_set& d,const py::object& o){
+void setScaleFrom(Model_set& d,const py::object& o,const char* source="model.scale()"){
     if (py::isinstance<py::sequence>(o)){
-        auto v=py::cast<std::array<float,3>>(o);
+        auto v=argument<std::array<float,3>>(o,source,"one number or three numbers (x, y, z)");
         d.scale={scaleFactor(v[0]),scaleFactor(v[1]),scaleFactor(v[2])};
     }else{
-        float s=scaleFactor(py::cast<float>(o));
+        float s=scaleFactor(argument<float>(o,source,"one number or three numbers (x, y, z)"));
         d.scale[0]=s; d.scale[1]=s; d.scale[2]=s;
     }
 }
 
 void requireGL(){
-    if (!g_glAlive) throw std::runtime_error("The engine is not running: call tre.start() first");
+    if (!g_glAlive) throw std::runtime_error("TRE needs an active window. Call tre.start() before loading models, drawing or changing window settings.");
 }
 
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
@@ -1599,7 +1612,7 @@ void setWindowIcon(blue::Image image) {
 void engineInit(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
                 bool bordered=true,int refresh=0){
-    if (g_glAlive) throw std::runtime_error("tre.start was already called");
+    if (g_glAlive) throw std::runtime_error("TRE start() already has an active window. Use tre.windowSize() to resize it or call tre.quit() before reopening.");
     lighting=blue::Lighting::read("lighting.txt",true);
     w_x=width; w_y=height;
     if (mode!="exclusive" || width || height) blue::Window::validate({width,height});
@@ -1612,7 +1625,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 #if defined(SDL_MAIN_HANDLED)
     SDL_SetMainReady();
 #endif
-    if (SDL_Init(SDL_INIT_VIDEO)!=0) throw std::runtime_error(std::string("SDL error: ")+SDL_GetError());
+    if (SDL_Init(SDL_INIT_VIDEO)!=0) throw std::runtime_error(std::string("TRE start() could not initialize video. Check the display driver. SDL reports: ")+SDL_GetError());
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
@@ -1629,12 +1642,12 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
         g_window=SDL_CreateWindow(title.c_str(),center,center,w_x,w_y,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN|
                                  (resizable?SDL_WINDOW_RESIZABLE:0)|(bordered?0:SDL_WINDOW_BORDERLESS)|
                                  (maximized?SDL_WINDOW_MAXIMIZED:0));
-        if (!g_window) throw std::runtime_error(std::string("Window error: ")+SDL_GetError());
+        if (!g_window) throw std::runtime_error(std::string("TRE start() could not open the requested window. Check the monitor and resolution. SDL reports: ")+SDL_GetError());
         win.handle=g_window;
         setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
         win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
         g_context=SDL_GL_CreateContext(g_window);
-        if (!g_context) throw std::runtime_error(std::string("Context error (OpenGL 3.3 is required): ")+SDL_GetError());
+        if (!g_context) throw std::runtime_error(std::string("TRE start() requires OpenGL 3.3 core. Install the graphics driver or select another GPU. SDL reports: ")+SDL_GetError());
         applyFrameSettings(); //Vsync, unless setFPS was used
 
         loadGLFunctions();
@@ -1912,7 +1925,7 @@ void engineSetFPS(const py::object& fps){
     }else{
         if (py::isinstance<py::bool_>(fps) || !PyNumber_Check(fps.ptr()))
             throw py::type_error("setFPS needs a number (frames per second), 0 for no limit, or no value for the default (vsync)");
-        double value=py::cast<double>(fps);
+        double value=argument<double>(fps,"setFPS()","a real number or None");
         if (!std::isfinite(value) || value<0.0)
             throw py::value_error("setFPS needs a number >= 0 (0 = no limit)");
         using Clock=std::chrono::steady_clock;
@@ -1984,18 +1997,23 @@ std::string engineGpuName(){
 //If obj is empty but texture is not, it creates a flat plane (like a sheet of paper) with that texture
 //If both are empty, it creates a blank 1x1 plane (shade color). With transparent=true that plane is invisible
 //transparent=true makes the alpha channel of the texture count (PNG with transparent areas); false ignores it
-std::shared_ptr<Model> engineLoadModel(const std::string& obj,const std::string& texture,
-                                       std::array<double,3> pos,const py::object& scale,std::array<double,3> rotation,bool transparent, Color color,
+std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
+                                       py::handle position,const py::object& scale,py::handle angles,bool transparent,py::handle rgb,
                                        const std::string& normalMap,bool lit,bool castShadow,bool receiveShadow,
                                        std::optional<bool> smooth){
     requireGL();
+    const auto obj=argument<std::string>(object,"loadModel().obj","a primitive name or file path as a string");
+    const auto texture=argument<std::string>(texturePath,"loadModel().texture","an image path as a string");
+    const auto pos=argument<phys::Vec>(position,"loadModel().pos","three numbers (x, y, z)");
+    const auto rotation=argument<phys::Vec>(angles,"loadModel().rotation","three angles (x, y, z) in degrees");
+    const auto color=argument<Color>(rgb,"loadModel().color","three numbers (red, green, blue)");
     auto md=std::make_shared<Model>();
     if (obj.find('\0')!=std::string::npos || texture.find('\0')!=std::string::npos ||
         normalMap.find('\0')!=std::string::npos)
         throw py::value_error("Model and texture paths cannot contain null characters");
-    md->data.pos=finiteValues(pos);
+    md->data.pos=finiteValues(pos,"loadModel().pos");
     setModelRotation(md->data,rotation[0],rotation[1],rotation[2]); //0 to 360 each, otherwise ValueError
-    setScaleFrom(md->data,scale);
+    setScaleFrom(md->data,scale,"loadModel().scale");
     md->data.transparent=transparent;
 
     auto& data = md->data;
@@ -2065,15 +2083,20 @@ void updateHudBounds(Hud_set& d, const std::optional<blue::Pixel>& pos,
 }
 
 // A shape uses the same pixel space, transforms and draw order as a HUD image.
-std::shared_ptr<Hud> engineLoadHud(const std::string& image, const std::optional<blue::Pixel>& pos,
-                                   const std::optional<blue::Pixel>& size, double rotation,
-                                   double opacity, bool transparent, Color color,
-                                   const std::optional<blue::HudPoints>& points,
+std::shared_ptr<Hud> engineLoadHud(py::handle source,py::handle position,
+                                   py::handle dimensions,double rotation,
+                                   double opacity,bool transparent,py::handle rgb,
+                                   py::handle vertices,
                                    const std::optional<double>& thickness,
                                    const std::optional<blue::Pixel>& pivot,
                                    std::optional<bool> smooth) {
     requireGL();
-    if (image.empty()) throw std::runtime_error("loadHud needs an image path or a shape name");
+    const auto image=argument<std::string>(source,"loadHud().image","a shape name or image path as a string");
+    const auto pos=argument<std::optional<blue::Pixel>>(position,"loadHud().pos","two numbers (x, y) in pixels or None");
+    const auto size=argument<std::optional<blue::Pixel>>(dimensions,"loadHud().size","two numbers (width, height) in pixels or None");
+    const auto points=argument<std::optional<blue::HudPoints>>(vertices,"loadHud().points","a list of (x, y) pairs or None");
+    const auto color=argument<Color>(rgb,"loadHud().color","three numbers (red, green, blue)");
+    if (image.empty()) throw std::runtime_error("TRE loadHud() needs an image path or a shape name such as 'square'.");
     auto hud = std::make_shared<Hud>();
     Hud_set& d = hud->data;
     d.smooth=smooth;
@@ -2114,12 +2137,14 @@ NB_MODULE(tre,m){
     m.attr("__version__")="0.25";
     py::module_::import_("atexit").attr("register")(py::cpp_function(&engineQuit));
 
-    m.def("start", [](std::optional<int> w, std::optional<int> h, const std::string& title, bool resizable,
+    m.def("start", [](py::handle width, py::handle height, const std::string& title, bool resizable,
                        const std::string& mode,int monitor,bool maximized,bool bordered,int refresh) {
+        const auto w=argument<std::optional<int>>(width,"start().width","an integer pixel count or None");
+        const auto h=argument<std::optional<int>>(height,"start().height","an integer pixel count or None");
         bool desktop=mode=="exclusive" && !w && !h;
         if (mode=="exclusive" && w.has_value()!=h.has_value())
             throw py::value_error("Supply both dimensions or neither for exclusive fullscreen");
-        if ((w && *w<1) || (h && *h<1)) throw py::value_error("Window size must be positive");
+        if ((w && *w<1) || (h && *h<1)) throw py::value_error("TRE start() needs a positive width and height in pixels, for example tre.start(1280, 720).");
         engineInit(w.value_or(desktop?0:1600),h.value_or(desktop?0:800),title,resizable,
                    mode,monitor,maximized,bordered,refresh);
         frame = {};
@@ -2168,9 +2193,18 @@ NB_MODULE(tre,m){
         .def("duration", &audio::Sound::duration, "Duration in seconds.")
         .def("unload", &audio::Sound::unload, "Stop all copies and release the decoded audio.");
     py::class_<audio::Playback>(m, "Playback");
-    m.def("loadSound", &audio::loadSound, py::arg("path"), py::call_guard<py::gil_scoped_release>(),
+    m.def("loadSound", [](py::handle input){
+        auto path=argument<std::string>(input,"loadSound().path","an audio file path as a string");
+        py::gil_scoped_release release;
+        return audio::loadSound(path);
+    }, py::arg("path").none(),
           "Decode a mono or stereo WAV, AIFF, MP3, FLAC or Ogg Vorbis file.");
-    m.def("playSound", &audio::playSound, py::arg("sound"), py::arg("volume")=1.0, py::arg("loop")=false,
+    m.def("playSound", [](py::handle sound,py::handle volume,bool loop) {
+        if (!py::isinstance<audio::Sound>(sound))
+            throw py::type_error("TRE playSound() expects a Sound. Load the file with tre.loadSound(path) first.");
+        return audio::playSound(py::cast<const audio::Sound&>(sound),
+            argument<double>(volume,"playSound().volume","a number between 0 and 1"),loop);
+    }, py::arg("sound").none(), py::arg("volume").none()=1.0, py::arg("loop")=false,
           "Start a new playback. Volume ranges from 0.0 to 1.0.");
     bindSoundControls<audio::Sound>(m);
     bindSoundControls<audio::Playback>(m);
@@ -2450,12 +2484,13 @@ NB_MODULE(tre,m){
                 anim::Frame k{};
                 k.time=-1;
                 for (auto [key,value]:frame) {
-                    auto field=py::cast<std::string>(key);
-                    if (field=="time") k.time=py::cast<double>(value);
-                    else if (field=="pos") k.pos=py::cast<anim::Vec>(value);
-                    else if (field=="rotation") k.rotation=py::cast<anim::Vec>(value);
-                    else if (field=="scale") k.scale=py::cast<anim::Vec>(value);
-                    else throw py::value_error("Expected time, pos, rotation or scale");
+                    auto field=argument<std::string>(key,"model.addAnimation() key","time, pos, rotation or scale as a string");
+                    const auto where="model.addAnimation().frames["+std::to_string(keys.size())+"]."+field;
+                    if (field=="time") k.time=argument<double>(value,where.c_str(),"a time in seconds");
+                    else if (field=="pos") k.pos=argument<anim::Vec>(value,where.c_str(),"three numbers (x, y, z)");
+                    else if (field=="rotation") k.rotation=argument<anim::Vec>(value,where.c_str(),"three numbers (x, y, z)");
+                    else if (field=="scale") k.scale=argument<anim::Vec>(value,where.c_str(),"three numbers (x, y, z)");
+                    else throw py::value_error(("TRE "+where+" is unknown. Use time, pos, rotation or scale.").c_str());
                 }
                 keys.push_back(k);
             }
@@ -2542,18 +2577,18 @@ NB_MODULE(tre,m){
             if ((rotations && rotations->size()!=positions.size()) ||
                 (scales && scales->size()!=positions.size()) ||
                 (colors && colors->size()!=positions.size()))
-                throw py::value_error("Provide one rotation, scale or color per position");
+                throw py::value_error("TRE renderInstances() needs one rotation, scale or color per position. Omit lists that should use the model defaults.");
             if (positions.empty()) return;
             // Validate every instance before the first one is submitted.
             for (std::size_t i=0;i<positions.size();++i) {
                 for (auto v:positions[i]) if (!std::isfinite(v))
-                    throw py::value_error("Non-finite instance position");
+                    throw py::value_error(("TRE renderInstances().positions["+std::to_string(i)+"] must contain three finite coordinates.").c_str());
                 if (colors) checkColor((*colors)[i]);
                 if (rotations) for (auto v:(*rotations)[i]) checkAngle(v,"rotation");
                 if (scales) for (auto v:(*scales)[i]) if (!validScale(float(v)))
-                    throw py::value_error("Expected positive instance scales");
+                    throw py::value_error(("TRE renderInstances().scales["+std::to_string(i)+"] needs three finite, positive scale factors.").c_str());
             }
-            if (!m.data.mesh) throw std::runtime_error("Model was unloaded");
+            if (!m.data.mesh) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
             m.syncPose();
             auto copy=m.data;
             if (!prepareView(copy)) return;
@@ -2573,7 +2608,7 @@ NB_MODULE(tre,m){
         .def("unload",&Model::unload);
 
     m.def("loadModel",&engineLoadModel,
-          py::arg("obj")="",py::arg("texture")="",
+          py::arg("obj").none()="",py::arg("texture").none()="",
           py::arg("pos")=std::make_tuple(0.0,0.0,0.0),
           py::arg("scale")=1.0,
           py::arg("rotation")=std::make_tuple(0.0,0.0,0.0),
@@ -2642,7 +2677,7 @@ NB_MODULE(tre,m){
                  h.render(); },
              py::arg("pos")=py::none(),py::arg("size")=py::none(),py::arg("rotation")=py::none(),
              py::arg("opacity")=py::none(),py::arg("transparent")=py::none(),py::arg("color")=py::none(),
-             py::arg("points")=py::none(),py::arg("thickness")=py::none(),py::arg("pivot")=py::none())
+             py::arg("points").none()=py::none(),py::arg("thickness")=py::none(),py::arg("pivot")=py::none())
         .def("unload",&Hud::unload);
 
     m.def("renderHuds",[](const std::vector<std::shared_ptr<Hud>>& items) {
@@ -2652,14 +2687,14 @@ NB_MODULE(tre,m){
         if (!hudBatching) flushHud();
     },py::arg("items"));
     m.def("loadHud",&engineLoadHud,
-          py::arg("image"),
-          py::arg("pos")=py::none(),
-          py::arg("size")=py::none(),
+          py::arg("image").none(),
+          py::arg("pos").none()=py::none(),
+          py::arg("size").none()=py::none(),
           py::arg("rotation")=0.0,
           py::arg("opacity")=1.0,
           py::arg("transparent")=true,
           py::arg("color")=std::make_tuple(255,255,255),
-          py::arg("points")=py::none(),
+          py::arg("points").none()=py::none(),
           py::arg("thickness")=py::none(),
           py::arg("pivot")=py::none(),
           py::arg("smooth")=py::none(),

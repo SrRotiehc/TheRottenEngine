@@ -291,14 +291,16 @@ MeshData loadMesh(const std::string& path, bool materials) {
     if (ext == ".obj" || ext.empty()) return loadObj(path, materials);
     bool gltf = ext == ".gltf" || ext == ".glb";
     if (!gltf && ext != ".fbx" && ext != ".dae" && ext != ".3ds" && ext != ".stl" && ext != ".ply")
-        throw std::runtime_error("Unsupported model format: " + ext);
-    auto file = fs::canonical(fs::u8path(path));
+        throw std::runtime_error("TRE loadModel() cannot read "+ext+". Use OBJ, glTF, GLB, FBX, DAE, 3DS, STL or PLY.");
+    std::error_code ec;
+    auto file = fs::canonical(fs::u8path(path),ec);
+    if (ec) throw std::runtime_error("TRE loadModel() cannot open '"+path+"'. Check the path and read permissions.");
     Assimp::Importer importer;
     importer.SetIOHandler(new AssetFiles(file.parent_path()));
     const auto* scene = importer.ReadFile(file.generic_u8string(),
         aiProcess_Triangulate | aiProcess_SortByPType | aiProcess_ValidateDataStructure);
     if (!scene || !scene->mRootNode)
-        throw std::runtime_error("Cannot load " + path + ": " + importer.GetErrorString());
+        throw std::runtime_error("TRE loadModel() could not import "+path+". Check the model and its external buffers. Assimp reports: "+importer.GetErrorString());
     SceneReader reader(*scene, file.parent_path(), materials, gltf);
     reader.gather(*scene->mRootNode);
     reader.clips();

@@ -8,5 +8,5 @@ import sys
 mesa, test = sys.argv[1:]
 with os.add_dll_directory(mesa):
     driver = ctypes.WinDLL(str(Path(mesa) / "opengl32.dll"))
-    sys.argv = [test]
+    sys.argv = [test, "--events"] if test == "smoke.py" else [test]
     runpy.run_path(test, run_name="__main__")

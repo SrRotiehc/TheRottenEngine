@@ -109,10 +109,10 @@ Sound loadSound(const std::string& path) {
     if (path.empty() || path.find('\0') != std::string::npos)
         throw std::invalid_argument("A sound needs a valid file path");
     std::ifstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
-    if (!file) throw std::runtime_error("Cannot open sound: " + path);
+    if (!file) throw std::runtime_error("TRE loadSound() could not open the file. Check the audio path: " + path);
     const std::streamoff size = file.tellg();
     if (size < 12 || size > static_cast<std::streamoff>(maxBytes))
-        throw std::runtime_error("Invalid or oversized audio file (128 MiB limit): " + path);
+        throw std::runtime_error("TRE loadSound() requires a valid file up to 128 MiB. Check: " + path);
     std::vector<unsigned char> data(static_cast<std::size_t>(size));
     file.seekg(0);
     if (!file.read(reinterpret_cast<char*>(data.data()), size))

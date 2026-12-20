@@ -107,7 +107,7 @@ Matrix Matrix::normalMatrix() const {
 }
 unsigned Rig::find(const std::string& name) const {
     auto i=names.find(name);
-    if (i==names.end()) throw std::invalid_argument("Unknown node: "+name);
+    if (i==names.end()) throw std::invalid_argument("TRE cannot find node '"+name+"'. Check model.nodes().");
     return i->second;
 }
 Player::Player(MeshData&& mesh,Rig&& skeleton)
@@ -122,7 +122,7 @@ Player::Player(MeshData&& mesh,Rig&& skeleton)
 int Player::lookup(const std::string& name) const {
     for (std::size_t i=0;i<rig.clips.size();++i)
         if (rig.clips[i].name==name) return int(i);
-    throw std::invalid_argument("Unknown animation: "+name);
+    throw std::invalid_argument("TRE cannot find animation '"+name+"'. Check model.animations().");
 }
 double Player::duration(const std::string& name) const {
     int i=name.empty()?active:lookup(name);
@@ -137,7 +137,7 @@ void Player::add(const std::string& name,const std::vector<Frame>& keys,const st
     double last=-1;
     for (auto& k:keys) {
         if (!(std::isfinite(k.time) && k.time>=0 && k.time>last) || (last<0 && k.time!=0))
-            throw std::invalid_argument("Key times must start at zero and strictly increase");
+            throw std::invalid_argument("TRE model.addAnimation() needs keyframe times in seconds starting at zero and increasing at every frame.");
         if (!k.pos && !k.rotation && !k.scale) throw std::invalid_argument("Empty keyframe");
         if (k.pos) {
             Vec v=checked(*k.pos);
