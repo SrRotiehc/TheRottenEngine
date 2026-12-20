@@ -176,7 +176,9 @@ float hudOpacity(double value) {
     return float(std::clamp(value,0.,1.));
 }
 
+struct Canvas;
 struct MaterialSet {
+    std::shared_ptr<Canvas> source;
     std::uint64_t revision=++nextRevision;
     std::vector<Batch> batches;
     std::vector<GLuint> textures;
@@ -704,6 +706,9 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
     return id;
 }
 
+#include "src/Canvas.h"
+#include "src/Text.h"
+
 void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap) {
     const auto image = blue::loadImage(path, textureLimit());
     texture = uploadImage(image, wrap, path);
@@ -828,6 +833,7 @@ struct Submission {
     bool visible,caster;
     GLuint sampler;
     blue::ShadowRegion coverage;
+    std::shared_ptr<LiveFrame> image;
 };
 std::vector<Submission> scene;
 struct View {
@@ -840,7 +846,7 @@ struct View {
 // Check equality of the actual inputs in submission order. No pointer or
 // hash comparison can accidentally match a released or overwritten buffer.
 struct Caster {
-    std::uint64_t geometry,material;
+    std::uint64_t geometry,material,frameRevision;
     phys::Transform pose;
     Color color;
     std::array<float,3> shade;
@@ -848,7 +854,7 @@ struct Caster {
     GLuint sampler;
     blue::ShadowRegion region;
     bool operator==(const Caster& b) const {
-        return geometry==b.geometry && material==b.material && transparent==b.transparent && sampler==b.sampler &&
+        return geometry==b.geometry && material==b.material && frameRevision==b.frameRevision && transparent==b.transparent && sampler==b.sampler &&
                pose.pos==b.pose.pos && pose.rot==b.pose.rot && pose.scale==b.pose.scale &&
                color==b.color && shade==b.shade;
     }
@@ -967,11 +973,12 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
             for (int i=0;i<3;++i) rgb[i]=float(item.shade[i]*b.color[i]*m.color[i]/255);
             gl.Uniform3f(p.uShade,rgb[0],rgb[1],rgb[2]);
             gl.Uniform1f(p.uSurfaceAlpha,b.color[3]);
-            gl.Uniform1i(p.uUseTex,b.texture!=0);
+            GLuint texture=item.image?item.image->id:b.texture;
+            gl.Uniform1i(p.uUseTex,texture!=0);
             bool mapped=(pass==1 || pass==2) && lighting.normalMaps && b.normalMap;
             gl.Uniform1i(p.uUseNormal,mapped);
             if (mapped) bindTexture(1,b.normalMap);
-            bindTexture(0,b.texture);
+            bindTexture(0,texture);
             // A single material can cover a replacement topology. The mesh is
             // snapshotted with each submission, including its index count.
             GLsizei count=m.material->batches.size()==1 ? m.mesh->indexCount : GLsizei(b.count);
@@ -1013,7 +1020,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
             while (i<scene.size() && instanceData.size()<batchLimit) {
                 const auto& next=scene[i];
                 if (selected(next)) {
-                    if (next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
+                    if (next.image!=first.image || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
                     if (instanceData.empty()) queueInstance(first,light);
                     queueInstance(next,light);
                 }
@@ -1159,9 +1166,11 @@ struct DrawBasis {
         if (m.skin && m.skin->pending) m.skin->upload(*layout);
         for (int i=0;i<3;++i) model[12+i]=float(pos[i]);
         const std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
-        const GLuint sampler=m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
-        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region});
-        if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,m,m.color,shade,m.transparent,sampler,region});
+        const auto& src=m.material->source;
+        auto image=src?src->image:nullptr;
+        const GLuint sampler=!image && m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
+        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image});
+        if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,image?image->revision:0,m,m.color,shade,m.transparent,sampler,region});
         view.lit|=visible && lighting.enabled && m.lit;
         view.opaque&=!m.transparent;
     }
@@ -1362,6 +1371,20 @@ public:
         link=next;
         try { follow(); } catch (...) { link=old; throw; }
     }
+    float autoAspect=0;
+    void refresh() {
+        follow();
+        if (data.material && data.material->source) {
+            auto& src=*data.material->source;
+            src.check();
+            float aspect=float(src.width)/src.height;
+            if (autoAspect && autoAspect!=aspect && !player) {
+                data.mesh=primitiveMesh(blue::Primitive::Plane,aspect);
+                autoAspect=aspect;
+                meshEdited();
+            }
+        }
+    }
     bool sphereMesh=false;
     std::unique_ptr<phys::Body> body;
     std::shared_ptr<anim::Rig> rig;
@@ -1515,7 +1538,7 @@ public:
     Model& operator=(const Model&)=delete;
     ~Model(){ unload(); }
 
-    void render(){ follow(); syncPose(); drawModel(data,binding.get()); }
+    void render(){ refresh(); syncPose(); drawModel(data,binding.get()); }
 
     //Textures belong to the model. The final owner releases the shared buffers.
     //After this the model is not drawn anymore
@@ -1538,6 +1561,16 @@ size_t g_modelsPruneAt=64;                  //when g_models reaches this size th
 class Hud{
 public:
     Hud_set data;
+    std::shared_ptr<Canvas> source;
+    bool naturalSize=false;
+    void refresh() {
+        if (!source) return;
+        source->check();
+        data.imgW=source->width;
+        data.imgH=source->height;
+        data.texture=source->image->id;
+        if (naturalSize) data.size={double(data.imgW),double(data.imgH)};
+    }
     std::unique_ptr<hudPhysics::Sprite> sprite;
     phys::Body& physics() {
         if (!sprite) throw std::runtime_error("TRE call hud.addPhysics() before using 2D physics.");
@@ -1569,12 +1602,13 @@ public:
     Hud& operator=(const Hud&)=delete;
     ~Hud(){ unload(); }
 
-    void render(){ drawHud(data); }
+    void render(){ refresh(); drawHud(data); }
 
     //Frees the image from the GPU (only possible while the OpenGL context exists). After this the HUD is not drawn anymore
     void unload(){
         sprite.reset();
-        if (g_glAlive && data.texture!=0) {
+        if (source) source.reset();
+        else if (g_glAlive && data.texture!=0) {
             if (data.texture==hudTexture) flushHud();
             glDeleteTextures(1,&data.texture);
         }
@@ -1723,7 +1757,7 @@ struct FrameState {
 FrameState frame;
 
 void engineQuit();
-#include "src/Windows.h"
+#include "src/WindowManager.h"
 
 void engineInit(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
@@ -1825,6 +1859,7 @@ void engineQuit(){
     g_modelsPruneAt=64;
     for (auto& w: g_huds) if (auto h=w.lock()) h->unload();
     g_huds.clear();
+    for (auto* item:canvases) item->unload();
     hudPhysics::reset();
     g_hudsPruneAt=64;
     if (g_glAlive) destroyMesh(g_hudQuad); else g_hudQuad=Mesh();
@@ -2131,12 +2166,13 @@ std::string engineGpuName(){
 //If both are empty, it creates a blank 1x1 plane (shade color). With transparent=true that plane is invisible
 //transparent=true makes the alpha channel of the texture count (PNG with transparent areas); false ignores it
 std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
-                                       py::handle position,const py::object& scale,py::handle angles,bool transparent,py::handle rgb,
+                                       py::handle position,const py::object& scale,py::handle angles,std::optional<bool> transparent,py::handle rgb,
                                        const std::string& normalMap,bool lit,bool castShadow,bool receiveShadow,
                                        std::optional<bool> smooth){
     requireGL();
     const auto obj=argument<std::string>(object,"loadModel().obj","a primitive name or file path as a string");
-    const auto texture=argument<std::string>(texturePath,"loadModel().texture","an image path as a string");
+    auto source=liveSource(texturePath);
+    const auto texture=source?std::string{}:argument<std::string>(texturePath,"loadModel().texture","an image path as a string");
     const auto pos=argument<phys::Vec>(position,"loadModel().pos","three numbers (x, y, z)");
     const auto rotation=argument<phys::Vec>(angles,"loadModel().rotation","three angles (x, y, z) in degrees");
     const auto color=argument<Color>(rgb,"loadModel().color","three numbers (red, green, blue)");
@@ -2147,9 +2183,10 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
     md->data.pos=finiteValues(pos,"loadModel().pos");
     setModelRotation(md->data,rotation[0],rotation[1],rotation[2]); //0 to 360 each, otherwise ValueError
     setScaleFrom(md->data,scale,"loadModel().scale");
-    md->data.transparent=transparent;
+    md->data.transparent=transparent.value_or(bool(source));
 
     auto& data = md->data;
+    data.material->source=source;
     data.smooth=smooth;
     data.lit=lit;
     data.castShadow=castShadow;
@@ -2160,8 +2197,9 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
     if (kind == blue::Primitive::File) {
         loadModel(obj, data, texture,md->rig,md->player);
     } else {
-        data.blank = obj.empty() && texture.empty();
+        data.blank = obj.empty() && texture.empty() && !source;
         float aspect = 1;
+        if (source && obj.empty()) aspect=md->autoAspect=float(source->width)/source->height;
         if (!texture.empty()) {
             int w=0, h=0;
             data.material->textures.emplace_back(0);
@@ -2224,19 +2262,24 @@ std::shared_ptr<Hud> engineLoadHud(py::handle source,py::handle position,
                                    const std::optional<blue::Pixel>& pivot,
                                    std::optional<bool> smooth) {
     requireGL();
-    const auto image=argument<std::string>(source,"loadHud().image","a shape name or image path as a string");
+    auto live=liveSource(source);
+    const auto image=live?std::string{}:argument<std::string>(source,"loadHud().image","a shape name or image path as a string");
     const auto pos=argument<std::optional<blue::Pixel>>(position,"loadHud().pos","two numbers (x, y) in pixels or None");
     const auto size=argument<std::optional<blue::Pixel>>(dimensions,"loadHud().size","two numbers (width, height) in pixels or None");
     const auto points=argument<std::optional<blue::HudPoints>>(vertices,"loadHud().points","a list of (x, y) pairs or None");
     const auto color=argument<Color>(rgb,"loadHud().color","three numbers (red, green, blue)");
-    if (image.empty()) throw std::runtime_error("TRE loadHud() needs an image path or a shape name such as 'square'.");
+    if (!live && image.empty()) throw std::runtime_error("TRE loadHud() needs an image path or a shape name such as 'square'.");
     auto hud = std::make_shared<Hud>();
     Hud_set& d = hud->data;
     d.smooth=smooth;
     d.color = checkColor(color);
-    const auto preset = blue::hudPrimitive(image);
+    const auto preset = live ? blue::HudPreset{blue::HudShape::Image} : blue::hudPrimitive(image);
     d.shape = preset.shape;
-    if (d.shape == blue::HudShape::Image) {
+    if (live) {
+        hud->source=live;
+        hud->naturalSize=!size;
+        hud->refresh();
+    } else if (d.shape == blue::HudShape::Image) {
         loadTextureInto(image, d.texture, d.imgW, d.imgH, GL_CLAMP_TO_EDGE);
     } else {
         d.imgW = preset.width;
@@ -2286,6 +2329,10 @@ NB_MODULE(tre,m){
     }, py::arg("width").none()=py::none(), py::arg("height").none()=py::none(), py::arg("title")="TheRottenEngine", py::arg("resizable")=false,
        py::arg("mode")="windowed",py::arg("monitor")=0,py::arg("maximized")=false,
        py::arg("bordered")=true,py::arg("refresh")=0);
+    py::class_<Canvas>(m,"TextureSource")
+        .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
+        .def("unload",&Canvas::unload);
+    bindFonts(m);
     windows::bind(m);
     m.def("quit", []() { frame.stopped = true; engineQuit(); });
     m.def("stop", []() { frame.stopped = true; });
@@ -2759,7 +2806,7 @@ NB_MODULE(tre,m){
                     throw py::value_error(("TRE renderInstances().scales["+std::to_string(i)+"] needs three finite, positive scale factors.").c_str());
             }
             if (!m.data.mesh) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
-            m.follow();
+            m.refresh();
             m.syncPose();
             auto copy=m.data;
             if (!prepareView(copy)) return;
@@ -2783,7 +2830,7 @@ NB_MODULE(tre,m){
           py::arg("pos").none()=std::make_tuple(0.0,0.0,0.0),
           py::arg("scale").none()=1.0,
           py::arg("rotation").none()=std::make_tuple(0.0,0.0,0.0),
-          py::arg("transparent")=false,
+          py::arg("transparent")=py::none(),
           py::arg("color").none()=std::make_tuple(255,255,255),
           py::arg("normalMap")="",py::arg("lit")=true,py::arg("castShadow")=true,py::arg("receiveShadow")=true,
           py::arg("smooth")=py::none(),
@@ -2818,11 +2865,11 @@ NB_MODULE(tre,m){
             h.data.pos=hudPixels(argument<blue::Pixel>(xy,"hud.pos()","two pixel coordinates (x, y)"));
         },py::arg("xy").none())
         //size in pixels (it starts as the size of the image)
-        .def("size",[](const Hud& h){ return std::make_tuple(h.data.size[0],h.data.size[1]); })
+        .def("size",[](Hud& h){ h.refresh(); return std::make_tuple(h.data.size[0],h.data.size[1]); })
         .def("size",[](Hud& h,double w,double hgt){
-                 h.data.size=hudPixels({w,hgt},true); },py::arg("width"),py::arg("height"))
+                 h.data.size=hudPixels({w,hgt},true); h.naturalSize=false; },py::arg("width"),py::arg("height"))
         .def("size",[](Hud& h,py::handle wh){
-            h.data.size=hudPixels(argument<blue::Pixel>(wh,"hud.size()","two pixel dimensions (width, height)"),true);
+            h.data.size=hudPixels(argument<blue::Pixel>(wh,"hud.size()","two pixel dimensions (width, height)"),true); h.naturalSize=false;
         },py::arg("wh").none())
         .def("rotation",[](const Hud& h){ return h.data.rot; })
         .def("rotation",[](Hud& h,double degrees,const std::optional<blue::Pixel>& pivot){
@@ -2855,18 +2902,20 @@ NB_MODULE(tre,m){
         .def("points",[](Hud& h,const blue::HudPoints& points){ h.data.setPoints(points); },py::arg("points"))
         .def("thickness",[](const Hud& h){ return h.data.thickness(); })
         .def("thickness",[](Hud& h,double value){ h.data.setThickness(value); },py::arg("value"))
-        .def("imageSize",[](const Hud& h){ return std::make_tuple(h.data.imgW,h.data.imgH); })
+        .def("imageSize",[](Hud& h){ h.refresh(); return std::make_tuple(h.data.imgW,h.data.imgH); })
         // Apply the new attributes together before drawing. None keeps the existing value.
         .def("render",[](Hud& h,const std::optional<blue::Pixel>& pos,const std::optional<blue::Pixel>& size,
                          const std::optional<double>& rotation,const std::optional<double>& opacity,
                          const std::optional<bool>& transparent,const std::optional<Color>& color,
                          const std::optional<blue::HudPoints>& points,const std::optional<double>& thickness,
                          const std::optional<blue::Pixel>& pivot){
+                 h.refresh();
                  auto next = h.data;
                  updateHudBounds(next, pos, size, rotation, points, thickness, pivot);
                  if (color) next.color = checkColor(*color);
                  if (opacity) next.opacity = hudOpacity(*opacity);
                  if (transparent) next.transparent = *transparent;
+                 if (size) h.naturalSize=false;
                  h.data = next;
                  h.render(); },
              py::arg("pos")=py::none(),py::arg("size")=py::none(),py::arg("rotation")=py::none(),
@@ -2877,7 +2926,7 @@ NB_MODULE(tre,m){
     m.def("renderHuds",[](const std::vector<std::shared_ptr<Hud>>& items) {
         requireGL();
         for (auto& h:items) if (!h) throw py::type_error("Expected HUD objects");
-        for (auto& h:items) drawHud(h->data,true);
+        for (auto& h:items) { h->refresh(); drawHud(h->data,true); }
         if (!hudBatching) flushHud();
     },py::arg("items"));
     m.def("loadHud",&engineLoadHud,
