@@ -67,6 +67,7 @@ uniform vec3 uSun, uSky, uGround;
 uniform float uSurfaceAlpha, uRadius, uBias, uStrength, uIndirect, uBounce;
 uniform float uSpecular, uGloss, uExposure, uNormalStrength;
 uniform vec2 uAlphaRange;
+uniform vec2 uShadowOffset;
 uniform mat4 uLightView;
 layout(location=0) out vec4 FragColor;
 layout(location=1) out vec2 Facing;
@@ -109,7 +110,9 @@ float visibility(vec3 q,vec3 face) {
         vec2 xy=center+vec2(x,y);
         vec2 w=max(vec2(0),float(uFilter)+0.5-abs(xy-p));
         float compare=z+dot(xy-p,slope)/size;
-        sum+=w.x*w.y*float(compare>texture(uDepth,(xy+0.5)/size).r);
+        // Clamp in the logical light volume before wrapping physical texels.
+        vec2 uv=(clamp(xy,vec2(0),vec2(size-1.0))+0.5)/size;
+        sum+=w.x*w.y*float(compare>texture(uDepth,fract(uv+uShadowOffset)).r);
         weight+=w.x*w.y;
     }
     return 1.0-uStrength*sum/max(weight,0.001);
@@ -129,8 +132,9 @@ vec3 bounce(vec3 q,vec3 n) {
         vec2 uv=q.xy+offset/(2.0*uRadius);
         if (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) continue;
         float size=float(textureSize(uDepth,0).x);
-        uv=(floor(uv*size)+0.5)/size;
+        uv=(min(floor(uv*size),vec2(size-1.0))+0.5)/size;
         offset=(uv-q.xy)*(2.0*uRadius);
+        uv=fract(uv+uShadowOffset);
         float depth=texture(uDepth,uv).r;
         if (depth>=1.0) continue;
         vec3 delta=vec3(offset,(q.z-depth)*4.0*uRadius);

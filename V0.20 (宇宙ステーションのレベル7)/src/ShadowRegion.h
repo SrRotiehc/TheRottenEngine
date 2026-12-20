@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace blue {
@@ -12,6 +13,14 @@ struct ShadowRegion {
     int area() const { return width()*height(); }
     bool overlaps(ShadowRegion b) const {
         return left<b.right && right>b.left && bottom<b.top && top>b.bottom;
+    }
+    ShadowRegion intersect(ShadowRegion b) const {
+        if (!overlaps(b)) return {};
+        return {std::max(left,b.left),std::max(bottom,b.bottom),
+                std::min(right,b.right),std::min(top,b.top)};
+    }
+    ShadowRegion shifted(int x,int y) const {
+        return {left+x,bottom+y,right+x,top+y};
     }
     void include(ShadowRegion b) {
         if (!area()) { *this=b; return; }
@@ -37,22 +46,75 @@ struct ShadowRegion {
 // Damage includes old coverage, so removing or moving an object restores
 // surfaces that were behind it. A matching suffix survives insertions.
 template<class List>
-ShadowRegion shadowDamage(const List& last,const List& current) {
+ShadowRegion shadowDamage(const List& last,const List& current,int dx,int dy) {
     ShadowRegion result;
     std::size_t a=last.size(), b=current.size();
     if (a==b) {
         for (std::size_t i=0;i<a;++i) {
             if (last[i]==current[i]) continue;
-            result.include(last[i].region);
+            result.include(last[i].region.shifted(-dx,-dy));
             result.include(current[i].region);
         }
     } else {
         std::size_t i=0;
         while (i<a && i<b && last[i]==current[i]) ++i;
         while (i<a && i<b && last[a-1]==current[b-1]) { --a; --b; }
-        for (auto k=i;k<a;++k) result.include(last[k].region);
+        for (auto k=i;k<a;++k) result.include(last[k].region.shifted(-dx,-dy));
         for (auto k=i;k<b;++k) result.include(current[k].region);
     }
     return result;
 }
+
+// XY are integer light texels (doubles to support large worlds). Z is the
+// world-space depth origin. A depth change invalidates all depth comparisons.
+struct ShadowWindow {
+    double x=0,y=0,z=0;
+    int offsetX=0,offsetY=0;
+};
+
+// The texture is a ring in both axes. Keep overlap in place and draw at
+// most two exposed strips plus damage inside the overlap. No GPU copies.
+struct ShadowUpdate {
+    std::array<ShadowRegion,3> regions{};
+    int count=0,pixels=0;
+    void add(ShadowRegion r) {
+        if (r.area()) { regions[count++]=r; pixels+=r.area(); }
+    }
+    template<class List>
+    ShadowUpdate(int size,bool valid,const ShadowWindow& old,ShadowWindow& next,
+                 const List& last,const List& current) {
+        const ShadowRegion full{0,0,size,size};
+        double x=next.x-old.x, y=next.y-old.y;
+        if (valid && next.z==old.z && std::abs(x)<size && std::abs(y)<size) {
+            int dx=int(x),dy=int(y);
+            auto kept=full.intersect(full.shifted(-dx,-dy));
+            if (dx>0) add({kept.right,0,size,size});
+            if (dx<0) add({0,0,kept.left,size});
+            if (dy>0) add({kept.left,kept.top,kept.right,size});
+            if (dy<0) add({kept.left,0,kept.right,kept.bottom});
+            add(kept.intersect(shadowDamage(last,current,dx,dy)));
+            if (pixels<full.area()*3/4) {
+                next.offsetX=(old.offsetX+dx+size)%size;
+                next.offsetY=(old.offsetY+dy+size)%size;
+                return;
+            }
+        }
+        next.offsetX=next.offsetY=0;
+        count=pixels=0;
+        add(full);
+    }
+
+    // Split virtual regions at texture seams. The viewport moves the whole
+    // projection by integer pixels so clipping and culling stay in map space.
+    template<class Draw>
+    void visit(int size,const ShadowWindow& window,Draw draw) const {
+        for (int i=0;i<count;++i) {
+            for (int y=window.offsetY;y>-size;y-=size)
+            for (int x=window.offsetX;x>-size;x-=size) {
+                auto r=regions[i].intersect({-x,-y,size-x,size-y});
+                if (r.area()) draw(r,x,y);
+            }
+        }
+    }
+};
 } // namespace blue

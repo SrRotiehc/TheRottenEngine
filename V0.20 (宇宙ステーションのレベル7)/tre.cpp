@@ -375,7 +375,7 @@ struct Pipeline{
     GLuint program=0;
     GLint uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
-    GLint uInstanced=-1,uSkinned=-1;
+    GLint uInstanced=-1,uSkinned=-1,uShadowOffset=-1;
     GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
 
     static GLuint compile(GLenum type,const char* source){
@@ -440,6 +440,7 @@ struct Pipeline{
         uSkinned=gl.GetUniformLocation(program,"uSkinned");
         uPass=gl.GetUniformLocation(program,"uPass");
         uLightView=gl.GetUniformLocation(program,"uLightView");
+        uShadowOffset=gl.GetUniformLocation(program,"uShadowOffset");
         uModel=gl.GetUniformLocation(program,"uModel");
         uNormal=gl.GetUniformLocation(program,"uNormal");
         uUseNormal=gl.GetUniformLocation(program,"uUseNormal");
@@ -750,11 +751,13 @@ struct Submission {
     Mat4 transform,normal;
     ClipMatrix cameraClip,lightClip;
     bool visible,caster;
+    blue::ShadowRegion coverage;
 };
 std::vector<Submission> scene;
 struct View {
     Camera camera;
     Mat4 projection,vp,light,lightVP;
+    blue::ShadowWindow window;
     bool active=false,opaque=true,lit=false;
 } view;
 
@@ -775,7 +778,7 @@ struct Caster {
 };
 struct ShadowCache {
     std::vector<Caster> last,current;
-    Color origin{};
+    blue::ShadowWindow window;
     bool valid=false;
 } shadows;
 
@@ -813,7 +816,7 @@ void bindTexture(int unit,GLuint id) {
 
 // World coordinates projected into an orthonormal light basis. Snap the
 // lateral translation to shadow texels to keep stationary silhouettes stable.
-Mat4 lightBasis(const Camera& camera) {
+Mat4 lightBasis(const Camera& camera,blue::ShadowWindow& window) {
     auto d=lighting.direction;
     double norm=std::sqrt(double(d[0])*d[0]+double(d[1])*d[1]+double(d[2])*d[2]);
     double x=d[0]/norm,y=d[1]/norm,z=d[2]/norm;
@@ -824,10 +827,19 @@ Mat4 lightBasis(const Camera& camera) {
     r.m[1]=y*v; r.m[5]=z*u-x*v; r.m[9]=-y*u;
     r.m[2]=x; r.m[6]=y; r.m[10]=z;
     double step=2.*lighting.distance/lighting.size;
-    for (int i=0;i<2;++i) {
-        double p=r.m[i]*camera.pos[0]+r.m[i+4]*camera.pos[1]+r.m[i+8]*camera.pos[2];
-        r.m[i+12]=p-std::round(p/step)*step;
-    }
+    auto project=[&](int i) {
+        return r.m[i]*camera.pos[0]+r.m[i+4]*camera.pos[1]+r.m[i+8]*camera.pos[2];
+    };
+    double px=project(0),py=project(1),pz=project(2);
+    window.x=std::round(px/step);
+    window.y=std::round(py/step);
+    // Hold the depth origin across small translations. Recenter around the
+    // new position on exit, avoiding repeated resets at a grid boundary.
+    window.z=shadows.valid && std::abs(pz-shadows.window.z)<=lighting.distance/8.
+           ? shadows.window.z : pz;
+    r.m[12]=px-window.x*step;
+    r.m[13]=py-window.y*step;
+    r.m[14]=pz-window.z;
     return r;
 }
 
@@ -909,9 +921,11 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
     }
 }
 
-void drawPass(Pipeline& p,int lightPass) {
+void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr) {
     const bool light=lightPass!=0;
-    auto selected=[&](const Submission& sub){ return light ? sub.caster : sub.visible; };
+    auto selected=[&](const Submission& sub){
+        return light ? sub.caster && (!region || region->overlaps(sub.coverage)) : sub.visible;
+    };
     for (std::size_t i=0;i<scene.size();) {
         const auto& first=scene[i++];
         if (!selected(first)) continue;
@@ -946,10 +960,9 @@ void flushScene() {
     }
     if (view.lit && lighting.needsMap()) {
         const int size=lighting.size;
-        const blue::ShadowRegion full{0,0,size,size};
-        auto region=(!shadows.valid || shadows.origin!=view.camera.pos)
-                  ? full : blue::shadowDamage(shadows.last,shadows.current);
-        if (region.area()) {
+        const blue::ShadowUpdate update(size,shadows.valid,shadows.window,view.window,
+                                        shadows.last,shadows.current);
+        if (update.pixels) {
             shadows.valid=false;
             bool depthOnly=lighting.indirect==0;
             lightTarget.resize(lighting.size,lighting.size,true,depthOnly);
@@ -957,28 +970,27 @@ void flushScene() {
             gl.ActiveTexture(GL_TEXTURE0);
             lightTarget.bind();
             glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
-            // A small change needs only the covered part of the map. Replay
-            // every intersecting caster in original order, including the floor.
-            const bool partial=region.area()<full.area()*3/4;
-            if (partial) {
-                std::size_t index=0;
-                for (auto& item:scene) if (item.caster)
-                    item.caster=region.overlaps(shadows.current[index++].region);
-                glEnable(GL_SCISSOR_TEST);
-                glScissor(region.left,region.bottom,region.width(),region.height());
-            }
-            glClear(GL_DEPTH_BUFFER_BIT);
-            stats.shadowPixels+=partial?region.area():full.area();
+            const bool partial=update.pixels<size*size;
+            if (partial) glEnable(GL_SCISSOR_TEST);
+            stats.shadowPixels+=update.pixels;
             auto before=stats.draws3D;
-            drawPass(p,depthOnly?3:1);
+            update.visit(size,view.window,[&](blue::ShadowRegion region,int x,int y) {
+                if (partial) {
+                    glViewport(x,y,size,size);
+                    glScissor(region.left+x,region.bottom+y,region.width(),region.height());
+                }
+                glClear(GL_DEPTH_BUFFER_BIT);
+                drawPass(p,depthOnly?3:1,partial?&region:nullptr);
+            });
             stats.shadowDraws+=stats.draws3D-before;
             if (partial) glDisable(GL_SCISSOR_TEST);
             bindScene();
             glPolygonMode(GL_FRONT_AND_BACK,g_wireframe?GL_LINE:GL_FILL);
             shadows.last.swap(shadows.current);
-            shadows.origin=view.camera.pos;
+            shadows.window=view.window;
             shadows.valid=true;
         }
+        gl.Uniform2f(p.uShadowOffset,float(shadows.window.offsetX)/size,float(shadows.window.offsetY)/size);
         bindTexture(2,lightTarget.depth);
         bindTexture(3,lightTarget.color);
         bindTexture(4,lightTarget.facing);
@@ -1006,7 +1018,7 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout,bool defer=false) {
         view.camera=g_camera;
         view.projection=g_proj;
         view.vp=g_proj*matRotX(c.pitch)*matRotY(c.yaw);
-        if (lighting.enabled) view.light=lightBasis(c);
+        if (lighting.enabled) view.light=lightBasis(c,view.window);
         if (lighting.needsMap()) {
             double s=1./lighting.distance;
             view.lightVP=matScale(s,s,-0.5*s)*view.light;
@@ -1029,7 +1041,7 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout,bool defer=false) {
     std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
     Mat4 normal;
     if (lighting.enabled) normal=rotation*matScale(1./m.scale[0],1./m.scale[1],1./m.scale[2]);
-    scene.push_back({m,shade,model,normal,cameraClip,lightClip,visible,caster});
+    scene.push_back({m,shade,model,normal,cameraClip,lightClip,visible,caster,region});
     if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,m,m.color,shade,m.transparent,region});
     view.lit|=visible && lighting.enabled && m.lit;
     view.opaque&=!m.transparent;

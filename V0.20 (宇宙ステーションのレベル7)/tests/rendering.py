@@ -172,7 +172,14 @@ def animated_shadows(settings):
             assert 0 < s["shadowPixels"] < size*size//4, s
             be.loadLighting(str(settings))
             compare(partial, draw()[0])
+        be.camera.pos(.00001, 0, 5)
+        _, s = draw()
+        assert s["shadowPixels"] == 0, s
         be.camera.pos(.1, 0, 5)
+        shifted, s = draw()
+        assert 0 < s["shadowPixels"] < size*size//32, s
+        assert shifted != reference
+        be.camera.pos(0, 0, 45)
         _, s = draw()
         assert s["shadowPixels"] == size*size, s
         be.camera.pos(0, 0, 5)
@@ -189,6 +196,44 @@ def animated_shadows(settings):
         assert s["gpuPoses"] == 1, s
         be.loadLighting(str(settings))
         compare(visible, draw()[0])
+
+
+def scrolling_shadows(settings):
+    """Check both seams, reversals, moving casters and depth recentering."""
+    floor = be.loadModel("cube", pos=(0, -.7, 0), scale=(45,.3,45))
+    block = be.loadModel("cube", color=(245,125,70))
+    other = be.loadModel("sphere", pos=(-1,.2,-.8))
+    size = 256
+
+    def draw(x, z, moved):
+        be.camera.pos(x, 2, z)
+        floor.render()
+        block.pos(.6 if moved else -.6, 0, 0)
+        block.render()
+        if not moved:
+            other.render()
+        return capture()
+
+    be.camera.pitch(20)
+    for indirect in (0, .55):
+        settings.write_text(f"shadow_size={size}\nshadow_distance=8\nsun_direction=0 1 0\nindirect={indirect}")
+        be.loadLighting(str(settings))
+        draw(0, 5, False)
+        for x,z in ((.25,5), (-.5,5.25), (.25,4.75), (0,5)):
+            draw(x, z, False)
+            moved, s = draw(x+.125, z-.125, True)
+            assert 0 < s["shadowPixels"] < size*size//3, s
+            same, s = draw(x+.125, z-.125, True)
+            assert same == moved and s["shadowPixels"] == 0, s
+            be.loadLighting(str(settings))
+            compare(moved, draw(x+.125, z-.125, True)[0])
+        be.camera.pos(0, 5, 5)
+        floor.render()
+        block.render()
+        _, s = capture()
+        assert s["shadowPixels"] == size*size, s
+    be.camera.pitch(0)
+    be.camera.pos(0, 0, 5)
 
 
 def hud(path):
@@ -254,6 +299,7 @@ if __name__ == "__main__":
             instances(Path(folder)/"light.txt")
             skin(Path(folder)/"test.gltf")
             animated_shadows(Path(folder)/"light.txt")
+            scrolling_shadows(Path(folder)/"light.txt")
             hud(Path(folder)/"tile.tga")
     finally:
         be.quit()
