@@ -18,21 +18,18 @@ There are no Python packages to install at runtime. The engine no longer embeds 
 ```python
 import tre as be
 
-be.start(960, 540, "TheRottenEngine V0.20")
-try:
-    be.ver()
-    plane = be.loadModel()
-    while be.running():
-        if be.keyPressed("escape"):
-            be.stop()
-        plane.rotate(y=45 * be.deltaTime())
-        plane.render()
-        be.flip()
-finally:
-    be.quit()
+be.start(960, 540)
+cube = be.loadModel("cube", rotation=(20, 0, 0))
+
+while be.running() and not be.keyPressed("escape"):
+    cube.rotate(y=60 * be.deltaTime())
+    cube.render()
+    be.flip()
+
+be.quit()
 ```
 
-Run `python3 model_lighting_demo.py` beside the extension, `animation_demo.py` and `Scout.gltf`. L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
+Run `python3 model_lighting_demo.py` beside the extension and `Scout.gltf`. L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
 
 ## Model animation and editing
 
@@ -44,22 +41,21 @@ Run `python3 animation_demo.py` beside the extension and [Scout.gltf](Scout.gltf
 import tre as be
 
 be.start(960, 540, "Scout")
-try:
-    be.camera.pos(0, 1.8, 6)
-    robot = be.loadModel("Scout.gltf")
-    print(robot.animations())  # ['Idle', 'Walk', 'Wave']
-    robot.playAnimation("Idle")
-    while be.running():
-        if be.keyPressed("escape"):
-            break
-        if be.keyPressed("space"):
-            robot.playAnimation("Wave", loop=False, fade=0.2, restart=True)
-        if robot.currentAnimation() != "Wave" or not robot.isAnimationPlaying():
-            robot.playAnimation("Walk" if be.keyDown("w") else "Idle", fade=0.2)
-        robot.render()
-        be.flip()
-finally:
-    be.quit()
+be.camera.pos(0, 1.6, 5)
+robot = be.loadModel("Scout.gltf")
+robot.playAnimation("Idle")
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("1"):
+        robot.playAnimation("Idle", fade=0.2)
+    if be.keyPressed("2"):
+        robot.playAnimation("Walk", fade=0.2)
+    if be.keyPressed("3"):
+        robot.playAnimation("Wave", fade=0.2)
+    robot.render()
+    be.flip()
+
+be.quit()
 ```
 
 Each instance has an independent clock and pose. Use the exact names from `animations()`. Some exporters prefix clip names with the armature name. The engine assigns a name to unnamed clips and disambiguates duplicates.
@@ -93,18 +89,16 @@ The default track targets the virtual root `@model`. Supply `node="Head"` to ani
 ### Edit the hierarchy and mesh at runtime
 
 ```python
-print(robot.nodes(), robot.bones())
 robot.setNode("Head", rotation=(0, 20, 0))
 robot.setNode("Antenna", scale=(1, 1.4, 1))
-print(robot.nodePosition("Beacon"))
 robot.resetNode("Head")
-robot.setNodeParent("Antenna", "Chest")
-robot.resetHierarchy()
-robot.resetNode()
 
-# Taper a cube into a truncated pyramid. Edit all copies along UV seams.
+# Make the top of the cube narrower.
 points = cube.vertices()
-cube.setVertices([(x*0.5, y, z*0.5) if y > 0 else (x, y, z) for x, y, z in points])
+for i, (x, y, z) in enumerate(points):
+    if y > 0:
+        points[i] = (x / 2, y, z / 2)
+cube.setVertices(points)
 ```
 
 - `nodes()` includes the virtual root, joints, rigid pieces and grouping nodes. `bones()` lists skin joints. `nodePosition(name)` returns the posed origin in model space. `nodeParent(name)` returns the parent name or an empty string for the virtual root.
@@ -125,22 +119,19 @@ Physics is opt-in. Call `addPhysics()` on a loaded 3D model. Its existing positi
 import tre as be
 
 be.start(960, 540, "Jump")
-try:
-    floor = be.loadModel("cube", pos=(0, -1.25, 0), scale=(8, 0.5, 4))
-    floor.addPhysics("static")
-    ball = be.loadModel("sphere", pos=(0, 1.5, 0), color=(255, 110, 55))
-    ball.addPhysics(mass=1, restitution=0.35, friction=0.4)
+floor = be.loadModel("cube", pos=(0, -1.25, 0), scale=(8, 0.5, 4))
+floor.addPhysics("static")
+ball = be.loadModel("sphere", pos=(0, 1.5, 0), color=(255, 110, 55))
+ball.addPhysics()
 
-    while be.running():
-        if be.keyPressed("escape"):
-            break
-        if be.keyPressed("space") and ball.isGrounded():
-            ball.applyImpulse((0, 6, 0))
-        floor.render()
-        ball.render()
-        be.flip()
-finally:
-    be.quit()
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space") and ball.isGrounded():
+        ball.applyImpulse((0, 6, 0))
+    floor.render()
+    ball.render()
+    be.flip()
+
+be.quit()
 ```
 
 Run [physics_demo.py](physics_demo.py) next to the extension. Use A and D to accelerate the orange ball, Space to jump, R to reset and Escape to quit.
@@ -191,48 +182,48 @@ Run [lighting_demo.py](lighting_demo.py) from this directory with the matching e
 ```python
 import tre as be
 
-be.start(1280, 720, "Lighting", resizable=False)
-try:
-    be.setResolution(960, 540)
-    be.camera.pos(0, 2, 5)
-    be.camera.pitch(18)
-    floor = be.loadModel("cube", pos=(0, -0.6, 0), scale=(12, 0.2, 12))
-    box = be.loadModel("cube", color=(220, 115, 55))
-    while be.running():
-        if be.keyPressed("escape"):
-            break
-        box.rotate(y=30 * be.deltaTime())
-        floor.render()
-        box.render()
-        be.flip()
-finally:
-    be.quit()
+be.start(1280, 720, "Lighting")
+be.setResolution(960, 540)
+be.camera.pos(0, 2, 5)
+be.camera.pitch(18)
+floor = be.loadModel("cube", pos=(0, -0.6, 0), scale=(12, 0.2, 12))
+box = be.loadModel("cube", color=(220, 115, 55))
+
+while be.running() and not be.keyPressed("escape"):
+    box.rotate(y=30 * be.deltaTime())
+    floor.render()
+    box.render()
+    be.flip()
+
+be.quit()
 ```
 
 Submit all 3D objects before drawing the HUD. The first visible HUD draw or `flip()` completes the 3D passes. A fully transparent or offscreen HUD can be skipped without closing a batch. Calls to `render()` capture transforms and keep their assets alive for that view. Changing cameras or calling `renderScene()` explicitly ends the current batch. Use `renderScene()` before reading the OpenGL framebuffer. Shadows are shared within each batch. The HUD always uses its own unlit shader.
 
 ### Skinning, instancing and HUD batching
 
-Run [rendering_demo.py](rendering_demo.py) beside the module and Scout.gltf. Press **1** for GPU skinning, **2** for 3D instancing and **3** for HUD batching. Each key switches one feature on or off. The window title shows the number of bytes uploaded for animation and the 3D and HUD draw counts for a recent frame.
+Run [rendering_demo.py](rendering_demo.py) beside the module and Scout.gltf. Press **1** for GPU skinning, **2** for 3D instancing and **3** for HUD batching. Each key switches one feature on or off. The three dots show which features are active. Green means on and orange means off. Press **S** to print the latest frame statistics in the terminal.
 
 GPU skinning and instancing start enabled. The default HUD draws immediately so existing programs can read pixels right after drawing. Call `be.setHudBatching(True)` once after `start()` to batch normal HUD calls across a frame. To group just one list, call `be.renderHuds(items)` in immediate mode. The list is drawn before that call returns.
 
 ```python
-# After be.start(), with the camera facing the origin.
+import tre as be
+
+be.start(960, 540)
 be.camera.pos(0, 0, 6)
 be.setHudBatching(True)
 cube = be.loadModel("cube")
 dot = be.loadHud("circle", size=(10, 10))
 positions = [(-1.5, 0, 0), (0, 0, 0), (1.5, 0, 0)]
 colors = [(255, 180, 65), (79, 215, 193), (100, 150, 255)]
-while be.running():
-    if be.keyPressed("escape"):
-        break
+
+while be.running() and not be.keyPressed("escape"):
     cube.renderInstances(positions, colors=colors)
     for i, tint in enumerate(colors):
         dot.render(pos=(20 + 16*i, 20), color=tint)
     be.flip()
-    stats = be.renderStats()
+
+be.quit()
 ```
 
 - **Animation**. The CPU evaluates the hierarchy and sends the changed transforms to the vertex shader. The same pose drives positions and normals in both passes. Models with more than four influences on any vertex or a palette larger than the OpenGL texture buffer limit keep all their weights and use CPU deformation. `be.setGpuSkinning(False)` forces this path. An explicit `vertices(True)` query still computes posed geometry on the CPU.
@@ -264,7 +255,7 @@ At startup the engine reads `lighting.txt` from the current working directory if
 | `shadow_size`, `shadow_distance` | Map width in texels, a power of two from 128 to 4096, and half-width of camera-centered coverage from 0.1 to 5000 world units. Shadows fade near the boundary. |
 | `shadow_filter`, `shadow_bias`, `shadow_strength` | PCF radius 0, 1 or 2, depth bias from 0 to 16 and direct-light attenuation from 0 to 1. |
 
-The renderer tests each submitted mesh against the camera and light volumes independently. An object outside the camera can still cast shadows. For unchanged light passes, the engine reuses the previous map. It checks camera position, lighting settings, the ordered list of casters, material and mesh revisions, pose, transparency, color and shade. Rotating the camera in place can reuse the map. For stationary cameras, a moving or animated caster updates the rectangle covering its previous and current projections. The renderer clears that part of the depth map and redraws all casters intersecting it, preserving submission order and indirect lighting. A camera translation, a lighting reload or a change covering at least 75% of the map triggers a full update. Unchanged skin matrices reuse the previous GPU pose. A pose outside both the camera and light volumes is uploaded only when needed. Keep persistent models loaded across frames and avoid reloading identical lighting settings in the game loop.
+The renderer tests each submitted mesh against the camera and light volumes independently. An object outside the camera can still cast shadows. For unchanged light passes, the engine reuses the previous map. It checks camera position, lighting settings, the ordered list of casters, material and mesh revisions, pose, transparency, color and shade. Rotating the camera in place can reuse the map. For stationary cameras, a moving or animated caster updates the rectangle covering its previous and current projections. The renderer clears that part of the depth map and redraws all casters intersecting it, preserving submission order and indirect lighting. As the camera moves, the renderer reuses overlapping texels and draws the newly exposed strips. It rebuilds the map when the light depth origin changes, the windows no longer overlap, lighting is reloaded or an update covers at least 75% of the map. Unchanged skin matrices reuse the previous GPU pose. A pose outside both the camera and light volumes is uploaded only when needed. Keep persistent models loaded across frames and avoid reloading identical lighting settings in the game loop.
 
 With shadows enabled and `indirect = 0`, the light pass needs only depth. At 2048 × 2048 this avoids allocating 24 MiB of color and normal attachments. Fully opaque batches also skip the alpha discard in the shader. Effects and quality settings stay enabled by default.
 
@@ -311,20 +302,20 @@ The operating system window size is independent. Use `be.windowSize(1280, 720)` 
 ```python
 import tre as be
 
-be.start(960, 540, "Game", resizable=False, mode="fullscreen", monitor=0)
-try:
-    while be.running():
-        if be.keyPressed("1"):
-            be.windowMode("windowed")
-        if be.keyPressed("2"):
-            be.windowMode("fullscreen")
-        if be.keyPressed("3"):
-            be.windowMode("borderless")
-        if be.keyPressed("4"):
-            be.windowMode("exclusive")
-        be.flip()
-finally:
-    be.quit()
+be.start(960, 540, "Game")
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("1"):
+        be.windowMode("windowed")
+    if be.keyPressed("2"):
+        be.windowMode("fullscreen")
+    if be.keyPressed("3"):
+        be.windowMode("borderless")
+    if be.keyPressed("4"):
+        be.windowMode("exclusive")
+    be.flip()
+
+be.quit()
 ```
 
 | Mode | Behavior |
@@ -367,18 +358,16 @@ After `start()`, pass a shape name to `loadModel` or `loadHud`. Both return the 
 import tre as be
 
 be.start(960, 540, "Built-in shapes")
-try:
-    cube = be.loadModel("cube", scale=2, rotation=(25, 35, 0), color=(64, 155, 255))
-    dot = be.loadHud("circle", pos=(24, 24), size=(48, 48), color=(255, 185, 60))
-    while be.running():
-        if be.keyPressed("escape"):
-            break
-        cube.rotate(y=45 * be.deltaTime())
-        cube.render()
-        dot.render()
-        be.flip()
-finally:
-    be.quit()
+cube = be.loadModel("cube", scale=2, rotation=(25, 35, 0), color=(64, 155, 255))
+dot = be.loadHud("circle", pos=(24, 24), size=(48, 48), color=(255, 185, 60))
+
+while be.running() and not be.keyPressed("escape"):
+    cube.rotate(y=45 * be.deltaTime())
+    cube.render()
+    dot.render()
+    be.flip()
+
+be.quit()
 ```
 
 ### 3D models
@@ -512,28 +501,27 @@ Assimp imports the non-OBJ formats. The engine uses positions, texture coordinat
 import tre as be
 
 be.start(960, 540, "Sound test")
-try:
-    music = be.loadSound("music.ogg")
-    click = be.loadSound("click.wav")
-    volume = 0.5
-    track = be.playSound(music, volume=volume, loop=True)
-    while be.running():
-        if be.keyPressed("escape"):
-            break
-        if be.keyPressed("space"):
-            be.playSound(click, volume=0.8)
-        if be.keyPressed("p"):
-            if be.isSoundPaused(track):
-                be.resumeSound(track)
-            else:
-                be.pauseSound(track)
-        if be.keyPressed("up") or be.keyPressed("down"):
-            step = 0.1 if be.keyPressed("up") else -0.1
-            volume = max(0.0, min(1.0, volume + step))
-            be.setSoundVolume(track, volume)
-        be.flip()
-finally:
-    be.quit()
+music = be.loadSound("music.ogg")
+click = be.loadSound("click.wav")
+volume = 0.5
+track = be.playSound(music, volume=volume, loop=True)
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space"):
+        be.playSound(click)
+    if be.keyPressed("p"):
+        be.pauseSound(track)
+    if be.keyPressed("r"):
+        be.resumeSound(track)
+    if be.keyPressed("up"):
+        volume = min(1, volume + 0.1)
+        be.setSoundVolume(track, volume)
+    if be.keyPressed("down"):
+        volume = max(0, volume - 0.1)
+        be.setSoundVolume(track, volume)
+    be.flip()
+
+be.quit()
 ```
 
 Use a `Playback` to control one instance or pass the `Sound` to control all its current instances. Future plays always use the volume passed to `playSound`. All volumes must be finite numbers from `0.0` (silent) to `1.0` (full level).

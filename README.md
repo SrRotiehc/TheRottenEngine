@@ -27,16 +27,14 @@ Save this script beside the module and run it with Python. The cube rotates at 6
 import tre
 
 tre.start(960, 540)
-try:
-    cube = tre.loadModel("cube", color=(255, 156, 54), rotation=(20, 0, 0))
-    while tre.running():
-        if tre.keyPressed("escape"):
-            break
-        cube.rotate(y=60 * tre.deltaTime())
-        cube.render()
-        tre.flip()
-finally:
-    tre.quit()
+cube = tre.loadModel("cube", rotation=(20, 0, 0))
+
+while tre.running() and not tre.keyPressed("escape"):
+    cube.rotate(y=60 * tre.deltaTime())
+    cube.render()
+    tre.flip()
+
+tre.quit()
 ```
 
 ### Moving from BlueEngine V0.15
@@ -60,8 +58,8 @@ Run the demos from the V0.20 folder. For a local checkout on Linux, run `PYTHONP
 | [Animation and model editing](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
 | [Lighting and shadows](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/lighting.txt). |
 | [Lighting on one model](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
-| [Physics](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/physics_demo.py) | A and D move, Space jumps and R resets the scene. |
-| [Rendering](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/rendering_demo.py) | 1, 2 and 3 toggle GPU skinning, instancing and HUD batching. |
+| [Physics](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
+| [Rendering](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/rendering_demo.py) | 1, 2 and 3 toggle GPU skinning, instancing and HUD batching. S prints frame statistics. |
 
 ## API guide
 
