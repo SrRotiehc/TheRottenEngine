@@ -70,11 +70,14 @@ double rateOf(const std::string& s) {
     if (stream.peek()=='/') { stream.get(); stream>>b; }
     return b>0?a/b:0;
 }
+struct Video;
+std::unordered_set<Video*> videos;
 struct Video:Canvas {
+    Video(){ videos.insert(this); }
     std::string file,audioFile,decoder;
     std::vector<blue::Image> frames;
-    double fps=0,length=0,position=0,base=0,gain=1;
-    bool loops=false,alpha=true,active=false,paused=false;
+    double fps=0,length=0,position=0,base=0,gain=1,frameOffset=0;
+    bool loops=false,alpha=true,active=false,paused=false,animatedImage=false;
     std::uint64_t index=0;
     using Clock=std::chrono::steady_clock;
     Clock::time_point epoch,pausedAt;
@@ -104,7 +107,8 @@ struct Video:Canvas {
             if (!(fps>0)) fps=rateOf(field(stream,"r_frame_rate"));
             length=rateOf(field(stream,"duration"));
             auto codec=field(stream,"codec_name");
-            if (codec=="gif" || codec=="apng") fps=50;
+            animatedImage=codec=="gif" || codec=="apng";
+            if (animatedImage) fps=50;
             if (alpha && (codec=="vp9" || codec=="vp8")) {
                 auto tags=stream.attr("get")("tags",py::dict());
                 if (field(tags,"alpha_mode")=="1" || field(tags,"ALPHA_MODE")=="1")
@@ -123,8 +127,12 @@ struct Video:Canvas {
                   "-filter_threads","1","-threads","2","-noautorotate"};
         if (loops) args.insert(args.end(),{"-stream_loop","-1"});
         if (!audio && !decoder.empty()) args.insert(args.end(),{"-c:v",decoder});
-        if (from>0) args.insert(args.end(),{"-ss",decimal(from)});
+        // Animated image demuxers may drop the current frame on input seek.
+        // For other formats decode just the last second before the target.
+        double fast=animatedImage?0:std::max(0.,from-1.);
+        if (fast>0) args.insert(args.end(),{"-ss",decimal(fast)});
         args.insert(args.end(),{"-i",audio?audioFile:file});
+        if (from>fast) args.insert(args.end(),{"-ss",decimal(from-fast)});
         if (audio) args.insert(args.end(),{"-map","0:a:0","-vn","-ac","2","-ar","48000",
             "-af","aresample=48000:async=1:first_pts=0,apad","-f","f32le","pipe:1"});
         else args.insert(args.end(),{"-map","0:v:0","-an","-vf","fps="+decimal(fps),
@@ -151,7 +159,9 @@ struct Video:Canvas {
             publish(frames[i]);
             index=i;
         } else {
-            video.open(command(false,std::floor(time*fps+1e-7)/fps),width,height,alpha);
+            double snapped=std::floor(time*fps+1e-7)/fps;
+            frameOffset=time-snapped;
+            video.open(command(false,snapped),width,height,alpha);
             blue::Image first;
             video.pipe->take(first,1);
             publish(first);
@@ -170,7 +180,7 @@ struct Video:Canvas {
         if (time==length) { video.reset(); return; }
         if (resume || hold) {
             startAudio();
-            epoch=Clock::now();
+            epoch=pausedAt=Clock::now();
             active=resume;
             paused=hold;
             if (feed) feed->paused=hold;
@@ -194,7 +204,7 @@ struct Video:Canvas {
         if (!active) return;
         double elapsed=feed?double(feed->consumed.load())/96000.:
             std::chrono::duration<double>(Clock::now()-epoch).count();
-        if (feed && sound.pipe->finished && feed->consumed==feed->written)
+        if (feed && sound.pipe->finished && feed->consumed.load()==feed->written.load())
             throw std::runtime_error("TRE FFmpeg audio stream ended unexpectedly.");
         auto t=base+elapsed;
         bool end=!loops && t>=length;
@@ -204,7 +214,7 @@ struct Video:Canvas {
             if (i!=index) { publish(frames[i]); index=i; }
         } else {
             if (video.pipe->failed) throw std::runtime_error("TRE video reader failed.");
-            auto desired=std::uint64_t(elapsed*fps+1e-7);
+            auto desired=std::uint64_t((elapsed+frameOffset)*fps+1e-7);
             if (desired>index) {
                 blue::Image next;
                 auto n=video.pipe->take(next,std::size_t(desired-index));
@@ -236,7 +246,7 @@ struct Video:Canvas {
         gain=volume;
         if (feed) feed->gain=float(volume);
     }
-    void stop() { check(); active=paused=false; seek(0); }
+    void stop() { check(); active=paused=loops=false; seek(0); }
     void unload() override {
         active=paused=false;
         silence();
@@ -244,7 +254,7 @@ struct Video:Canvas {
         frames.clear();
         Canvas::unload();
     }
-    ~Video() override { unload(); }
+    ~Video() override { videos.erase(this); unload(); }
 };
 void bind(py::module_& m) {
     py::class_<Video,Canvas>(m,"Video")

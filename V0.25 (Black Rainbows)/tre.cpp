@@ -1332,19 +1332,20 @@ std::unordered_set<anim::Player*> playingClips;
 
 #include "src/Attachment.h"
 #include "src/HudPhysics.h"
+std::unordered_set<Model*> linkedBodies;
 class Model:public std::enable_shared_from_this<Model>{
 public:
     Model_set data;
     std::optional<Attachment> link;
-    void follow(unsigned depth=0) {
+    void follow(unsigned depth=0,const Camera* camera=nullptr) {
         if (!link) return;
         if (depth>=64) throw py::value_error("TRE attachment chain exceeds 64 models.");
         phys::Transform pose;
-        if (link->camera) pose=Attachment::cameraPose(g_camera);
+        if (link->camera) pose=Attachment::cameraPose(camera?*camera:g_camera);
         else {
             auto parent=link->target.lock();
             if (!parent || !parent->data.mesh) { link.reset(); return; }
-            parent->follow(depth+1);
+            parent->follow(depth+1,camera);
             pose=parent->data;
         }
         data.pos=offsetPoint(pose,link->distance,link->yaw,link->pitch);
@@ -1371,10 +1372,11 @@ public:
         auto old=link;
         link=next;
         try { follow(); } catch (...) { link=old; throw; }
+        if (body) linkedBodies.insert(this);
     }
     float autoAspect=0;
     void refresh() {
-        follow();
+        follow(0,view.active && !scene.empty() && lighting.needsMap()?&view.camera:nullptr);
         if (data.material && data.material->source) {
             auto& src=*data.material->source;
             src.check();
@@ -1503,7 +1505,7 @@ public:
         return *body;
     }
     void removePhysics() {
-        if (body) physicsWorld.detach(*body);
+        if (body) { linkedBodies.erase(this); physicsWorld.detach(*body); }
         body.reset();
     }
     void addPhysics(const std::string& kind,const std::string& collider,double mass,bool gravity,
@@ -1532,6 +1534,7 @@ public:
         autoSize=!size;
         autoCenter=!offset;
         body=std::move(next);
+        if (link) linkedBodies.insert(this);
     }
 
     Model()=default;
@@ -1555,6 +1558,14 @@ public:
         data.mesh.reset();
     }
 };
+void stepModels(double seconds) {
+    for (auto i=linkedBodies.begin();i!=linkedBodies.end();) {
+        (*i)->follow();
+        if ((*i)->link) ++i;
+        else i=linkedBodies.erase(i);
+    }
+    physicsWorld.step(seconds);
+}
 std::vector<std::weak_ptr<Model>> g_models; //every model that was loaded, so quit() can free them
 size_t g_modelsPruneAt=64;                  //when g_models reaches this size the entries of released models are removed
 
@@ -1834,7 +1845,6 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 void engineQuit(){
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
     windows::shutdown();
-    blue::audio::shutdown();
     scene.clear();
     hudItems.clear();
     instanceData.clear();
@@ -1861,6 +1871,7 @@ void engineQuit(){
     for (auto& w: g_huds) if (auto h=w.lock()) h->unload();
     g_huds.clear();
     for (auto* item:canvases) item->unload();
+    blue::audio::shutdown();
     hudPhysics::reset();
     g_hudsPruneAt=64;
     if (g_glAlive) destroyMesh(g_hudQuad); else g_hudQuad=Mesh();
@@ -2059,7 +2070,7 @@ void engineFlip(){
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Audio);
         blue::audio::collectFinished();
-        for (auto* source:canvases) source->advance();
+        for (auto* source:media::videos) source->advance();
     }
     requireGL();
     beginFrame(); //a frame where nothing was drawn still shows the window color
@@ -2348,7 +2359,7 @@ NB_MODULE(tre,m){
         }
         {
             blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Simulation);
-            if (physicsAuto && !physicsStepped && !physicsWorld.empty()) physicsWorld.step(frame.delta);
+            if (physicsAuto && !physicsStepped && !physicsWorld.empty()) stepModels(frame.delta);
             physicsStepped=false;
             if (hudPhysics::automatic && !hudPhysics::stepped && !hudPhysics::world.empty())
                 hudPhysics::step(frame.delta);
@@ -2372,7 +2383,7 @@ NB_MODULE(tre,m){
     m.def("setPhysicsAuto",[](bool on){ physicsAuto=on; },py::arg("on"));
     m.def("stepPhysics",[](double seconds){
         requireGL();
-        physicsWorld.step(seconds);
+        stepModels(seconds);
         physicsStepped=true;
     },py::arg("dt"));
     m.def("deltaTime", []() { return frame.delta; });
@@ -2616,7 +2627,7 @@ NB_MODULE(tre,m){
     py::class_<Model>(m,"Model")
         .def("attachTo",&Model::attach,py::arg("target"),py::arg("distance")=0.,
              py::arg("yaw")=0.,py::arg("pitch")=0.,py::arg("rotation")="keep")
-        .def("detach",[](Model& m){ m.follow(); m.link.reset(); })
+        .def("detach",[](Model& m){ m.follow(); m.link.reset(); linkedBodies.erase(&m); })
         .def("isAttached",[](Model& m){ m.follow(); return bool(m.link); })
         .def("attachmentRotation",[](Model& m,const std::string& mode){
             if (!m.link) throw std::runtime_error("TRE call attachTo() first.");

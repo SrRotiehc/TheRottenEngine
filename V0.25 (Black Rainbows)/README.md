@@ -13,7 +13,7 @@ Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download
 | 3.11 | `tre.cp311-win_amd64.pyd` and `SDL2.dll` | `tre.cpython-311-x86_64-linux-gnu.so` |
 | 3.12 through 3.15 | `tre.pyd` and `SDL2.dll` | `tre.abi3.so` |
 
-Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine.
+Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Video playback uses FFmpeg and FFprobe on PATH. [Media](#video-and-animated-images) · [Text](#editable-text) · [2D physics](#2d-physics) · [Windows](#multiple-windows) · [Attachments](#attach-a-model-to-an-angle). Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine.
 
 ```python
 import tre as be
@@ -30,6 +30,138 @@ be.quit()
 ```
 
 Run `python3 model_lighting_demo.py` beside the extension and `Scout.gltf`. L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
+
+## Video and animated images
+
+Use a single source as a HUD image, a plane texture or a texture on an existing mesh with UV coordinates. The source owns its playback clock. Showing it in two windows or on multiple surfaces plays the soundtrack once. Call `flip()` once per game frame.
+
+```python
+import tre as be
+
+be.start(960, 540)
+clip = be.loadVideo("intro.mov")
+screen = be.loadModel(texture=clip, scale=3, lit=False)
+preview = be.loadHud(clip, pos=(12, 12), size=(192, 108))
+clip.play(loop=True, volume=0.6)
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space"):
+        if clip.playing():
+            clip.pause()
+        else:
+            clip.resume()
+    screen.render()
+    preview.render()
+    be.flip()
+
+be.quit()
+```
+
+- `loadVideo(path, alpha=True, audio=True)` reads a local file. Put `ffmpeg` and `ffprobe` on PATH for this feature. The installed codecs determine support for MP4, MOV, WebM, GIF and APNG. Use a format that actually stores alpha, such as MOV with QTRLE or WebM with VP9 alpha and a libvpx decoder. Set `alpha=False` to force opaque pixels. Use `audio=False` to skip the audio device. A file without a soundtrack works as well.
+- `loadAnimation(["idle0.png", "idle1.png"], fps=12, sound="", alpha=True)` loads equal-sized frames. An optional soundtrack path uses FFmpeg. Silent image sequences use TRE alone. The decoded sequence limit is 256 MiB. Use a video file for longer clips.
+- `play(loop=False, volume=None)` starts at the current seek position or restarts active or finished playback. `pause()`, `resume()`, `stop()` and `seek(seconds)` control playback. Stop returns to the first frame. `volume()` reads the gain and `volume(0.5)` sets it in the range 0 to 1. Master volume also controls video sound.
+- Query `time()`, `duration()`, `fps()`, `size()`, `hasAudio()`, `playing()`, `paused()` and `looping()`. Use `unload()` to release the decoder. Stop drawing the source before unloading it.
+- File playback uses bounded frame queues and one second of stereo PCM per audio stream. Audio playback drives the clock when enabled. The engine samples variable-rate video at the average frame rate and animated GIF/APNG at 50 Hz. Loading, seeking and changing the loop setting can start decoder processes and wait for the first frame. Do those operations on transitions, outside the normal drawing loop. Use local assets you trust.
+
+## Editable text
+
+Load a scalable TTF or OTF file once. A text source has a transparent background. Its color comes from each HUD or model. FreeType is linked into the extension. No font package is needed.
+
+```python
+import tre as be
+
+be.start(960, 540)
+font = be.loadFont("game.ttf", 32)
+score = be.loadText("Pontos 0", font)
+counter = be.loadHud(score, pos=(12, 12))
+sign = be.loadModel(texture=score, lit=False, scale=1.5)
+points = 0
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space"):
+        points += 1
+        score.text(f"Pontos {points}")
+    sign.render()
+    counter.render()
+    be.flip()
+
+be.quit()
+```
+
+`font.size()` returns the pixel height requested at load. `score.text()` and `score.font()` read the current values. Set a new font with `score.font(otherFont)`. `score.size()` reports the rasterized pixel dimensions. The engine caches glyphs and skips unchanged strings. UTF-8, line breaks, kerning and accents use the selected font. Complex script shaping and automatic fallback fonts are outside this renderer. A HUD follows the natural size until you set an explicit size. An implicit image plane follows the aspect ratio. A named primitive such as `"plane"` keeps its mesh.
+
+## 2D physics
+
+HUDs, including sprites and text, have a separate world. Coordinates are pixels, positive Y points down and gravity starts at `(0, 980)` pixels per second squared. Use the same logical resolution for objects that interact.
+
+```python
+import tre as be
+
+be.start(960, 540)
+floor = be.loadHud("square", pos=(0, 480), size=(960, 60))
+ball = be.loadHud("circle", pos=(180, 20), size=(48, 48))
+floor.addPhysics("static")
+ball.addPhysics(restitution=0.25)
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space") and ball.isGrounded():
+        ball.applyImpulse((0, -500))
+    floor.render()
+    ball.render()
+    be.flip()
+
+be.quit()
+```
+
+- `hud.addPhysics(body="dynamic", collider="auto", mass=1, gravity=True, friction=0.5, restitution=0, sensor=False, size=None, offset=None)` accepts dynamic, static and kinematic bodies. Auto uses a circle for circles and rings, and an oriented bounding box for every other HUD. Use `"circle"` or `"box"` explicitly to override this. Circle diameter is the larger dimension. Offset is relative to the rotated center. Sensors report contacts without pushing bodies apart.
+- `velocity()`, `velocity(x, y)`, `force((x, y))`, `applyImpulse((x, y))`, `gravity(on)`, `collision(on)`, `collidesWith(other)`, `isGrounded()`, `hasPhysics()` and `removePhysics()` follow the 3D API. Vector queries return pairs. The solver responds to translations and uses the HUD rotation and pivot for collision shapes.
+- `setGravity2D((x, y))`, `getGravity2D()`, `setPhysicsAuto2D(on)` and `stepPhysics2D(dt)` control only the HUD world. The same fixed step and manual-step rules apply as in 3D.
+
+## Multiple windows
+
+```python
+import tre as be
+
+be.start(960, 540, "Game")
+game = be.currentWindow()
+side = be.createWindow(480, 270, "Side view", resizable=True)
+cube = be.loadModel("cube")
+
+while be.running():
+    for window in be.windows():
+        be.useWindow(window)
+        if window == side:
+            be.camera.pos(5, 0, 0)
+            be.camera.yaw(270)
+        cube.render()
+    be.flip()
+
+be.quit()
+```
+
+- `createWindow(width=960, height=540, title="TheRottenEngine", resizable=False, monitor=0, bordered=True)` returns an ID and leaves the original selected. `windows()` lists open IDs in creation order. Use `currentWindow()`, `windowOpen(id)`, `useWindow(id)` and `closeWindow(id)`. A closed ID is invalid. Closing the last window ends the loop.
+- Camera, background color, window settings, logical resolution and per-frame key and mouse events follow the selected window. `windowFocused()` reports keyboard focus. `windowTitle()` reads the title. Select a window before calling the existing window controls. Relative mouse mode is global to SDL.
+- Geometry, textures, lighting settings, audio and simulation are shared. The GPU driver must allow one OpenGL context on both windows. Switching views finishes pending draws. A single `flip()` presents all drawn windows plus the selected one, polls events and advances the shared simulation once. Draw each view in one pass to minimize context switches.
+
+## Attach a model to an angle
+
+```python
+marker = be.loadModel("plane", texture="marker.png", transparent=True)
+marker.attachTo(be.camera, 3, yaw=15, pitch=-5, rotation="face")
+marker.attachmentRotation("copy")
+marker.attachmentRotation("keep")
+marker.detach()
+```
+
+`model.attachTo(target, distance=0, yaw=0, pitch=0, rotation="keep")` follows `target.point(distance, yaw, pitch)`. Use a model or `be.camera` as the target. Offsets use degrees and world units. Repeating the call changes the target or offsets.
+
+| Rotation | Behavior |
+| --- | --- |
+| `"keep"` | Follow the position while keeping the model's own orientation. |
+| `"copy"` | Match the target's world rotation, including a model's roll or the inverse camera view rotation. |
+| `"face"` | Turn local +Z toward the target. This keeps the front of a text or image plane facing the viewer. At zero distance, retain the last rotation. |
+
+Use `isAttached()` to query a link. `detach()` preserves the last world pose. Keep the parent in a variable. Links are weak and stop following an unloaded or released model. A linked object can use a static or kinematic body. Detach it before adding dynamic physics. Cycles are rejected.
 
 ## Troubleshooting
 

@@ -2,6 +2,14 @@
 
 Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベル7)/README.md). See the [guide](README.md) for setup and the benchmark.
 
+## New features
+
+- Stream [video and image animations](README.md#video-and-animated-images) with audio, alpha, looping, pause, volume and seeking. Share a source across HUDs and 3D materials.
+- Simulate [HUD physics](README.md#2d-physics) in pixels with oriented boxes and circles.
+- Draw independent camera views in [multiple windows](README.md#multiple-windows) with shared assets and a single simulation clock.
+- Update [FreeType text](README.md#editable-text) in 2D and 3D without rebuilding the HUD or model.
+- [Attach models](README.md#attach-a-model-to-an-angle) to a camera or a model with independent, copied or target-facing orientation.
+
 ## Camera and shadows
 
 - Keep shadow casters and receivers together when the camera changes between draws. Update the camera before drawing or call `renderScene()` to start another view in the same frame.

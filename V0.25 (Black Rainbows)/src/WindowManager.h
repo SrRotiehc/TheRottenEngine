@@ -30,7 +30,7 @@ State& get(Id id) {
     return i->second;
 }
 Id bySDL(Uint32 native) {
-    if (!native || all.size()==1) return current;
+    if (!native || SDL_GetWindowID(g_window)==native) return current;
     for (Id id:order) if (SDL_GetWindowID(get(id).properties.handle)==native) return id;
     return 0;
 }
