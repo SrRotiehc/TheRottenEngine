@@ -22,6 +22,7 @@ struct Voice {
 };
 
 std::array<Voice, maxVoices> voices;
+std::array<Feed*,16> feeds{};
 std::atomic<bool> pending{false};
 SDL_AudioDeviceID device = 0;
 std::uint64_t serial = 0;
@@ -45,6 +46,19 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
     auto* out = reinterpret_cast<float*>(stream);
     const auto count = bytes / sizeof(float);
     std::fill_n(out, count, 0.0f);
+    for (auto* stream:feeds) {
+        if (!stream || stream->paused.load(std::memory_order_relaxed)) continue;
+        auto cursor=stream->consumed.load(std::memory_order_relaxed);
+        auto available=stream->written.load(std::memory_order_acquire)-cursor;
+        auto n=std::min<std::size_t>(available,count);
+        float gain=float(master)*stream->gain.load(std::memory_order_relaxed);
+        auto index=cursor%stream->data.size();
+        for (std::size_t i=0;i<n;++i) {
+            out[i]+=gain*stream->data[index];
+            if (++index==stream->data.size()) index=0;
+        }
+        stream->consumed.store(cursor+n,std::memory_order_release);
+    }
     for (auto& v : voices) {
         if (!v.id || v.paused) continue;
         const Clip& c = *v.clip;
@@ -143,6 +157,17 @@ void forEach(Target target, F action) {
 }
 } // namespace
 
+void connect(Feed* stream) {
+    openDevice();
+    Lock lock;
+    for (auto& entry:feeds) if (!entry) { entry=stream; return; }
+    throw std::runtime_error("TRE already has 16 active movie soundtracks.");
+}
+void disconnect(Feed* stream) {
+    Lock lock;
+    for (auto& entry:feeds) if (entry==stream) entry=nullptr;
+}
+
 double Sound::duration() const {
     if (!clip) throw std::runtime_error("Sound is unloaded");
     return double(clip->frames()) / clip->rate;
@@ -222,6 +247,7 @@ void shutdown() {
         device = 0;
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
+    feeds.fill(nullptr);
     stopAllSounds();
     master = 1;
     // Keep the serial increasing so a previous session's handles stay inert.

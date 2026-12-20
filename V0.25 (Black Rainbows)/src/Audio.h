@@ -1,11 +1,23 @@
 #pragma once
 
 #include <cstdint>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace blue::audio {
+
+// A second of interleaved stereo PCM. Only the decoder writes samples,
+// only the SDL callback consumes them, and neither waits on the other.
+struct Feed {
+    std::vector<float> data=std::vector<float>(96000);
+    std::atomic<std::uint64_t> written{0},consumed{0};
+    std::atomic<float> gain{1};
+    std::atomic<bool> paused{true};
+};
+void connect(Feed* stream);
+void disconnect(Feed* stream);
 
 // Native-rate PCM is shared by all active plays of the same sound.
 struct Clip {

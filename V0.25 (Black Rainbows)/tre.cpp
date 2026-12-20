@@ -708,6 +708,7 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
 
 #include "src/Canvas.h"
 #include "src/Text.h"
+#include "src/Media.h"
 
 void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap) {
     const auto image = blue::loadImage(path, textureLimit());
@@ -2058,6 +2059,7 @@ void engineFlip(){
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Audio);
         blue::audio::collectFinished();
+        for (auto* source:canvases) source->advance();
     }
     requireGL();
     beginFrame(); //a frame where nothing was drawn still shows the window color
@@ -2333,6 +2335,7 @@ NB_MODULE(tre,m){
         .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
         .def("unload",&Canvas::unload);
     bindFonts(m);
+    media::bind(m);
     windows::bind(m);
     m.def("quit", []() { frame.stopped = true; engineQuit(); });
     m.def("stop", []() { frame.stopped = true; });
