@@ -17,13 +17,18 @@ std::unordered_set<Sprite*> sprites;
 
 struct Sprite {
     blue::HudGeometry& source;
+    // Hud owns these references and removes its sprite before unloading the canvas.
+    const Canvas* canvas;
+    const bool& naturalSize;
+    XY initialCenter{};
     phys::Transform pose;
     std::optional<XY> size;
     phys::Body body;
 
-    Sprite(blue::HudGeometry& hud,phys::Type kind,bool round,double mass,bool gravity,
+    Sprite(blue::HudGeometry& hud,const Canvas* image,const bool& automaticSize,
+           phys::Type kind,bool round,double mass,bool gravity,
            double friction,double bounce,bool sensor,std::optional<XY> dimensions,XY offset)
-      : source(hud), size(dimensions),
+      : source(hud), canvas(image), naturalSize(automaticSize), size(dimensions),
         body(pose,{vec(offset),{}},kind,round,mass,gravity,friction,bounce,sensor) {
         body.planar=true;
         sync();
@@ -34,22 +39,31 @@ struct Sprite {
     }
     ~Sprite(){ world.detach(body); sprites.erase(this); }
     void sync() {
-        auto t=source.transform();
-        pose.pos=vec(t.center);
-        pose.rot[2]=float(-std::atan2(t.sine,t.cosine)*180/pi_val);
+        if (canvas && naturalSize && !canvas->closed)
+            source.size={double(canvas->width),double(canvas->height)};
+        if (!source.rot && !source.direction) {
+            initialCenter={source.pos[0]+source.size[0]*.5,source.pos[1]+source.size[1]*.5};
+            pose.rot[2]=0;
+        } else {
+            auto t=source.transform();
+            initialCenter=t.center;
+            pose.rot[2]=float(-std::atan2(t.sine,t.cosine)*180/pi_val);
+        }
+        pose.pos=vec(initialCenter);
         auto dims=size.value_or(source.size);
         body.local.size={dims[0],dims[1],0};
     }
     void commit() {
-        auto center=source.transform().center;
-        for (int i=0;i<2;++i) source.pos[i]+=pose.pos[i]-center[i];
+        for (int i=0;i<2;++i) source.pos[i]+=pose.pos[i]-initialCenter[i];
     }
 };
 void sync() { for (auto* s:sprites) s->sync(); }
 void step(double dt) {
+    // Preserve timestep validation and the fractional clock even with only walls.
+    if (!world.hasMovingBodies()) { world.step(dt); return; }
     sync();
     world.step(dt);
-    for (auto* s:sprites) s->commit();
+    for (auto* s:sprites) if (s->body.type!=phys::Type::Static) s->commit();
 }
 void reset() { world=defaults(); automatic=true; stepped=false; }
 } // namespace hudPhysics

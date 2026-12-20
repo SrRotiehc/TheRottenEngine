@@ -813,7 +813,15 @@ python3.12 -ISB tests/benchmark.py "../V0.20 (宇宙ステーションのレベ�
 python3.12 -ISB tests/benchmark.py
 ```
 
-Each case warms up for 10 iterations and reports the median and 95th percentile of the following 55 measurements in milliseconds. Lower is faster. The first six cases measure submission or simulation, with `flip()` outside the timer. They use thread CPU time on Linux and a high-resolution wall clock on Windows. The last case times the complete animated scene with 4,000 instances, a moving camera, a 288 × 180 render target, a 512 × 512 shadow map and `flip()`. It explicitly waits for rendering to finish for this test only. Compare each case separately, as a reduction in submission time does not guarantee the same reduction in frame time.
+Each case warms up for 10 iterations and reports the median and 95th percentile of the following 55 measurements in milliseconds. Lower is faster. The submission and simulation cases include static and mixed worlds in 3D and, where supported, 2D, with `flip()` outside the timer. They use thread CPU time on Linux and a high-resolution wall clock on Windows. The last case times the complete animated scene with 4,000 instances, a moving camera, a 288 × 180 render target, a 512 × 512 shadow map and `flip()`. It explicitly waits for rendering to finish for this test only. Compare each case separately, as a reduction in submission time does not guarantee the same reduction in frame time.
+
+## API checks and diagnostics
+
+Run [tests/api.py](tests/api.py) to exercise each public function and method in a valid state. The test compares the names it actually called against the live Python module, so a new binding requires a test. [tests/diagnostics.py](tests/diagnostics.py) passes an unexpected keyword to every entry, checks the reported function and argument, and tests selected invalid values, resource states and recovery paths. Each method counts once across its overloads.
+
+Argument errors include the TRE function name, accepted signatures and received types. Native validation errors keep their Python exception class. The build prepares a private copy of the dispatcher from the pinned nanobind version. It leaves the installed package unchanged. The additional checks run on error paths.
+
+CI exercises CPython 3.11 through 3.15 on Windows and Linux x64. Automated Windows graphics tests use Mesa. Audio tests use SDL dummy or file output. Physical GPU selection, display switching across adapters and speaker output need separate hardware tests. Put FFmpeg and ffprobe on PATH for the video and full API tests.
 
 ## Build
 
@@ -826,6 +834,8 @@ py -3.12 -m pip install nanobind==3.1.0
 ./Build.ps1
 py -3.12 -ISB smoke.py --events
 py -3.12 -ISB tests/diagnostics.py
+py -3.12 -ISB tests/api.py
+py -3.12 -ISB tests/media.py
 ```
 
 Use `./Build.ps1 -Python311 "C:\Python311\python.exe" -Python312 "C:\Python312\python.exe"` to select specific interpreters. The first build downloads the SDL2 SDK and pinned sources for Assimp, zlib, WebP, TurboJPEG and the audio decoders. Subsequent builds reuse the native dependencies under `.build/`. The two modules, SDL2 runtime and checksums go into `Compilations/`.
@@ -852,11 +862,14 @@ python3.12 -I -S tests/animation.py
 python3.12 -I -S tests/rendering.py
 python3.12 -I -S tests/regressions.py
 python3.12 -I -S tests/audio.py
+python3.12 -I -S tests/diagnostics.py
+python3.12 -I -S tests/api.py
+python3.12 -I -S tests/media.py
 ```
 
 You can also pass two interpreter paths to `bash Build.sh /path/to/python3.11 /path/to/python3.12`. The builder checks which file each available interpreter loads with Python site packages disabled. Use a graphical session for the rendering test, or run `xvfb-run -a python3.12 -I -S smoke.py --events` with Mesa and Xvfb for the automated input checks.
 
-The audio test captures SDL output to a temporary file and checks levels, pause continuity, channel reuse and cleanup. CI also generates five short tone fixtures with FFmpeg for the decoder tests. FFmpeg is only used for generating test files.
+The audio test captures SDL output to a temporary file and checks levels, pause continuity, channel reuse and cleanup. CI also generates five short tone fixtures with FFmpeg for the decoder tests. Standalone sounds use the embedded decoders. Streamed video also requires FFmpeg and ffprobe at runtime.
 
 Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v025.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 

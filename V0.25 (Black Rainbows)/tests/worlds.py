@@ -70,6 +70,17 @@ def links():
     child.attachTo(parent,1)
     parent.unload()
     assert not child.isAttached()
+    anchor=be.loadModel("cube",pos=(0,-1,0))
+    platform=be.loadModel("cube")
+    platform.attachTo(anchor,0)
+    platform.addPhysics("static")
+    player=be.loadModel("cube")
+    player.addPhysics()
+    assert player.isGrounded()
+    anchor.pos(10,-1,0)
+    assert not player.isGrounded()
+    anchor.pos(0,-1,0)
+    assert player.isGrounded()
     print("ATTACHMENTS_OK")
 
 def windows():

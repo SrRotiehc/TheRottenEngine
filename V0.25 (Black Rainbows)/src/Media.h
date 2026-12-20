@@ -189,7 +189,10 @@ struct Video:Canvas {
         silence();
         double start=std::min(time,std::max(0.,length-1./fps));
         base=position=time;
-        loadFrame(start);
+        // A missing file, codec or executable must leave playback stopped.
+        // A later play() can reopen the same position once the file is restored.
+        try { loadFrame(start); }
+        catch (...) { video.reset(); throw; }
         if (time==length) { video.reset(); return; }
         if (resume || hold) {
             startAudio();
@@ -207,7 +210,7 @@ struct Video:Canvas {
         bool restart=active || paused || position>=length;
         active=paused=false;
         silence();
-        if (changed || restart) seek(restart?0:position);
+        if (changed || restart || (!file.empty() && !video.pipe)) seek(restart?0:position);
         startAudio();
         epoch=Clock::now();
         active=true;
@@ -226,7 +229,12 @@ struct Video:Canvas {
             auto i=std::min(std::size_t(position*fps),frames.size()-1);
             if (i!=index) { publish(frames[i]); index=i; }
         } else {
-            if (video.pipe->failed) throw std::runtime_error("TRE video reader failed.");
+            if (!video.pipe || video.pipe->failed) {
+                active=false;
+                silence();
+                video.reset();
+                throw std::runtime_error("TRE video reader failed. Check the file and call play() to retry.");
+            }
             auto desired=std::uint64_t((elapsed+frameOffset)*fps+1e-7);
             if (desired>index) {
                 auto n=video.pipe->take(staging,std::size_t(desired-index));

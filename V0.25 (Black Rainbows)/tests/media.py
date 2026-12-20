@@ -106,6 +106,25 @@ with tempfile.TemporaryDirectory() as tmp:
         video.seek(.7)
         assert pixel(be.loadHud(video,size=(96,96)))[1]>200
         video.unload()
+    # A failed seek must never resume playback with a missing decoder.
+    broken=root/"retry.mov"
+    broken.write_bytes(mov.read_bytes())
+    retry=be.loadVideo(str(broken),audio=False)
+    retry.seek(retry.duration())
+    broken.unlink()
+    for attempt in (lambda: retry.seek(.6), retry.play):
+        try:
+            attempt()
+        except RuntimeError as error:
+            assert "TRE" in str(error) and "FFmpeg" in str(error),error
+        else:
+            raise AssertionError("missing video unexpectedly reopened")
+        assert not retry.playing() and not retry.paused()
+        be.flip()
+    broken.write_bytes(mov.read_bytes())
+    retry.play()
+    assert retry.playing() and pixel(be.loadHud(retry,size=(96,96)))[1]>245
+    retry.unload()
     animated=be.loadAnimation(str(apng),sound=str(tone))
     assert animated.hasAudio()
     animated.play()

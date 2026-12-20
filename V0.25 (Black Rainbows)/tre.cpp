@@ -1558,12 +1558,15 @@ public:
         data.mesh.reset();
     }
 };
-void stepModels(double seconds) {
+void syncLinkedBodies() {
     for (auto i=linkedBodies.begin();i!=linkedBodies.end();) {
         (*i)->follow();
         if ((*i)->link) ++i;
         else i=linkedBodies.erase(i);
     }
+}
+void stepModels(double seconds) {
+    syncLinkedBodies();
     physicsWorld.step(seconds);
 }
 std::vector<std::weak_ptr<Model>> g_models; //every model that was loaded, so quit() can free them
@@ -1601,11 +1604,13 @@ public:
         else throw py::value_error("TRE hud.addPhysics() needs dynamic, static or kinematic.");
         if (collider!="auto" && collider!="circle" && collider!="box")
             throw py::value_error("TRE HUD colliders are auto, box or circle.");
+        refresh();
         auto dims=hudPixels(size.value_or(data.size),true);
         if (!dims[0] || !dims[1]) throw py::value_error("TRE HUD collider needs a positive size.");
         bool circle=collider=="circle" || (collider=="auto" &&
             (data.shape==blue::HudShape::Circle || data.shape==blue::HudShape::Ring));
-        sprite=std::make_unique<hudPhysics::Sprite>(data,type,circle,mass,gravity,friction,
+        sprite=std::make_unique<hudPhysics::Sprite>(data,source.get(),naturalSize,
+            type,circle,mass,gravity,friction,
             restitution,sensor,size,offset.value_or(blue::Pixel{}));
     }
 
@@ -2752,7 +2757,7 @@ NB_MODULE(tre,m){
         .def("collision",[](Model& m,bool on){ m.physics().collision=on; },py::arg("on"))
         .def("collidesWith",[](Model& m,Model& other){ m.follow(); other.follow(); return m.physics().touches(other.physics()); },
              py::arg("other"))
-        .def("isGrounded",[](Model& m){ return physicsWorld.grounded(m.physics()); })
+        .def("isGrounded",[](Model& m){ syncLinkedBodies(); return physicsWorld.grounded(m.physics()); })
         .def("animations",[](const Model& m){
             std::vector<std::string> names;
             for (const auto& c:m.skeleton().clips) names.push_back(c.name);

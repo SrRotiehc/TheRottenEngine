@@ -16,7 +16,15 @@ Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベ�
 - Keep shadow casters and receivers together when the camera changes between draws. Update the camera before drawing or call `renderScene()` to start another view in the same frame.
 - Use `camera.point(distance, yaw=0, pitch=0)` or `model.point(distance, yaw=0, pitch=0)` to query a world position without moving the source. See [examples](README.md#get-a-world-point-from-a-direction).
 
+## Fixes
+
+- Make ground queries follow attached platforms immediately and synchronize HUD collision bounds with edited text before rendering.
+- Stop playback when a video seek fails. Retry decoding safely if the file becomes available again.
+- Release the extra SDL window if restoring the original OpenGL context fails during creation.
+
 ## Performance
+
+- Skip HUD transform updates in static-only worlds. Reuse the initial center during motion updates and skip trigonometry for unrotated sprites.
 
 - Build native code for speed. Keep camera-relative coordinates in double precision and store the final GPU matrices in floats. Each queued model uses 128 fewer bytes for its model and normal matrices.
 - Reuse the camera setup within an instance batch. When only positions or tints vary, compute the projected axes once and update only the translation column.
@@ -31,6 +39,8 @@ Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベ�
 - Keep all V0.20 public function names and both Python import styles.
 
 ## Engine diagnostics
+
+- Report the TRE call, accepted signatures and supplied types on binding failures. Exercise every public entry point with both a valid call and an invalid keyword in CI.
 
 - Identify the invalid parameter, received type and expected shape for common model, HUD, audio, animation and startup arguments. Include failing keyframe and instance indices where available.
 - Give recovery steps for missing model files, unsupported formats, missing physics bodies, unloaded models, invalid animation names and window or driver errors.

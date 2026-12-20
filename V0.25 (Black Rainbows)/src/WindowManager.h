@@ -79,7 +79,11 @@ Id create(int width,int height,const std::string& title,bool resizable,int monit
         SDL_DestroyWindow(extra.handle);
         throw std::runtime_error("TRE windows need compatible OpenGL pixel formats. "+error);
     }
-    blue::Window::check(SDL_GL_MakeCurrent(g_window,g_context));
+    if (SDL_GL_MakeCurrent(g_window,g_context)!=0) {
+        std::string error=SDL_GetError();
+        SDL_DestroyWindow(extra.handle);
+        throw std::runtime_error("TRE createWindow() could not restore the original OpenGL context. "+error);
+    }
     return registerWindow(std::move(extra));
 }
 void shutdown() {

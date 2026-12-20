@@ -55,6 +55,7 @@ public:
     // Model owns its body, and detaches it before destruction.
     void attach(Body& body);
     void detach(Body& body);
+    bool hasMovingBodies() const { return movingBodies!=0; }
     bool empty() const { return bodies.empty(); }
     void setGravity(Vec v);
     Vec gravity() const { return acceleration; }
