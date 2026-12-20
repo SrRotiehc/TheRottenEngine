@@ -5,6 +5,7 @@
 #include "src/Skin.h"
 #include "src/ShadowRegion.h"
 #include "src/StallTrace.h"
+#include "src/FrameWait.h"
 #include <unordered_set>
 #include "src/Audio.h"
 #include "src/Window.h"
@@ -39,7 +40,6 @@ namespace py = nanobind;
 #include <chrono>
 #include <optional>
 #include <sstream>
-#include <thread>
 
 // See src/Shaders.h for the camera and reflective shadow passes.
 //OpenGL functions that SDL_opengl.h only declares as types (buffers, VAOs and shaders are OpenGL 2.0/3.0).
@@ -1548,8 +1548,7 @@ void limitFrameRate(){
     // setFPS can change the next deadline from another Python thread.
     const auto deadline=g_nextFrame;
     py::gil_scoped_release release;
-    std::this_thread::sleep_until(deadline-std::chrono::microseconds(500));
-    while (clock::now()<deadline){} //the last half millisecond is waited in a loop, because sleeping is not that precise
+    blue::waitForFrame(deadline);
 }
 
 //Closes the OpenGL context and the window

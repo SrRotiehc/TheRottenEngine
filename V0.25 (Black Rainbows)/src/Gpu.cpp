@@ -147,7 +147,8 @@ std::string describe(py::list self) {
     out << "Available GPUs:";
     py::list tags = self.attr("_tags");
     for (std::size_t i = 0; i < py::len(self); ++i) {
-        out << "\n  " << i << ": " << py::cast<std::string>(py::str(self[i]));
+        py::object item = self[i];
+        out << "\n  " << i << ": " << py::cast<std::string>(py::str(item));
         if (i < py::len(tags)) out << py::cast<std::string>(tags[i]);
     }
     return out.str();

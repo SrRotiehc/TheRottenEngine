@@ -1,19 +1,19 @@
 # TheRottenEngine (TRE) V0.25 · Black Rainbows
 
-The native Python module is now `tre`. Use `import tre` for calls like `tre.start()`, or `import tre as be` to keep existing `be.*` calls. Both imports share the same engine, camera and window. V0.15 and earlier use `BlueEngine`.
+**Development build.** Black Rainbows targets faster rendering and physics, Windows x64 support and clearer errors. V0.20 is the stable version.
 
-[Changes since V0.20](CHANGES.md) · [Native modules](Compilations/) · [Build from source](#build)
+[Changes since V0.20](CHANGES.md) · [Build from source](#build) · [Benchmark](#benchmark) · [CI builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/v025.yml?query=branch%3Adev%2Fv0.25)
 
 ## Run a game
 
-Use Linux x86_64, standard CPython with the GIL, SDL2 2.0.16 or newer, OpenGL 3.3 or newer and zlib. Copy the matching module beside the game script. Keep its filename. Both builds include the default TRE window icon. Set a custom icon with `be.windowIcon("icon.png")` after startup.
+Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the artifact for your OS from a successful run. Extract it and copy the matching files beside the game script. Keep their filenames.
 
-| CPython | Module in `Compilations/` |
-| --- | --- |
-| 3.11 | `tre.cpython-311-x86_64-linux-gnu.so` |
-| 3.12 through 3.15 | `tre.abi3.so` |
+| CPython | Windows x64 | Linux x86_64 |
+| --- | --- | --- |
+| 3.11 | `tre.cp311-win_amd64.pyd` and `SDL2.dll` | `tre.cpython-311-x86_64-linux-gnu.so` |
+| 3.12 through 3.15 | `tre.pyd` and `SDL2.dll` | `tre.abi3.so` |
 
-There are no Python packages to install at runtime. The engine no longer embeds or executes `main.py`. NumPy, Pillow and nanobind are unnecessary on the player's machine. The version folder contains source code and tests. The CI artifact contains the tested binaries, checksums and license notices.
+Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine.
 
 ```python
 import tre as be
@@ -30,6 +30,14 @@ be.quit()
 ```
 
 Run `python3 model_lighting_demo.py` beside the extension and `Scout.gltf`. L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
+
+## Troubleshooting
+
+- If Python cannot import `tre`, check the interpreter version, architecture and filenames above. On Windows, put `SDL2.dll` next to the selected `.pyd`. Run the game with that same interpreter.
+- Call `tre.start()` before creating models and HUD items. Call `tre.quit()` before opening a second window.
+- Use `print(tre.setGPU())` to list adapters. On Linux, call `tre.setGPU(index)` before startup for PRIME selection. On multi-GPU Windows systems the current WGL backend delegates selection to Windows. Choose the exact Python executable in Settings → System → Display → Graphics, relaunch it and check `tre.gpuName()` after startup.
+- A TRE message such as `TRE loadModel().pos expects three numbers (x, y, z). Received tuple with 2 items.` points to the parameter to change. For example, use `tre.loadModel("cube", pos=(1, 2, 0))`. A HUD position uses two numbers.
+- Missing assets report the path. Relative paths start in the current working directory. Pass UTF-8 names as Python strings. If an animation name is unknown, check `model.animations()` before playing it.
 
 ## Movement and mouse controls
 
@@ -415,13 +423,13 @@ Call `windowMode()` to read the selected mode. `monitorCount()` returns the numb
 
 Read size, position, monitor, border and resize preferences or opacity by calling the same function without arguments. SDL2 2.0.16 or newer is required. Compositors, particularly Wayland, may ignore placement, focus, icon, stacking or maximization requests and emulate exclusive fullscreen. Opacity can raise RuntimeError on unsupported backends. Per-pixel desktop transparency is unavailable.
 
-## What changed
+## Implementation notes
 
 - `src/Obj.cpp` reads OBJ positions, UVs and faces into interleaved float vertices and 32-bit indices. It preserves UV seams, negative indices, polygon fans and repeat wrapping for tiled UVs. The native reader now associates faces with their MTL materials.
 - `src/Image.cpp` owns the RGBA8 storage for models and HUDs. It extends edge colors by two pixels without changing alpha. Texture uploads release CPU buffers once OpenGL has copied them.
 - `src/Png.cpp` handles PNG chunks, CRCs, filters, palettes, transparency and Adam7 in the engine. It uses zlib for DEFLATE. `src/Jpeg.cpp` decodes JPEG into the same storage with libjpeg-turbo.
 - `flip()` accumulates SDL input in C++ and measures frame time after the frame limiter. Only an explicit call to `_pollRaw()` constructs a Python list of event tuples. The first frame uses 1/60 second and subsequent deltas are capped at 0.1 seconds.
-- `src/Gpu.cpp` implements Linux PCI discovery, PRIME selection and restoration of the previous environment. Select a GPU with `setGPU(index)` before `start()`. Use `gpuName()` after startup to check the renderer.
+- `src/Gpu.cpp` implements Linux PCI discovery, PRIME selection and restoration of the previous environment. On Windows the engine enumerates DXGI adapters. See [Troubleshooting](#troubleshooting) for device selection.
 
 ## Built-in shapes
 
@@ -613,7 +621,33 @@ The SDL2 output opens on the first play. Loading and playback also work without 
 
 Files are decoded into memory at their original sample rate. The limits per sound are 128 MiB encoded and 256 MiB of float PCM. For example, a stereo track at 48 kHz uses about 22 MiB per minute. The mixer converts to 48 kHz stereo and clips the sum to the output range. Source audio at 48 kHz skips interpolation. Muted sounds still advance and finish on schedule. Lower the master volume when layering many loud sounds. Ogg Opus, AAC and streaming are outside this build.
 
+## Benchmark
+
+Run the same script twice from this directory, with identical hardware, driver, power profile and Python version. The optional argument selects a different folder of binaries. Run each command in a fresh process.
+
+```bash
+python3.12 -ISB tests/benchmark.py "../V0.20 (宇宙ステーションのレベル7)/Compilations"
+python3.12 -ISB tests/benchmark.py
+```
+
+Each case warms up for 10 iterations and reports the median and 95th percentile of the following 55 measurements in milliseconds. Lower is faster. The first six cases measure submission or simulation, with `flip()` outside the timer. They use thread CPU time on Linux and a high-resolution wall clock on Windows. The last case times the complete animated scene with 4,000 instances, a moving camera, a 288 × 180 render target, a 512 × 512 shadow map and `flip()`. It explicitly waits for rendering to finish for this test only. Compare each case separately, as a reduction in submission time does not guarantee the same reduction in frame time.
+
 ## Build
+
+### Windows x64
+
+Use Visual Studio 2022 with Desktop development with C++, a Windows SDK, CMake 3.26+, Git, PowerShell 7, NASM and x64 CPython 3.11 and 3.12 including their development headers. Put NASM on PATH for JPEG SIMD acceleration. From the version directory, run
+
+```powershell
+py -3.12 -m pip install nanobind==3.1.0
+./Build.ps1
+py -3.12 -ISB smoke.py --events
+py -3.12 -ISB tests/diagnostics.py
+```
+
+Use `./Build.ps1 -Python311 "C:\Python311\python.exe" -Python312 "C:\Python312\python.exe"` to select specific interpreters. The first build downloads the SDL2 SDK and pinned sources for Assimp, zlib, WebP, TurboJPEG and the audio decoders. Subsequent builds reuse the native dependencies under `.build/`. The two modules, SDL2 runtime and checksums go into `Compilations/`.
+
+### Linux x86_64
 
 Use a compiler with C++17 floating-point `std::from_chars`, CMake 3.26+, pkg-config, CPython 3.11 and 3.12 with headers, SDL2, OpenGL, zlib, Assimp 5.2 or newer, libwebp and the TurboJPEG development files. Install the native development packages for your distribution.
 
@@ -641,6 +675,6 @@ You can also pass two interpreter paths to `bash Build.sh /path/to/python3.11 /p
 
 The audio test captures SDL output to a temporary file and checks levels, pause continuity, channel reuse and cleanup. CI also generates five short tone fixtures with FFmpeg for the decoder tests. FFmpeg is only used for generating test files.
 
-Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v020.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
+Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v025.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 
 This software is based in part on the work of the Independent JPEG Group. See [third-party notices](Compilations/THIRD_PARTY_NOTICES.txt).

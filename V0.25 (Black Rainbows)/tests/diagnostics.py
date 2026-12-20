@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import time
 import wave
 
 root = Path(__file__).resolve().parents[1]
@@ -59,5 +60,11 @@ with tempfile.TemporaryDirectory() as folder:
     actor.render()
     tre.loadHud(str(img)).render()
     tre.flip()
+tre.setFPS(100)
+started = time.perf_counter()
+for _ in range(8):
+    tre.flip()
+assert time.perf_counter() - started >= .065
+tre.setFPS(0)
 tre.quit()
 print("DIAGNOSTICS_OK", sys.version.split()[0])
