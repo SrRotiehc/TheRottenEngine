@@ -43,24 +43,27 @@ struct ShadowRegion {
     }
 };
 
-// Damage includes old coverage, so removing or moving an object restores
-// surfaces that were behind it. A matching suffix survives insertions.
+// Keep the previous and current footprints separate until both have been
+// clipped to the retained texels. Old coverage restores any revealed surfaces.
+struct ShadowDamage {
+    ShadowRegion before,after;
+};
 template<class List>
-ShadowRegion shadowDamage(const List& last,const List& current,int dx,int dy) {
-    ShadowRegion result;
+ShadowDamage shadowDamage(const List& last,const List& current,int dx,int dy) {
+    ShadowDamage result;
     std::size_t a=last.size(), b=current.size();
     if (a==b) {
         for (std::size_t i=0;i<a;++i) {
             if (last[i]==current[i]) continue;
-            result.include(last[i].region.shifted(-dx,-dy));
-            result.include(current[i].region);
+            result.before.include(last[i].region.shifted(-dx,-dy));
+            result.after.include(current[i].region);
         }
     } else {
         std::size_t i=0;
         while (i<a && i<b && last[i]==current[i]) ++i;
         while (i<a && i<b && last[a-1]==current[b-1]) { --a; --b; }
-        for (auto k=i;k<a;++k) result.include(last[k].region.shifted(-dx,-dy));
-        for (auto k=i;k<b;++k) result.include(current[k].region);
+        for (auto k=i;k<a;++k) result.before.include(last[k].region.shifted(-dx,-dy));
+        for (auto k=i;k<b;++k) result.after.include(current[k].region);
     }
     return result;
 }
@@ -73,12 +76,26 @@ struct ShadowWindow {
 };
 
 // The texture is a ring in both axes. Keep overlap in place and draw at
-// most two exposed strips plus damage inside the overlap. No GPU copies.
+// most two exposed strips plus two disjoint patches inside the overlap.
 struct ShadowUpdate {
-    std::array<ShadowRegion,3> regions{};
+    std::array<ShadowRegion,4> regions{};
     int count=0,pixels=0;
     void add(ShadowRegion r) {
         if (r.area()) { regions[count++]=r; pixels+=r.area(); }
+    }
+    void addDamage(ShadowRegion kept,ShadowDamage damage) {
+        auto a=kept.intersect(damage.before);
+        auto b=kept.intersect(damage.after);
+        if (!a.area()) { add(b); return; }
+        if (!b.area()) { add(a); return; }
+        auto combined=a;
+        combined.include(b);
+        // Keep ordinary motion in one draw. For jumps and loop resets, avoid
+        // rasterizing unrelated geometry in the gap between the two poses.
+        if (!a.overlaps(b) && combined.area()>2*(a.area()+b.area())) {
+            add(a);
+            add(b);
+        } else add(combined);
     }
     template<class List>
     ShadowUpdate(int size,bool valid,const ShadowWindow& old,ShadowWindow& next,
@@ -92,7 +109,7 @@ struct ShadowUpdate {
             if (dx<0) add({0,0,kept.left,size});
             if (dy>0) add({kept.left,kept.top,kept.right,size});
             if (dy<0) add({kept.left,0,kept.right,kept.bottom});
-            add(kept.intersect(shadowDamage(last,current,dx,dy)));
+            addDamage(kept,shadowDamage(last,current,dx,dy));
             if (pixels<full.area()*3/4) {
                 next.offsetX=(old.offsetX+dx+size)%size;
                 next.offsetY=(old.offsetY+dy+size)%size;

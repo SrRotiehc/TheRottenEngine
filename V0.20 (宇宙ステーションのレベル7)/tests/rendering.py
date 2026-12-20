@@ -198,6 +198,41 @@ def animated_shadows(settings):
         compare(visible, draw()[0])
 
 
+def fixed_camera_motion(settings):
+    """A looping mover must restore the old shadow and skip the gap."""
+    size = 512
+    floor = be.loadModel("cube", pos=(0,-.48,0), scale=(32,.2,32))
+    mover = be.loadModel("cube", scale=.56, color=(200,80,35))
+    middle = be.loadModel("sphere", scale=.7, color=(80,160,220))
+
+    def draw():
+        floor.render()
+        middle.render()
+        mover.render()
+        return capture()
+
+    be.camera.pos(0, 2, 5)
+    be.camera.pitch(20)
+    for indirect in (0, .55):
+        settings.write_text(f"shadow_size={size}\nshadow_distance=8\nsun_direction=0 1 0\nindirect={indirect}")
+        be.loadLighting(str(settings))
+        mover.pos(-2,0,0)
+        first, _ = draw()
+        mover.move(.05,0,0)
+        _, step = draw()
+        assert 0 < step["shadowPixels"] < size*size//100, step
+        for x in (2,-2,2):
+            mover.pos(x,0,0)
+            shifted, s = draw()
+            assert 0 < s["shadowPixels"] <= 3*step["shadowPixels"], s
+            assert (shifted == first) == (x == -2)
+            be.loadLighting(str(settings))
+            compare(shifted, draw()[0])
+            assert draw()[1]["shadowPixels"] == 0
+    be.camera.pitch(0)
+    be.camera.pos(0, 0, 5)
+
+
 def scrolling_shadows(settings):
     """Check both seams, reversals, moving casters and depth recentering."""
     floor = be.loadModel("cube", pos=(0, -.7, 0), scale=(45,.3,45))
@@ -299,6 +334,7 @@ if __name__ == "__main__":
             instances(Path(folder)/"light.txt")
             skin(Path(folder)/"test.gltf")
             animated_shadows(Path(folder)/"light.txt")
+            fixed_camera_motion(Path(folder)/"light.txt")
             scrolling_shadows(Path(folder)/"light.txt")
             hud(Path(folder)/"tile.tga")
     finally:
