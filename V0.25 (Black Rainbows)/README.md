@@ -80,6 +80,31 @@ tre.quit()
 
 Buttons, the wheel, `mousePos()` deltas and `mousePosXY()` coordinates are available with a free cursor while the window receives mouse events. Once the pointer leaves the window, the desktop controls event delivery. In relative mode use deltas for turning. Call `mouseCap()` to check relative mode and `mouseGrab()` for the window grab. Support depends on the SDL video driver and compositor.
 
+### Get a world point from a direction
+
+Use `tre.camera.point(distance, yaw=0, pitch=0)` or `model.point(distance, yaw=0, pitch=0)` to return an XYZ tuple in world coordinates. The call leaves the camera, model and physics state unchanged. It performs no collision test. Distances use world units. Zero returns the current position. Negative distances reverse the direction.
+
+```python
+import tre as be
+
+be.start(960, 540)
+player = be.loadModel("cube", rotation=(0, 30, 0))
+marker = be.loadModel("sphere", scale=0.15, lit=False, color=(255, 120, 40))
+
+while be.running() and not be.keyPressed("escape"):
+    player.rotate(y=45 * be.deltaTime())
+    marker.pos(player.point(2))
+    player.render()
+    marker.render()
+    be.flip()
+
+be.quit()
+```
+
+- `be.camera.point(5)` returns a point five units ahead along the current viewing direction. With the initial camera it returns `(0, 0, 0)`.
+- `player.point(2)` follows the same local direction as `player.move(z=-2)`, including all three model rotations. Scaling the model does not change the distance.
+- Optional offsets use the caller's local axes and degrees. Positive yaw turns right, positive pitch turns down. Use `player.point(2, yaw=90)` for two units along local X or `be.camera.point(5, pitch=-30)` for a point above the viewing direction.
+
 ### Diagnosing occasional pauses
 
 Run `TRE_TRACE_STALLS=1 python3 game.py` and exit normally after a pause. TRE prints the first frame separately, the highest interval after startup and up to 16 recent intervals of at least 150 ms. The timer uses elapsed time before the simulation cap. The summary compares elapsed seconds, simulated seconds and average FPS. The trace is off by default.
@@ -253,7 +278,7 @@ while be.running() and not be.keyPressed("escape"):
 be.quit()
 ```
 
-Submit all 3D objects before drawing the HUD. The first visible HUD draw or `flip()` completes the 3D passes. A fully transparent or offscreen HUD can be skipped without closing a batch. Calls to `render()` capture transforms and keep their assets alive for that view. Changing cameras or calling `renderScene()` explicitly ends the current batch. Use `renderScene()` before reading the OpenGL framebuffer. Shadows are shared within each batch. The HUD always uses its own unlit shader.
+Submit all 3D objects before drawing the HUD. The first visible HUD draw or `flip()` completes the 3D passes. A fully transparent or offscreen HUD can be skipped without closing a batch. Calls to `render()` capture transforms and keep their assets alive for that view. With shadows or indirect lighting enabled, the first queued model fixes the camera for the batch. A camera edit between two `render()` calls takes effect in the next batch so both models share a shadow map. Update the camera before the first model to use its new angle immediately. To draw two different views in one frame, call `renderScene()` before switching views. Also call it before reading the OpenGL framebuffer. The HUD always uses its own unlit shader.
 
 ### Skinning, instancing and HUD batching
 

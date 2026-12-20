@@ -328,6 +328,31 @@ struct Camera{
 };
 Camera g_camera;
 
+// Angles are relative to the caller's local frame. Match camera controls
+// (+yaw right, +pitch down) and model.move(z=-distance). Scale is irrelevant.
+auto pointAt(const phys::Transform& frame,py::handle distance,py::handle yaw,py::handle pitch) {
+    auto number=[](py::handle value,const char* field) {
+        if (py::isinstance<py::bool_>(value))
+            throw py::type_error((std::string("TRE ")+field+" needs a number, received bool.").c_str());
+        double n=argument<double>(value,field,"a number");
+        if (!std::isfinite(n))
+            throw py::value_error((std::string("TRE ")+field+" must be finite.").c_str());
+        return n;
+    };
+    const double d=number(distance,"point().distance");
+    const double y=number(yaw,"point().yaw"),p=number(pitch,"point().pitch");
+    phys::Vec local{0,0,-d};
+    if (y!=0 || p!=0) {
+        const double h=std::remainder(y,360.)*(pi_val/180.);
+        const double v=std::remainder(p,360.)*(pi_val/180.);
+        const double flat=d*std::cos(v);
+        local={flat*std::sin(h),-d*std::sin(v),-flat*std::cos(h)};
+    }
+    auto world=frame.toWorld(local);
+    for (int i=0;i<3;++i) world[i]+=frame.pos[i];
+    return vectorTuple(finiteValues(world,"point() result"));
+}
+
 //4x4 matrix in doubles, in the column order OpenGL uses: m[column*4+row]. It starts as the identity.
 //The matrices are built in doubles on the CPU (once per model) and converted to float only to be sent to the GPU
 struct Mat4{
@@ -1063,6 +1088,10 @@ bool prepareView(const Model_set& m) {
     flushHud();
     beginFrame();
     if (m.blank && m.transparent) return false;
+    // Keep a caster and its receiver in the same light pass, even if game
+    // logic edits the camera between their render() calls. renderScene()
+    // explicitly starts a new view. An empty (fully culled) batch can change.
+    if (view.active && !scene.empty() && lighting.needsMap()) return true;
     if (g_camera.dirty) applyProjection();
     const auto& c=view.camera;
     if (view.active && (c.pos!=g_camera.pos || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch ||
@@ -2383,6 +2412,14 @@ NB_MODULE(tre,m){
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
     py::class_<Camera>(m,"Camera")
+        .def("point",[](const Camera& c,py::handle distance,py::handle yaw,py::handle pitch){
+            // Invert the view rotation Rx(pitch) * Ry(yaw).
+            phys::Transform transform;
+            transform.pos=c.pos;
+            transform.rot={-c.pitch,-c.yaw,0};
+            return pointAt(transform,distance,yaw,pitch);
+        },py::arg("distance").none(),py::arg("yaw").none()=0.,py::arg("pitch").none()=0.,
+           "Return (x, y, z) along the view, with optional local yaw and pitch offsets in degrees.")
         .def("pos",[](const Camera& c){ return std::make_tuple(c.pos[0],c.pos[1],c.pos[2]); })
         .def("pos",[](Camera& c,double x,double y,double z){ c.pos=finiteValues<3>({x,y,z},"camera.pos()"); },py::arg("x"),py::arg("y"),py::arg("z"))
         .def("pos",[](Camera& c,py::handle xyz){
@@ -2434,6 +2471,10 @@ NB_MODULE(tre,m){
             const auto v=argument<phys::Vec>(xyz,"model.rotation()","three angles (x, y, z) in degrees");
             setModelRotation(md.data,v[0],v[1],v[2]);
         },py::arg("xyz").none())
+        .def("point",[](const Model& md,py::handle distance,py::handle yaw,py::handle pitch){
+            return pointAt(md.data,distance,yaw,pitch);
+        },py::arg("distance").none(),py::arg("yaw").none()=0.,py::arg("pitch").none()=0.,
+           "Return (x, y, z) in world space from local -Z. The distance ignores model scale.")
         .def("axes",[](const Model& md){
                  const auto a=md.data.axes();
                  return std::make_tuple(vectorTuple(a[0]),vectorTuple(a[1]),vectorTuple(a[2])); })

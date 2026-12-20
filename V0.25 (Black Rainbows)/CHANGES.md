@@ -2,6 +2,11 @@
 
 Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベル7)/README.md). See the [guide](README.md) for setup and the benchmark.
 
+## Camera and shadows
+
+- Keep shadow casters and receivers together when the camera changes between draws. Update the camera before drawing or call `renderScene()` to start another view in the same frame.
+- Use `camera.point(distance, yaw=0, pitch=0)` or `model.point(distance, yaw=0, pitch=0)` to query a world position without moving the source. See [examples](README.md#get-a-world-point-from-a-direction).
+
 ## Performance
 
 - Build native code for speed. Keep camera-relative coordinates in double precision and store the final GPU matrices in floats. Each queued model uses 128 fewer bytes for its model and normal matrices.
