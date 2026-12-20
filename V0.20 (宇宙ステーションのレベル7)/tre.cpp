@@ -49,6 +49,10 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(ActiveTextureFn,ActiveTexture) \
     X(PFNGLDRAWELEMENTSINSTANCEDPROC,DrawElementsInstanced) \
     X(PFNGLVERTEXATTRIBDIVISORPROC,VertexAttribDivisor) \
+    X(PFNGLGENSAMPLERSPROC,GenSamplers) \
+    X(PFNGLDELETESAMPLERSPROC,DeleteSamplers) \
+    X(PFNGLBINDSAMPLERPROC,BindSampler) \
+    X(PFNGLSAMPLERPARAMETERIPROC,SamplerParameteri) \
     X(PFNGLTEXBUFFERPROC,TexBuffer) \
     X(PFNGLGENFRAMEBUFFERSPROC,GenFramebuffers) \
     X(PFNGLDELETEFRAMEBUFFERSPROC,DeleteFramebuffers) \
@@ -163,6 +167,7 @@ struct MaterialSet {
     std::uint64_t revision=++nextRevision;
     std::vector<Batch> batches;
     std::vector<GLuint> textures;
+    bool tiles=false;
     ~MaterialSet();
 };
 struct GpuPose {
@@ -187,6 +192,7 @@ struct Model_set : phys::Transform {
     std::shared_ptr<Mesh> mesh;
     Color color{255,255,255};
     std::shared_ptr<MaterialSet> material=std::make_shared<MaterialSet>();
+    std::optional<bool> smooth;
     bool lit=true, castShadow=true, receiveShadow=true;
     bool transparent=false; //true = the alpha channel of the texture is used (transparent pixels), false = alpha is ignored
     bool blank=false;       //plane created with neither .obj nor texture: with transparent=true it is not drawn at all
@@ -604,6 +610,30 @@ struct HudPipeline{
 HudPipeline g_hudPipeline,g_hudBatch;
 Mesh g_hudQuad; //the square that every HUD is drawn with: 4 vertices and 2 triangles, created once in start()
 
+// The default sampler is the texture's original linear filter. Only override
+// unit 0 (color), preserving edge clamping on sprites and repeat on tiled UVs.
+bool smoothing=true;
+struct ImageSamplers {
+    GLuint nearest[2]{};
+    void create() {
+        gl.GenSamplers(2,nearest);
+        for (int i=0;i<2;++i) {
+            if (!nearest[i]) throw std::runtime_error("Could not create image sampler");
+            gl.SamplerParameteri(nearest[i],GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            gl.SamplerParameteri(nearest[i],GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            gl.SamplerParameteri(nearest[i],GL_TEXTURE_WRAP_S,i?GL_REPEAT:GL_CLAMP_TO_EDGE);
+            gl.SamplerParameteri(nearest[i],GL_TEXTURE_WRAP_T,i?GL_REPEAT:GL_CLAMP_TO_EDGE);
+        }
+    }
+    void destroy() {
+        if (nearest[0] || nearest[1]) gl.DeleteSamplers(2,nearest);
+        nearest[0]=nearest[1]=0;
+    }
+    GLuint select(std::optional<bool> smooth,bool tiles=false) const {
+        return smooth.value_or(smoothing) ? 0 : nearest[tiles];
+    }
+} imageSamplers;
+
 // External images and embedded textures both arrive in top-down RGBA8.
 unsigned textureLimit() {
     GLint limit = 0;
@@ -683,6 +713,7 @@ void loadModel(const std::string& path, Model_set& model, const std::string& ove
         rig.reset();
     }
     const auto limit = textureLimit();
+    model.material->tiles=mesh.tiles;
     const GLint wrap = mesh.tiles ? GL_REPEAT : GL_CLAMP_TO_EDGE;
     std::unordered_map<std::string, GLuint> cache;
     model.material->textures.reserve(2*mesh.surfaces.size()+2);
@@ -753,6 +784,7 @@ struct Submission {
     Mat4 transform,normal;
     ClipMatrix cameraClip,lightClip;
     bool visible,caster;
+    GLuint sampler;
     blue::ShadowRegion coverage;
 };
 std::vector<Submission> scene;
@@ -771,9 +803,10 @@ struct Caster {
     Color color;
     std::array<float,3> shade;
     bool transparent;
+    GLuint sampler;
     blue::ShadowRegion region;
     bool operator==(const Caster& b) const {
-        return geometry==b.geometry && material==b.material && transparent==b.transparent &&
+        return geometry==b.geometry && material==b.material && transparent==b.transparent && sampler==b.sampler &&
                pose.pos==b.pose.pos && pose.rot==b.pose.rot && pose.scale==b.pose.scale &&
                color==b.color && shade==b.shade;
     }
@@ -928,6 +961,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
     auto selected=[&](const Submission& sub){
         return light ? sub.caster && (!region || region->overlaps(sub.coverage)) : sub.visible;
     };
+    GLuint sampler=0;
     for (std::size_t i=0;i<scene.size();) {
         const auto& first=scene[i++];
         if (!selected(first)) continue;
@@ -938,7 +972,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
             while (i<scene.size() && instanceData.size()<batchLimit) {
                 const auto& next=scene[i];
                 if (selected(next)) {
-                    if (!compatible(m,next.model,light)) break;
+                    if (next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
                     if (instanceData.empty()) queueInstance(first,light);
                     queueInstance(next,light);
                 }
@@ -946,9 +980,14 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
             }
         }
         if (!instanceData.empty()) uploadInstances(*m.mesh);
+        if (sampler!=first.sampler) {
+            sampler=first.sampler;
+            gl.BindSampler(0,sampler);
+        }
         drawSubmission(first,light?lightPass:(lighting.enabled && m.lit?2:0),p,
                        GLsizei(instanceData.size()));
     }
+    if (sampler) gl.BindSampler(0,0);
 }
 
 void flushScene() {
@@ -1047,8 +1086,10 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout,bool defer=false) {
     std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
     Mat4 normal;
     if (lighting.enabled) normal=rotation*matScale(1./m.scale[0],1./m.scale[1],1./m.scale[2]);
-    scene.push_back({m,shade,model,normal,cameraClip,lightClip,visible,caster,region});
-    if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,m,m.color,shade,m.transparent,region});
+    // Resolve the inherited setting now so queued draws keep their filter.
+    GLuint sampler=m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
+    scene.push_back({m,shade,model,normal,cameraClip,lightClip,visible,caster,sampler,region});
+    if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,m,m.color,shade,m.transparent,sampler,region});
     view.lit|=visible && lighting.enabled && m.lit;
     view.opaque&=!m.transparent;
     if (!lighting.enabled && !defer) flushScene();
@@ -1058,6 +1099,7 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout,bool defer=false) {
 //A HUD is not a 3D model: it has no vertices of its own, ignores the camera and the depth buffer, and goes through its own
 //pipeline (g_hudPipeline). Coordinates are window pixels with (0,0) at the top-left and y going down, the same as mousePosXY()
 struct Hud_set : blue::HudGeometry {
+    std::optional<bool> smooth;
     GLuint texture=0;             // image only, shapes use the shared quad directly
     Color color{255,255,255};
     int imgW=0, imgH=0;           //size of the image in pixels
@@ -1071,9 +1113,10 @@ struct HudInstance {
     float rect[4],rotationFlags[4],color[4],corners[6];
 };
 std::vector<HudInstance> hudItems;
-GLuint hudTexture=0;
+GLuint hudTexture=0,hudSampler=0;
 
-void beginHudDraw(GLuint texture) {
+void beginHudDraw(GLuint texture,GLuint sampler) {
+    if (sampler) gl.BindSampler(0,sampler);
     glDisable(GL_DEPTH_TEST);
     glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     glEnable(GL_BLEND);
@@ -1082,7 +1125,8 @@ void beginHudDraw(GLuint texture) {
     glBindTexture(GL_TEXTURE_2D,texture);
     gl.BindVertexArray(g_hudQuad.vao);
 }
-void endHudDraw() {
+void endHudDraw(GLuint sampler) {
+    if (sampler) gl.BindSampler(0,0);
     gl.BindVertexArray(0);
     glDisable(GL_BLEND);
     glPolygonMode(GL_FRONT_AND_BACK,g_wireframe?GL_LINE:GL_FILL);
@@ -1094,7 +1138,7 @@ void flushHud() {
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Hud);
     g_hudBatch.use();
     gl.Uniform2f(g_hudBatch.uScreen,float(w_x),float(w_y));
-    beginHudDraw(hudTexture);
+    beginHudDraw(hudTexture,hudSampler);
     gl.BindBuffer(GL_ARRAY_BUFFER,hudStream);
     gl.BufferData(GL_ARRAY_BUFFER,GLsizeiptr(hudItems.size()*sizeof(HudInstance)),
                   hudItems.data(),GL_STREAM_DRAW);
@@ -1111,7 +1155,7 @@ void flushHud() {
                              GLsizei(hudItems.size()));
     stats.hudItems+=hudItems.size();
     hudItems.clear();
-    endHudDraw();
+    endHudDraw(hudSampler);
 }
 void drawHud(const Hud_set& h,bool forceBatch=false){
     if (!g_glAlive) return;
@@ -1131,8 +1175,10 @@ void drawHud(const Hud_set& h,bool forceBatch=false){
     if (t.center[0]+dx<0 || t.center[0]-dx>w_x ||
         t.center[1]+dy<0 || t.center[1]-dy>w_y) return;
     if (hudItems.empty()) flushScene();
+    GLuint sampler=h.texture ? imageSamplers.select(h.smooth) : 0;
     if (hudBatching || forceBatch) {
-        if (hudTexture!=h.texture || hudItems.size()>=batchLimit) flushHud();
+        if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit) flushHud();
+        hudSampler=sampler;
         hudTexture=h.texture;
         HudInstance item{{float(t.center[0]),float(t.center[1]),float(w),float(hgt)},
                          {float(t.cosine),float(t.sine),float(static_cast<int>(h.shape)),float(h.transparent)},
@@ -1156,10 +1202,10 @@ void drawHud(const Hud_set& h,bool forceBatch=false){
     }
     gl.Uniform3f(g_hudPipeline.uTint, float(h.color[0]/255), float(h.color[1]/255), float(h.color[2]/255));
 
-    beginHudDraw(h.texture);
+    beginHudDraw(h.texture,sampler);
     glDrawElements(GL_TRIANGLES,g_hudQuad.indexCount,GL_UNSIGNED_INT,nullptr);
     ++stats.hudItems;
-    endHudDraw();
+    endHudDraw(sampler);
 }
 
 //Positive = multiplies, negative = divides (-2 means half the size), 0 = keeps the original size
@@ -1563,12 +1609,14 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
         g_hudPipeline.build();
         g_hudBatch.build(true);
         makeHudQuad();
+        imageSamplers.create();
         GLint texels=0;
         glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE,&texels);
         maxSkinSlots=std::size_t(std::max(texels,0))/6;
         gl.GenBuffers(1,&modelStream);
         gl.GenBuffers(1,&hudStream);
     }catch(...){
+        imageSamplers.destroy();
         destroyMesh(g_hudQuad);
         g_hudPipeline.destroy(); g_hudBatch.destroy();
         g_pipeline.destroy(); g_opaque.destroy();
@@ -1593,6 +1641,9 @@ void engineQuit(){
     stats=lastStats={};
     gpuSkinning=instancing=true;
     hudBatching=false;
+    hudTexture=hudSampler=0;
+    smoothing=true;
+    imageSamplers.destroy();
     if (modelStream) gl.DeleteBuffers(1,&modelStream);
     if (hudStream) gl.DeleteBuffers(1,&hudStream);
     modelStream=hudStream=0;
@@ -1802,7 +1853,7 @@ void engineFlip(){
     stats={};
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Present);
-        presentScene();
+        presentScene(smoothing);
     }
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Flush);
@@ -1899,7 +1950,8 @@ std::string engineGpuName(){
 //transparent=true makes the alpha channel of the texture count (PNG with transparent areas); false ignores it
 std::shared_ptr<Model> engineLoadModel(const std::string& obj,const std::string& texture,
                                        std::array<double,3> pos,const py::object& scale,std::array<double,3> rotation,bool transparent, Color color,
-                                       const std::string& normalMap,bool lit,bool castShadow,bool receiveShadow){
+                                       const std::string& normalMap,bool lit,bool castShadow,bool receiveShadow,
+                                       std::optional<bool> smooth){
     requireGL();
     auto md=std::make_shared<Model>();
     if (obj.find('\0')!=std::string::npos || texture.find('\0')!=std::string::npos ||
@@ -1911,6 +1963,7 @@ std::shared_ptr<Model> engineLoadModel(const std::string& obj,const std::string&
     md->data.transparent=transparent;
 
     auto& data = md->data;
+    data.smooth=smooth;
     data.lit=lit;
     data.castShadow=castShadow;
     data.receiveShadow=receiveShadow;
@@ -1981,11 +2034,13 @@ std::shared_ptr<Hud> engineLoadHud(const std::string& image, const std::optional
                                    double opacity, bool transparent, Color color,
                                    const std::optional<blue::HudPoints>& points,
                                    const std::optional<double>& thickness,
-                                   const std::optional<blue::Pixel>& pivot) {
+                                   const std::optional<blue::Pixel>& pivot,
+                                   std::optional<bool> smooth) {
     requireGL();
     if (image.empty()) throw std::runtime_error("loadHud needs an image path or a shape name");
     auto hud = std::make_shared<Hud>();
     Hud_set& d = hud->data;
+    d.smooth=smooth;
     d.color = checkColor(color);
     const auto preset = blue::hudPrimitive(image);
     d.shape = preset.shape;
@@ -2118,6 +2173,8 @@ NB_MODULE(tre,m){
         for (const auto& weak:g_models) if (auto m=weak.lock())
             if (m->player && !m->player->topology) m->player->upload=true;
     },py::arg("on"));
+    m.def("setSmoothing",[](bool on){ smoothing=on; },py::arg("on"));
+    m.def("smoothing",[](){ return smoothing; });
     m.def("setHudBatching",[](bool on){
         requireGL();
         if (!on) flushHud();
@@ -2315,7 +2372,8 @@ NB_MODULE(tre,m){
         //turns the model by these amounts (how much to turn, not angles: negative and bigger than 360 are fine); the rotation read stays from 0 to 360
         .def("rotate",[](Model& md,double x,double y,double z){ addModelRotation(md.data,x,y,z); },
              py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0)
-        //Called with a value it sets the transparency (model.transparent(True)), without a value it returns it
+        .def("smooth",[](const Model& item){ return item.data.smooth.value_or(smoothing); })
+        .def("smooth",[](Model& item,std::optional<bool> on){ item.data.smooth=on; },py::arg("on").none())
         .def("transparent",[](const Model& md){ return md.data.transparent; })
         .def("transparent",[](Model& md,bool on){ md.data.transparent=on; },py::arg("on"))
         .def("color",[](const Model& md){ return vectorTuple(md.data.color); })
@@ -2483,6 +2541,7 @@ NB_MODULE(tre,m){
           py::arg("transparent")=false,
           py::arg("color")=std::make_tuple(255,255,255),
           py::arg("normalMap")="",py::arg("lit")=true,py::arg("castShadow")=true,py::arg("receiveShadow")=true,
+          py::arg("smooth")=py::none(),
           "Load a model file or a built-in shape such as cube, sphere or cylinder.");
 
     //HUD: 2D images over the screen. Positions and sizes are in window pixels, (0,0) = top-left corner, y goes down (like mousePosXY)
@@ -2507,6 +2566,8 @@ NB_MODULE(tre,m){
              "Set the rotation pivot as fractions of width and height. The default is (0.5, 0.5).")
         .def("opacity",[](const Hud& h){ return h.data.opacity; })
         .def("opacity",[](Hud& h,double value){ h.data.opacity=hudOpacity(value); },py::arg("value"))
+        .def("smooth",[](const Hud& item){ return item.data.smooth.value_or(smoothing); })
+        .def("smooth",[](Hud& item,std::optional<bool> on){ item.data.smooth=on; },py::arg("on").none())
         .def("transparent",[](const Hud& h){ return h.data.transparent; })
         .def("transparent",[](Hud& h,bool on){ h.data.transparent=on; },py::arg("on"))
         .def("move",[](Hud& h,double x,double y){ h.data.pos=hudPixels({h.data.pos[0]+x,h.data.pos[1]+y}); },py::arg("x")=0.0,py::arg("y")=0.0)
@@ -2562,5 +2623,6 @@ NB_MODULE(tre,m){
           py::arg("points")=py::none(),
           py::arg("thickness")=py::none(),
           py::arg("pivot")=py::none(),
+          py::arg("smooth")=py::none(),
           "Load a HUD image or shape. Rotation is in degrees around the center or a normalized pivot.");
 }

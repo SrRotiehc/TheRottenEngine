@@ -3,6 +3,8 @@ import ctypes
 import math
 from pathlib import Path
 import sys
+import struct
+import zlib
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,6 +64,73 @@ def illumination(settings):
     assert samples() == [color, black, color]
     assert be.renderStats()["instancedDraws"] == 1
     print("MODEL_LIGHTING_OK")
+
+
+def filtering(folder):
+    # A magnified red/blue boundary must contain no purple with nearest sampling.
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data +
+                struct.pack(">I", zlib.crc32(tag + data)))
+
+    image = folder / "edge.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" +
+                      chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 6, 0, 0, 0)) +
+                      chunk(b"IDAT", zlib.compress(bytes([0, 255,0,0,255, 0,0,255,255]))) +
+                      chunk(b"IEND", b""))
+
+    def check_pair():
+        be.renderScene()
+        row = (ctypes.c_ubyte * (192*4))()
+        gl.glReadPixels(0, 64, 192, 1, 0x1908, 0x1401, row)
+        assert gl.glGetError() == 0
+        assert tuple(row[47*4:49*4]) == (255,0,0,255, 0,0,255,255), row[47*4:49*4]
+        assert 100 < row[143*4] < 155 and 100 < row[143*4+2] < 155
+        be.flip()
+
+    assert be.smoothing()
+    sprite = be.loadHud(str(image), size=(96,128), smooth=False)
+    inherited = be.loadHud(str(image), size=(96,128))
+    assert inherited.smooth() and not sprite.smooth()
+    for batch in (False, True):
+        be.setHudBatching(batch)
+        sprite.smooth(False)
+        sprite.render(pos=(0,0))
+        sprite.smooth(True)
+        sprite.render(pos=(96,0))
+        check_pair()
+        be.setSmoothing(False)
+        assert not inherited.smooth() and sprite.smooth()
+        be.renderHuds([inherited, sprite])
+        check_pair()
+        sprite.smooth(None)
+        assert not sprite.smooth()
+        be.setSmoothing(True)
+        assert sprite.smooth()
+    be.setHudBatching(False)
+
+    plane = be.loadModel(texture=str(image), pos=(-1.3,0,0), lit=False, smooth=False)
+    plane.render()
+    plane.smooth(True)
+    plane.pos(1.3,0,0)
+    plane.render()
+    check_pair()
+    plane.smooth(None)
+    be.setSmoothing(False)
+    assert not plane.smooth()
+    plane.renderInstances([(-1.3,0,0)])
+    be.setSmoothing(True)
+    plane.renderInstances([(1.3,0,0)])
+    check_pair()
+
+    # The light pass must see changed cutouts and reflected colors once.
+    plane.pos(0,0,0)
+    plane.lighting(True)
+    for smooth, redraw in [(True, True), (True, False), (False, True), (False, False)]:
+        plane.smooth(smooth)
+        plane.render()
+        be.flip()
+        assert bool(be.renderStats()["shadowPixels"]) == redraw
+    print("FILTERING_OK")
 
 
 def lifecycle():
@@ -205,6 +274,7 @@ if __name__ == "__main__":
             inputs(Path(d))
             acceleration()
             movement()
+            filtering(Path(d))
     finally:
         be.quit()
     assert not be.running()

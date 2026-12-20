@@ -70,7 +70,7 @@ void bindScene() {
     gl.BindFramebuffer(GL_FRAMEBUFFER,sceneTarget.fbo);
     glViewport(0,0,w_x,w_y);
 }
-void presentScene() {
+void presentScene(bool smooth) {
     if (!sceneTarget.fbo) return;
     int w,h;
     SDL_GL_GetDrawableSize(g_window,&w,&h);
@@ -81,6 +81,7 @@ void presentScene() {
         glClearColor(0,0,0,1);
         glClear(GL_COLOR_BUFFER_BIT);
     }
-    gl.BlitFramebuffer(0,0,w_x,w_y,rect.x,rect.y,rect.x+rect.w,rect.y+rect.h,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    gl.BlitFramebuffer(0,0,w_x,w_y,rect.x,rect.y,rect.x+rect.w,rect.y+rect.h,
+                       GL_COLOR_BUFFER_BIT,smooth?GL_LINEAR:GL_NEAREST);
     gl.BindFramebuffer(GL_FRAMEBUFFER,0);
 }
