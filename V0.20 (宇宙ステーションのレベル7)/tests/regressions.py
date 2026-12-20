@@ -125,6 +125,56 @@ def inputs(folder):
     reject(be.loadHud, str(folder/"fake.tga")+"\0extra")
 
 
+def movement():
+    def near(a, b):
+        assert math.dist(a, b) < 1e-9, (a,b)
+
+    m = be.loadModel("cube", pos=(3,4,5), scale=(2,3,4))
+    assert m.axes() == ((1,0,0),(0,1,0),(0,0,1))
+    m.rotate(y=90)
+    near(m.pos(), (3,4,5))
+    near(m.axes()[0], (0,0,-1))
+    m.move(z=2)
+    near(m.pos(), (5,4,5))
+    m.move(z=-2, local=False)
+    near(m.pos(), (5,4,3))
+    m.pos(1,2,3)
+    for angle, step, expected in [((90,0,0),(0,1,0),(0,0,1)),
+                                  ((0,0,90),(1,0,0),(0,1,0)),
+                                  ((90,90,0),(0,1,0),(1,0,0))]:
+        m.rotation(angle)
+        m.pos(0,0,0)
+        m.move(*step)
+        near(m.pos(), expected)
+    m.rotation(37,131,244)
+    x,y,z = m.axes()
+    for axis in (x,y,z):
+        assert math.isclose(math.hypot(*axis),1)
+    for a,b in ((x,y),(y,z),(x,z)):
+        assert abs(sum(i*j for i,j in zip(a,b))) < 1e-9
+    m.pos(0,0,0)
+    m.move(1,2,3)
+    near(m.pos(),tuple(x[i]+2*y[i]+3*z[i] for i in range(3)))
+    previous = m.pos()
+    reject(m.move, x=math.inf, perSecond=True)
+    assert previous == m.pos()
+    m.addPhysics(gravity=False)
+    m.pos(0,0,0)
+    m.rotation(0,90,0)
+    elapsed = 0
+    for _ in range(6):
+        be.flip()
+        elapsed += be.deltaTime()
+        m.move(z=4, perSecond=True)
+        m.move(y=1, local=False, perSecond=True)
+    near(m.pos(), (4*elapsed, elapsed, 0))
+    obstacle = be.loadModel("cube",pos=(4*elapsed+2.3,elapsed,0))
+    obstacle.addPhysics("static")
+    assert m.collidesWith(obstacle)
+    m.rotation(0,0,0)
+    assert not m.collidesWith(obstacle)
+
+
 def acceleration():
     floor = be.loadModel("cube", scale=(1,.01,1))
     floor.addPhysics("static")
@@ -154,6 +204,7 @@ if __name__ == "__main__":
             lifecycle()
             inputs(Path(d))
             acceleration()
+            movement()
     finally:
         be.quit()
     assert not be.running()

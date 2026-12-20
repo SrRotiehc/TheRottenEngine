@@ -169,6 +169,26 @@ void Body::impulse(Vec v) {
     velocity=checked(velocity+checked(v)*inverseMass);
 }
 
+// Columns of Rz * Ry * Rx. Movement, rendering and box contacts share
+// the same orientation, independent of model size and translation.
+std::array<Vec,3> Transform::axes() const {
+    if (rot==std::array<float,3>{}) return {Vec{1,0,0},Vec{0,1,0},Vec{0,0,1}};
+    constexpr double radians=3.14159265358979323846/180;
+    double x=rot[0]*radians,y=rot[1]*radians,z=rot[2]*radians;
+    double cx=std::cos(x),cy=std::cos(y),cz=std::cos(z);
+    double sx=std::sin(x),sy=std::sin(y),sz=std::sin(z);
+    std::array<Vec,3> axis;
+    axis[0]={cz*cy,sz*cy,-sy};
+    axis[1]={cz*sy*sx-sz*cx,sz*sy*sx+cz*cx,cy*sx};
+    axis[2]={cz*sy*cx+sz*sx,sz*sy*cx-cz*sx,cy*cx};
+    return axis;
+}
+Vec Transform::toWorld(Vec local) const {
+    if (rot==std::array<float,3>{}) return local;
+    const auto a=axes();
+    return a[0]*local[0]+a[1]*local[1]+a[2]*local[2];
+}
+
 Shape::Shape(Body& b):body(&b),center(checked(b.transform.pos)),extent{} {
     auto& t=b.transform;
     if (t.rot==std::array<float,3>{}) {
@@ -185,14 +205,7 @@ Shape::Shape(Body& b):body(&b),center(checked(b.transform.pos)),extent{} {
         checked(extent);
         return;
     }
-    constexpr double radians=3.14159265358979323846/180;
-    double x=t.rot[0]*radians,y=t.rot[1]*radians,z=t.rot[2]*radians;
-    double cx=std::cos(x),cy=std::cos(y),cz=std::cos(z);
-    double sx=std::sin(x),sy=std::sin(y),sz=std::sin(z);
-    // Same Rz * Ry * Rx as the rendering pipeline.
-    axis[0]={cz*cy,sz*cy,-sy};
-    axis[1]={cz*sy*sx-sz*cx,sz*sy*sx+cz*cx,cy*sx};
-    axis[2]={cz*sy*cx+sz*sx,sz*sy*cx-cz*sx,cy*cx};
+    axis=t.axes();
     for (int i=0;i<3;++i) {
         if (!(std::isfinite(t.scale[i]) && t.scale[i]>0 && std::isfinite(t.rot[i])))
             throw std::invalid_argument("Invalid physics transform");

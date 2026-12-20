@@ -4,6 +4,7 @@
 #include "src/Animation.h"
 #include "src/Skin.h"
 #include "src/ShadowRegion.h"
+#include "src/StallTrace.h"
 #include <unordered_set>
 #include "src/Audio.h"
 #include "src/Window.h"
@@ -177,6 +178,7 @@ struct RenderStats {
     std::uint64_t shadowPixels=0,shadowDraws=0;
     std::uint64_t gpuPoses=0,cpuPoses=0,poseBytes=0;
 } stats,lastStats;
+blue::StallTrace stallTrace;
 bool gpuSkinning=true,instancing=true,hudBatching=false;
 std::size_t maxSkinSlots=0;
 GLuint modelStream=0,hudStream=0;
@@ -241,6 +243,7 @@ MaterialSet::~MaterialSet() {
 //A frame ends with flip(). The polygon mode of setWireframe is also applied here, so it changes at the start of a frame
 void clearFrame(){
     if (g_frameStage!=FrameStage::Pending) return;
+    blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Clear);
     bindScene();
     glClearColor((float)(g_windowColor[0]*mul_color),(float)(g_windowColor[1]*mul_color),(float)(g_windowColor[2]*mul_color),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -325,7 +328,6 @@ Mat4 matScale(double x,double y,double z){ Mat4 r; r.m[0]=x; r.m[5]=y; r.m[10]=z
 Mat4 matTranslate(double x,double y,double z){ Mat4 r; r.m[12]=x; r.m[13]=y; r.m[14]=z; return r; }
 Mat4 matRotX(double deg){ double a=deg*pi_val/180.0, c=cos(a), s=sin(a); Mat4 r; r.m[5]=c; r.m[9]=-s; r.m[6]=s; r.m[10]=c; return r; }
 Mat4 matRotY(double deg){ double a=deg*pi_val/180.0, c=cos(a), s=sin(a); Mat4 r; r.m[0]=c; r.m[8]=s; r.m[2]=-s; r.m[10]=c; return r; }
-Mat4 matRotZ(double deg){ double a=deg*pi_val/180.0, c=cos(a), s=sin(a); Mat4 r; r.m[0]=c; r.m[4]=-s; r.m[1]=s; r.m[5]=c; return r; }
 Mat4 g_proj; //perspective projection (rebuilt by applyProjection when the fov changes)
 
 //Copies a mesh to the GPU: VBO + EBO, and a VAO that describes how to read them. Needs the OpenGL context
@@ -952,6 +954,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
 void flushScene() {
     view.active=false;
     if (scene.empty()) return;
+    blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Scene);
     auto& p=view.opaque?g_opaque:g_pipeline;
     p.use();
     if (view.lit) {
@@ -1026,7 +1029,10 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout,bool defer=false) {
         view.active=view.opaque=true;
         view.lit=false;
     }
-    Mat4 rotation=matRotZ(m.rot[2])*matRotY(m.rot[1])*matRotX(m.rot[0]);
+    Mat4 rotation;
+    const auto axes=m.axes();
+    for (int col=0;col<3;++col)
+        for (int row=0;row<3;++row) rotation.m[4*col+row]=axes[col][row];
     Mat4 model=matTranslate(m.pos[0]-c.pos[0],m.pos[1]-c.pos[1],m.pos[2]-c.pos[2])
               *rotation*matScale(m.scale[0],m.scale[1],m.scale[2]);
     ClipMatrix cameraClip{},lightClip{};
@@ -1085,6 +1091,7 @@ void endHudDraw() {
 }
 void flushHud() {
     if (hudItems.empty()) return;
+    blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Hud);
     g_hudBatch.use();
     gl.Uniform2f(g_hudBatch.uScreen,float(w_x),float(w_y));
     beginHudDraw(hudTexture);
@@ -1578,6 +1585,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 
 //Frees the models and closes the window. Safe to call more than once
 void engineQuit(){
+    if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
     blue::audio::shutdown();
     scene.clear();
     hudItems.clear();
@@ -1762,8 +1770,17 @@ std::tuple<int,int> engineMousePosXY(){
     return std::make_tuple(x,y);
 }
 
-void engineSetMouseCapture(bool on){ requireGL(); SDL_SetRelativeMouseMode(on?SDL_TRUE:SDL_FALSE); }
 bool engineMouseCaptured(){ requireGL(); return SDL_GetRelativeMouseMode()==SDL_TRUE; }
+void engineSetMouseCapture(bool on) {
+    if (engineMouseCaptured()!=on)
+        blue::Window::check(SDL_SetRelativeMouseMode(on?SDL_TRUE:SDL_FALSE));
+    // A previous visible grab must not keep the mouse locked after release.
+    if (SDL_GetWindowMouseGrab(g_window)) SDL_SetWindowMouseGrab(g_window,SDL_FALSE);
+}
+void engineSetMouseGrab(bool on) {
+    if (engineMouseCaptured()) blue::Window::check(SDL_SetRelativeMouseMode(SDL_FALSE));
+    SDL_SetWindowMouseGrab(g_window,on?SDL_TRUE:SDL_FALSE);
+}
 
 //Sets the color of the window background (0-255 each). The screen is cleared automatically with it at the start of every frame.
 //It can be called before start(); inside a frame it is used from the next frame
@@ -1773,18 +1790,33 @@ void engineWindowColor(std::array<double,3> color){
 
 //Shows what was drawn
 void engineFlip(){
-    blue::audio::collectFinished();
+    {
+        blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Audio);
+        blue::audio::collectFinished();
+    }
     requireGL();
     beginFrame(); //a frame where nothing was drawn still shows the window color
     flushScene();
     flushHud();
     lastStats=stats;
     stats={};
-    presentScene();
-    glFlush();
-    SDL_GL_SwapWindow(g_window);
+    {
+        blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Present);
+        presentScene();
+    }
+    {
+        blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Flush);
+        glFlush();
+    }
+    {
+        blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Swap);
+        SDL_GL_SwapWindow(g_window);
+    }
     g_frameStage=FrameStage::Pending;
-    limitFrameRate();
+    {
+        blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Limit);
+        limitFrameRate();
+    }
 }
 
 //Sets the frame rate: a number = limit in frames per second, 0 = no limit, nothing = the default (vsync)
@@ -2001,6 +2033,7 @@ NB_MODULE(tre,m){
                    mode,monitor,maximized,bordered,refresh);
         frame = {};
         updateFrame(true);
+        stallTrace.start();
     }, py::arg("width").none()=py::none(), py::arg("height").none()=py::none(), py::arg("title")="TheRottenEngine", py::arg("resizable")=false,
        py::arg("mode")="windowed",py::arg("monitor")=0,py::arg("maximized")=false,
        py::arg("bordered")=true,py::arg("refresh")=0);
@@ -2009,16 +2042,23 @@ NB_MODULE(tre,m){
     m.def("running", []() { return g_glAlive && !frame.stopped; });
     m.def("flip", []() {
         engineFlip();
-        updateFrame(false);
-        if (physicsAuto && !physicsStepped && !physicsWorld.empty()) physicsWorld.step(frame.delta);
-        physicsStepped=false;
-        for (auto i=playingClips.begin();i!=playingClips.end();) {
-            auto& a=**i;
-            if (a.automatic && !a.manualStep) a.step(frame.delta);
-            a.manualStep=false;
-            if (!a.isPlaying()) i=playingClips.erase(i);
-            else ++i;
+        {
+            blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Events);
+            updateFrame(false);
         }
+        {
+            blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Simulation);
+            if (physicsAuto && !physicsStepped && !physicsWorld.empty()) physicsWorld.step(frame.delta);
+            physicsStepped=false;
+            for (auto i=playingClips.begin();i!=playingClips.end();) {
+                auto& a=**i;
+                if (a.automatic && !a.manualStep) a.step(frame.delta);
+                a.manualStep=false;
+                if (!a.isPlaying()) i=playingClips.erase(i);
+                else ++i;
+            }
+        }
+        stallTrace.finishFrame(lastStats.shadowPixels,frame.delta);
     });
     m.def("setGravity",[](phys::Vec v){ physicsWorld.setGravity(v); },py::arg("gravity"));
     m.def("getGravity",[](){ return vectorTuple(physicsWorld.gravity()); });
@@ -2211,6 +2251,8 @@ NB_MODULE(tre,m){
     m.def("_ticks",[](){ return (double)SDL_GetPerformanceCounter()*1000.0/(double)SDL_GetPerformanceFrequency(); }); //ms, with decimals
     m.def("setMouseCap",&engineSetMouseCapture,py::arg("on"));
     m.def("mouseCap",&engineMouseCaptured);
+    m.def("setMouseGrab",&engineSetMouseGrab,py::arg("on"));
+    m.def("mouseGrab",[](){ requireGL(); return SDL_GetWindowMouseGrab(g_window)==SDL_TRUE; });
 
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
@@ -2259,9 +2301,17 @@ NB_MODULE(tre,m){
         .def("rotation",[](Model& md,double x,double y,double z){ setModelRotation(md.data,x,y,z); },
              py::arg("x"),py::arg("y"),py::arg("z"))
         .def("rotation",[](Model& md,std::array<double,3> v){ setModelRotation(md.data,v[0],v[1],v[2]); },py::arg("xyz"))
-        .def("move",[](Model& md,double x,double y,double z){ const auto& p=md.data.pos;
-                 md.data.pos=finiteValues<3>({p[0]+x,p[1]+y,p[2]+z}); },
-             py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0)
+        .def("axes",[](const Model& md){
+                 const auto a=md.data.axes();
+                 return std::make_tuple(vectorTuple(a[0]),vectorTuple(a[1]),vectorTuple(a[2])); })
+        .def("move",[](Model& md,double x,double y,double z,bool local,bool perSecond){
+                 const double step=perSecond?frame.delta:1.;
+                 phys::Vec d={x*step,y*step,z*step};
+                 if (local) d=md.data.toWorld(d);
+                 const auto& p=md.data.pos;
+                 md.data.pos=finiteValues<3>({p[0]+d[0],p[1]+d[1],p[2]+d[2]}); },
+             py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0,py::kw_only(),
+             py::arg("local")=true,py::arg("perSecond")=false)
         //turns the model by these amounts (how much to turn, not angles: negative and bigger than 360 are fine); the rotation read stays from 0 to 360
         .def("rotate",[](Model& md,double x,double y,double z){ addModelRotation(md.data,x,y,z); },
              py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0)

@@ -4,7 +4,7 @@
 
 Use `import tre` or `import tre as be`. With the alias, replace `tre.` with `be.` in the calls below. The names `model`, `hud` and `sound` stand for objects returned by `tre.loadModel()`, `tre.loadHud()` and `tre.loadSound()`.
 
-The tables list all 142 public functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255.
+The tables list all 145 public functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255.
 
 ## Categories
 
@@ -159,10 +159,12 @@ Read input inside the main loop. A press is an event for one frame, while a held
 | <a name="tre-mousebtdown"></a>`tre.mouseBTDown(button)` | Returns whether the specified mouse button is held. |
 | <a name="tre-mousebtpressed"></a>`tre.mouseBTPressed(button)` | Returns whether the specified mouse button was pressed during the latest event poll. |
 | <a name="tre-mousecap"></a>`tre.mouseCap()` | Returns whether the mouse is in relative mode. |
-| <a name="tre-mousepos"></a>`tre.mousePos()` | Returns accumulated relative mouse movement `(dx, dy)` for this frame. Use it to turn the camera. |
+| <a name="tre-mousegrab"></a>`tre.mouseGrab()` | Reads the SDL window mouse grab setting. Use `mouseCap()` to check relative mode. |
+| <a name="tre-mousepos"></a>`tre.mousePos()` | Returns accumulated relative mouse movement `(dx, dy)` for this frame. Works with the cursor free while the window receives motion events. |
 | <a name="tre-mouseposxy"></a>`tre.mousePosXY()` | Returns absolute cursor coordinates in HUD pixels, accounting for internal resolution and letterboxing. Coordinates can fall outside the image. |
 | <a name="tre-mousescroll"></a>`tre.mouseScroll()` | Returns accumulated horizontal and vertical wheel motion as `(dx, dy)` for this frame. |
-| <a name="tre-setmousecap"></a>`tre.setMouseCap(on)` | Enables or disables SDL relative mouse mode for controls such as mouse look. |
+| <a name="tre-setmousecap"></a>`tre.setMouseCap(on)` | Pass `True` for hidden relative mouse look or `False` for a free, visible cursor. This clears a visible window grab. Unsupported changes to relative mode can raise `RuntimeError`. |
+| <a name="tre-setmousegrab"></a>`tre.setMouseGrab(on)` | Leaves relative mode. Pass `True` to confine the visible pointer to the focused window or `False` to release it. |
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
 
@@ -187,11 +189,12 @@ Create a model once with `tre.loadModel()` and draw it each frame. The loader ac
 
 | Call | What it does |
 | --- | --- |
+| <a name="model-axes"></a>`model.axes()` | Returns three unit vectors for local X, Y and Z in world coordinates. Rotation changes them. Position and scale leave them unchanged. |
 | <a name="model-castshadow"></a>`model.castShadow(on)` | Includes or excludes this model from the light map. This also affects its contribution to indirect light. An unlit model can still cast a shadow. |
 | <a name="model-color"></a>`model.color()`<br>`model.color(color)` | Reads or sets the RGB tint multiplied into this model’s material colors. |
 | <a name="model-lighting"></a>`model.lighting(on)` | Enables or disables lighting on this model. With lighting off, the model keeps its texture and tint. Its shadow casting is controlled separately. |
 | <a name="tre-loadmodel"></a>`tre.loadModel(obj="", texture="", pos=(0.0, 0.0, 0.0), scale=1.0, rotation=(0.0, 0.0, 0.0), transparent=False, color=(255, 255, 255), normalMap="", lit=True, castShadow=True, receiveShadow=True)` | Returns a `Model` from a file or a built-in shape such as `"cube"`. An empty `obj` creates a plane. Use `texture` for a color image and `normalMap` for surface detail. |
-| <a name="model-move"></a>`model.move(x=0.0, y=0.0, z=0.0)` | Adds a world-space displacement to the position. For a constant speed, use `model.move(x=speed * tre.deltaTime())`. Direct moves can skip thin obstacles. |
+| <a name="model-move"></a>`model.move(x=0.0, y=0.0, z=0.0, local=True, perSecond=False)` | Moves on the rotated model axes. Pass `local=False` for world axes. The keyword-only option `perSecond=True` multiplies the inputs by `tre.deltaTime()` once. The default uses distance per call. Direct moves can skip thin obstacles. |
 | <a name="model-pos"></a>`model.pos()`<br>`model.pos(x, y, z)`<br>`model.pos(xyz)` | Returns the world position or sets an absolute position with three numbers or one XYZ triple. |
 | <a name="model-receiveshadow"></a>`model.receiveShadow(on)` | Toggles direct shadows falling on this model. It can still receive other lighting and cast shadows. |
 | <a name="model-render"></a>`model.render()` | Draws the current pose with the transform and material settings in effect at the time of the call. |
@@ -301,7 +304,7 @@ Find a call by its name, ignoring the module or object prefix. Each link jumps t
 
 | Letter | Functions and methods |
 | --- | --- |
-| **A** | [`model.addAnimation`](#model-addanimation) · [`model.addPhysics`](#model-addphysics) · [`model.animationAuto`](#model-animationauto) · [`model.animationLength`](#model-animationlength) · [`model.animations`](#model-animations) · [`model.animationSpeed`](#model-animationspeed) · [`model.animationTime`](#model-animationtime) · [`model.applyImpulse`](#model-applyimpulse) |
+| **A** | [`model.addAnimation`](#model-addanimation) · [`model.addPhysics`](#model-addphysics) · [`model.animationAuto`](#model-animationauto) · [`model.animationLength`](#model-animationlength) · [`model.animations`](#model-animations) · [`model.animationSpeed`](#model-animationspeed) · [`model.animationTime`](#model-animationtime) · [`model.applyImpulse`](#model-applyimpulse) · [`model.axes`](#model-axes) |
 | **B** | [`model.bones`](#model-bones) |
 | **C** | [`model.castShadow`](#model-castshadow) · [`model.collidesWith`](#model-collideswith) · [`model.collision`](#model-collision) · [`hud.color`](#hud-color) · [`model.color`](#model-color) · [`model.currentAnimation`](#model-currentanimation) |
 | **D** | [`deltaTime`](#tre-deltatime) · [`displayModes`](#tre-displaymodes) · [`sound.duration`](#sound-duration) |
@@ -311,13 +314,13 @@ Find a call by its name, ignoring the module or object prefix. Each link jumps t
 | **I** | [`hud.imageSize`](#hud-imagesize) · [`model.isAnimationPlaying`](#model-isanimationplaying) · [`model.isGrounded`](#model-isgrounded) · [`isSoundPaused`](#tre-issoundpaused) · [`isSoundPlaying`](#tre-issoundplaying) |
 | **K** | [`keyDown`](#tre-keydown) · [`keyPressed`](#tre-keypressed) |
 | **L** | [`model.lighting`](#model-lighting) · [`loadHud`](#tre-loadhud) · [`loadLighting`](#tre-loadlighting) · [`loadModel`](#tre-loadmodel) · [`loadSound`](#tre-loadsound) |
-| **M** | [`monitorCount`](#tre-monitorcount) · [`mouseBTDown`](#tre-mousebtdown) · [`mouseBTPressed`](#tre-mousebtpressed) · [`mouseCap`](#tre-mousecap) · [`mousePos`](#tre-mousepos) · [`mousePosXY`](#tre-mouseposxy) · [`mouseScroll`](#tre-mousescroll) · [`hud.move`](#hud-move) · [`model.move`](#model-move) |
+| **M** | [`monitorCount`](#tre-monitorcount) · [`mouseBTDown`](#tre-mousebtdown) · [`mouseBTPressed`](#tre-mousebtpressed) · [`mouseCap`](#tre-mousecap) · [`mouseGrab`](#tre-mousegrab) · [`mousePos`](#tre-mousepos) · [`mousePosXY`](#tre-mouseposxy) · [`mouseScroll`](#tre-mousescroll) · [`hud.move`](#hud-move) · [`model.move`](#model-move) |
 | **N** | [`model.nodeParent`](#model-nodeparent) · [`model.nodePosition`](#model-nodeposition) · [`model.nodes`](#model-nodes) |
 | **O** | [`hud.opacity`](#hud-opacity) |
 | **P** | [`model.pauseAnimation`](#model-pauseanimation) · [`pauseSound`](#tre-pausesound) · [`camera.pitch`](#camera-pitch) · [`hud.pivot`](#hud-pivot) · [`model.playAnimation`](#model-playanimation) · [`playSound`](#tre-playsound) · [`hud.points`](#hud-points) · [`camera.pos`](#camera-pos) · [`hud.pos`](#hud-pos) · [`model.pos`](#model-pos) |
 | **Q** | [`quit`](#tre-quit) |
 | **R** | [`model.receiveShadow`](#model-receiveshadow) · [`model.removePhysics`](#model-removephysics) · [`hud.render`](#hud-render) · [`model.render`](#model-render) · [`renderHuds`](#tre-renderhuds) · [`model.renderInstances`](#model-renderinstances) · [`renderScene`](#tre-renderscene) · [`renderStats`](#tre-renderstats) · [`model.resetHierarchy`](#model-resethierarchy) · [`model.resetMesh`](#model-resetmesh) · [`model.resetNode`](#model-resetnode) · [`resolution`](#tre-resolution) · [`model.resumeAnimation`](#model-resumeanimation) · [`resumeSound`](#tre-resumesound) · [`camera.rotate`](#camera-rotate) · [`hud.rotate`](#hud-rotate) · [`model.rotate`](#model-rotate) · [`hud.rotation`](#hud-rotation) · [`model.rotation`](#model-rotation) · [`running`](#tre-running) |
-| **S** | [`model.scale`](#model-scale) · [`setFPS`](#tre-setfps) · [`setGPU`](#tre-setgpu) · [`setGpuSkinning`](#tre-setgpuskinning) · [`setGravity`](#tre-setgravity) · [`setHudBatching`](#tre-sethudbatching) · [`setInstancing`](#tre-setinstancing) · [`setLighting`](#tre-setlighting) · [`setMasterVolume`](#tre-setmastervolume) · [`model.setMesh`](#model-setmesh) · [`setMouseCap`](#tre-setmousecap) · [`model.setNode`](#model-setnode) · [`model.setNodeParent`](#model-setnodeparent) · [`setPhysicsAuto`](#tre-setphysicsauto) · [`setResolution`](#tre-setresolution) · [`setShade`](#tre-setshade) · [`setSoundVolume`](#tre-setsoundvolume) · [`model.setVertex`](#model-setvertex) · [`model.setVertices`](#model-setvertices) · [`setWireframe`](#tre-setwireframe) · [`hud.size`](#hud-size) · [`start`](#tre-start) · [`stepPhysics`](#tre-stepphysics) · [`stop`](#tre-stop) · [`stopAllSounds`](#tre-stopallsounds) · [`model.stopAnimation`](#model-stopanimation) · [`stopSound`](#tre-stopsound) |
+| **S** | [`model.scale`](#model-scale) · [`setFPS`](#tre-setfps) · [`setGPU`](#tre-setgpu) · [`setGpuSkinning`](#tre-setgpuskinning) · [`setGravity`](#tre-setgravity) · [`setHudBatching`](#tre-sethudbatching) · [`setInstancing`](#tre-setinstancing) · [`setLighting`](#tre-setlighting) · [`setMasterVolume`](#tre-setmastervolume) · [`model.setMesh`](#model-setmesh) · [`setMouseCap`](#tre-setmousecap) · [`setMouseGrab`](#tre-setmousegrab) · [`model.setNode`](#model-setnode) · [`model.setNodeParent`](#model-setnodeparent) · [`setPhysicsAuto`](#tre-setphysicsauto) · [`setResolution`](#tre-setresolution) · [`setShade`](#tre-setshade) · [`setSoundVolume`](#tre-setsoundvolume) · [`model.setVertex`](#model-setvertex) · [`model.setVertices`](#model-setvertices) · [`setWireframe`](#tre-setwireframe) · [`hud.size`](#hud-size) · [`start`](#tre-start) · [`stepPhysics`](#tre-stepphysics) · [`stop`](#tre-stop) · [`stopAllSounds`](#tre-stopallsounds) · [`model.stopAnimation`](#model-stopanimation) · [`stopSound`](#tre-stopsound) |
 | **T** | [`hud.thickness`](#hud-thickness) · [`toggleFullscreen`](#tre-togglefullscreen) · [`hud.transparent`](#hud-transparent) · [`model.transparent`](#model-transparent) · [`model.triangles`](#model-triangles) |
 | **U** | [`hud.unload`](#hud-unload) · [`model.unload`](#model-unload) · [`sound.unload`](#sound-unload) · [`model.updateAnimation`](#model-updateanimation) |
 | **V** | [`model.velocity`](#model-velocity) · [`ver`](#tre-ver) · [`model.vertices`](#model-vertices) |

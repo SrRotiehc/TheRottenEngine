@@ -10,6 +10,7 @@ Changes since **BlueEngine V0.15 (Erl King)** on Linux x86_64. The [guide](READM
 4. Submit 3D draws before HUD elements. Call `renderScene()` before direct OpenGL pixel reads. Normal drawing still ends with `flip()`.
 5. Check F11 and Alt+Enter bindings. Both now work with fixed windows. If you set a custom resolution, absolute mouse and HUD coordinates use that resolution.
 6. Check assets against the [model and texture formats](README.md#load-models-and-textures). Pillow-specific formats need conversion. A bare built-in shape name selects a primitive. Use an explicit path for files with a matching name.
+7. For movement along fixed world axes on rotated models, change `model.move(x=1)` to `model.move(x=1, local=False)`. Absolute `pos()` calls keep their world coordinates.
 
 ## What changed
 
@@ -29,16 +30,18 @@ Changes since **BlueEngine V0.15 (Erl King)** on Linux x86_64. The [guide](READM
 
 ## API additions
 
-The V0.15 public names remain available under `tre`. The following inventory counts a name once per owner, excluding private names, overloads and version metadata. There are 46 new module functions, two new types and 48 new methods across the types.
+The V0.15 public names remain available under `tre`. The following inventory counts a name once per owner, excluding private names, overloads and version metadata. There are 48 new module functions, two new types and 49 new methods across the types.
 
 | Owner | Area | New names |
 | --- | --- | --- |
+| `tre` | Mouse | `setMouseGrab()`, `mouseGrab()` |
 | `tre` | Window and displays | `windowMode()`, `toggleFullscreen()`, `monitorCount()`, `displayModes()`, `windowSize()`, `windowPosition()`, `windowCenter()`, `windowMonitor()`, `windowBordered()`, `windowResizable()`, `windowLimits()`, `windowAspect()`, `windowMaximize()`, `windowMinimize()`, `windowRestore()`, `windowHide()`, `windowShow()`, `windowFocus()`, `windowIcon()`, `windowAlwaysOnTop()`, `windowOpacity()` |
 | `tre` | Resolution and lighting | `setResolution()`, `resolution()`, `loadLighting()`, `setLighting()` |
 | `tre` | Rendering and counters | `renderScene()`, `renderStats()`, `setGpuSkinning()`, `setInstancing()`, `setHudBatching()`, `renderHuds()` |
 | `tre` | Physics | `setGravity()`, `getGravity()`, `setPhysicsAuto()`, `stepPhysics()` |
 | `tre` | Audio | `loadSound()`, `playSound()`, `setSoundVolume()`, `pauseSound()`, `resumeSound()`, `stopSound()`, `isSoundPlaying()`, `isSoundPaused()`, `setMasterVolume()`, `getMasterVolume()`, `stopAllSounds()` |
 | `tre` | Types | `Sound`, `Playback` |
+| `Model` | Orientation | `axes()` |
 | `Model` | Rendering | `color()`, `lighting()`, `castShadow()`, `receiveShadow()`, `renderInstances()` |
 | `Model` | Physics | `addPhysics()`, `removePhysics()`, `hasPhysics()`, `velocity()`, `force()`, `applyImpulse()`, `gravity()`, `collision()`, `collidesWith()`, `isGrounded()` |
 | `Model` | Animation | `animations()`, `animationLength()`, `addAnimation()`, `playAnimation()`, `currentAnimation()`, `isAnimationPlaying()`, `pauseAnimation()`, `resumeAnimation()`, `stopAnimation()`, `animationTime()`, `animationSpeed()`, `animationAuto()`, `updateAnimation()` |
@@ -57,5 +60,6 @@ The V0.15 public names remain available under `tre`. The following inventory cou
 | `Hud.rotation()` and `Hud.rotate()` | Accept an optional `pivot` when setting or changing the angle. |
 | `flip()` | Finishes queued draws, polls input and advances physics and playing clips once per frame when automatic updates are enabled. |
 | `running()` | Returns false before initialization and after stopping or quitting. |
+| `Model.move()` | Uses local axes by default. Pass `local=False` for the previous world-space behavior and `perSecond=True` for units per second. |
 | `mousePosXY()` | Maps the pointer to the internal HUD grid, accounting for letterboxing. |
 | `ver()` | Reports the TRE name, compiler, Python, nanobind, SDL and active OpenGL information. |
