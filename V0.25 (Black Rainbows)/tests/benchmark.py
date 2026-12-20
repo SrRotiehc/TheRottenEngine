@@ -51,6 +51,15 @@ for wall in walls:
 measure("static_1000", lambda: be.stepPhysics(1/60))
 cube.addPhysics(gravity=False)
 measure("mixed_1001", lambda: be.stepPhysics(1/60))
+if hasattr(be, "stepPhysics2D"):
+    be.setPhysicsAuto2D(False)
+    tiles = [be.loadHud("square", pos=(i*4,40), size=(2,2)) for i in range(1000)]
+    for tile in tiles:
+        tile.addPhysics("static")
+    measure("hud_static_1000", lambda: be.stepPhysics2D(1/60))
+    ball = be.loadHud("circle", pos=(0,0), size=(2,2))
+    ball.addPhysics(gravity=False)
+    measure("hud_mixed_1001", lambda: be.stepPhysics2D(1/60))
 # Include presentation and wait for the GPU only in this latency test.
 # The engine itself never calls glFinish as part of its frame loop.
 gl = ctypes.CDLL("opengl32.dll" if sys.platform == "win32" else "libGL.so.1")

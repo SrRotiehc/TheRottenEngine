@@ -176,7 +176,9 @@ float hudOpacity(double value) {
     return float(std::clamp(value,0.,1.));
 }
 
+struct Canvas;
 struct MaterialSet {
+    std::shared_ptr<Canvas> source;
     std::uint64_t revision=++nextRevision;
     std::vector<Batch> batches;
     std::vector<GLuint> textures;
@@ -327,6 +329,36 @@ struct Camera{
     void rotate(float dyaw,float dpitch){ yaw=(float)wrapAngle(yaw+dyaw); setPitch(pitch+dpitch); }
 };
 Camera g_camera;
+
+// Angles are relative to the caller's local frame. Match camera controls
+// (+yaw right, +pitch down) and model.move(z=-distance). Scale is irrelevant.
+phys::Vec offsetPoint(const phys::Transform& frame,double d,double y,double p) {
+    if (!std::isfinite(d) || !std::isfinite(y) || !std::isfinite(p))
+        throw py::value_error("TRE attachTo() needs finite distance, yaw and pitch.");
+    phys::Vec local{0,0,-d};
+    if (y!=0 || p!=0) {
+        const double h=std::remainder(y,360.)*(pi_val/180.);
+        const double v=std::remainder(p,360.)*(pi_val/180.);
+        const double flat=d*std::cos(v);
+        local={flat*std::sin(h),-d*std::sin(v),-flat*std::cos(h)};
+    }
+    auto world=frame.toWorld(local);
+    for (int i=0;i<3;++i) world[i]+=frame.pos[i];
+    return finiteValues(world,"point() result");
+}
+auto pointAt(const phys::Transform& frame,py::handle distance,py::handle yaw,py::handle pitch) {
+    auto number=[](py::handle value,const char* field) {
+        if (py::isinstance<py::bool_>(value))
+            throw py::type_error((std::string("TRE ")+field+" needs a number, received bool.").c_str());
+        double n=argument<double>(value,field,"a number");
+        if (!std::isfinite(n))
+            throw py::value_error((std::string("TRE ")+field+" must be finite.").c_str());
+        return n;
+    };
+    const double d=number(distance,"point().distance");
+    const double y=number(yaw,"point().yaw"),p=number(pitch,"point().pitch");
+    return vectorTuple(offsetPoint(frame,d,y,p));
+}
 
 //4x4 matrix in doubles, in the column order OpenGL uses: m[column*4+row]. It starts as the identity.
 //The matrices are built in doubles on the CPU (once per model) and converted to float only to be sent to the GPU
@@ -674,6 +706,10 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
     return id;
 }
 
+#include "src/Canvas.h"
+#include "src/Text.h"
+#include "src/Media.h"
+
 void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap) {
     const auto image = blue::loadImage(path, textureLimit());
     texture = uploadImage(image, wrap, path);
@@ -798,6 +834,7 @@ struct Submission {
     bool visible,caster;
     GLuint sampler;
     blue::ShadowRegion coverage;
+    std::shared_ptr<LiveFrame> image;
 };
 std::vector<Submission> scene;
 struct View {
@@ -810,7 +847,7 @@ struct View {
 // Check equality of the actual inputs in submission order. No pointer or
 // hash comparison can accidentally match a released or overwritten buffer.
 struct Caster {
-    std::uint64_t geometry,material;
+    std::uint64_t geometry,material,frameRevision;
     phys::Transform pose;
     Color color;
     std::array<float,3> shade;
@@ -818,7 +855,7 @@ struct Caster {
     GLuint sampler;
     blue::ShadowRegion region;
     bool operator==(const Caster& b) const {
-        return geometry==b.geometry && material==b.material && transparent==b.transparent && sampler==b.sampler &&
+        return geometry==b.geometry && material==b.material && frameRevision==b.frameRevision && transparent==b.transparent && sampler==b.sampler &&
                pose.pos==b.pose.pos && pose.rot==b.pose.rot && pose.scale==b.pose.scale &&
                color==b.color && shade==b.shade;
     }
@@ -937,11 +974,12 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
             for (int i=0;i<3;++i) rgb[i]=float(item.shade[i]*b.color[i]*m.color[i]/255);
             gl.Uniform3f(p.uShade,rgb[0],rgb[1],rgb[2]);
             gl.Uniform1f(p.uSurfaceAlpha,b.color[3]);
-            gl.Uniform1i(p.uUseTex,b.texture!=0);
+            GLuint texture=item.image?item.image->id:b.texture;
+            gl.Uniform1i(p.uUseTex,texture!=0);
             bool mapped=(pass==1 || pass==2) && lighting.normalMaps && b.normalMap;
             gl.Uniform1i(p.uUseNormal,mapped);
             if (mapped) bindTexture(1,b.normalMap);
-            bindTexture(0,b.texture);
+            bindTexture(0,texture);
             // A single material can cover a replacement topology. The mesh is
             // snapshotted with each submission, including its index count.
             GLsizei count=m.material->batches.size()==1 ? m.mesh->indexCount : GLsizei(b.count);
@@ -983,7 +1021,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
             while (i<scene.size() && instanceData.size()<batchLimit) {
                 const auto& next=scene[i];
                 if (selected(next)) {
-                    if (next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
+                    if (next.image!=first.image || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
                     if (instanceData.empty()) queueInstance(first,light);
                     queueInstance(next,light);
                 }
@@ -1063,6 +1101,10 @@ bool prepareView(const Model_set& m) {
     flushHud();
     beginFrame();
     if (m.blank && m.transparent) return false;
+    // Keep a caster and its receiver in the same light pass, even if game
+    // logic edits the camera between their render() calls. renderScene()
+    // explicitly starts a new view. An empty (fully culled) batch can change.
+    if (view.active && !scene.empty() && lighting.needsMap()) return true;
     if (g_camera.dirty) applyProjection();
     const auto& c=view.camera;
     if (view.active && (c.pos!=g_camera.pos || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch ||
@@ -1125,9 +1167,11 @@ struct DrawBasis {
         if (m.skin && m.skin->pending) m.skin->upload(*layout);
         for (int i=0;i<3;++i) model[12+i]=float(pos[i]);
         const std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
-        const GLuint sampler=m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
-        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region});
-        if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,m,m.color,shade,m.transparent,sampler,region});
+        const auto& src=m.material->source;
+        auto image=src?src->image:nullptr;
+        const GLuint sampler=!image && m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
+        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image});
+        if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,image?image->revision:0,m,m.color,shade,m.transparent,sampler,region});
         view.lit|=visible && lighting.enabled && m.lit;
         view.opaque&=!m.transparent;
     }
@@ -1286,9 +1330,64 @@ blue::MeshData readGeometry(const Mesh& mesh) {
 }
 std::unordered_set<anim::Player*> playingClips;
 
-class Model{
+#include "src/Attachment.h"
+#include "src/HudPhysics.h"
+std::unordered_set<Model*> linkedBodies;
+class Model:public std::enable_shared_from_this<Model>{
 public:
     Model_set data;
+    std::optional<Attachment> link;
+    void follow(unsigned depth=0,const Camera* camera=nullptr) {
+        if (!link) return;
+        if (depth>=64) throw py::value_error("TRE attachment chain exceeds 64 models.");
+        phys::Transform pose;
+        if (link->camera) pose=Attachment::cameraPose(camera?*camera:g_camera);
+        else {
+            auto parent=link->target.lock();
+            if (!parent || !parent->data.mesh) { link.reset(); return; }
+            parent->follow(depth+1,camera);
+            pose=parent->data;
+        }
+        data.pos=offsetPoint(pose,link->distance,link->yaw,link->pitch);
+        if (link->mode==Attachment::Copy) data.rot=pose.rot;
+        if (link->mode==Attachment::Face) Attachment::face(data,pose.pos);
+    }
+    void attach(py::handle target,double d,double yaw,double pitch,const std::string& mode) {
+        if (!data.mesh) throw std::runtime_error("TRE cannot attach an unloaded model.");
+        if (body && body->type==phys::Type::Dynamic)
+            throw py::value_error("TRE use a kinematic or static body for an attached model.");
+        Attachment next;
+        next.mode=Attachment::parse(mode);
+        next.distance=d; next.yaw=yaw; next.pitch=pitch;
+        if (py::isinstance<Camera>(target)) next.camera=true;
+        else if (py::isinstance<Model>(target)) {
+            auto p=py::cast<Model*>(target)->shared_from_this();
+            if (!p->data.mesh) throw std::runtime_error("TRE attachment target was unloaded.");
+            next.target=p;
+            for (unsigned i=0;p;++i) {
+                if (p.get()==this || i>=63) throw py::value_error("TRE attachment cycle or chain longer than 64.");
+                p=p->link?p->link->target.lock():nullptr;
+            }
+        } else throw py::type_error("TRE attachTo() needs a model or tre.camera.");
+        auto old=link;
+        link=next;
+        try { follow(); } catch (...) { link=old; throw; }
+        if (body) linkedBodies.insert(this);
+    }
+    float autoAspect=0;
+    void refresh() {
+        follow(0,view.active && !scene.empty() && lighting.needsMap()?&view.camera:nullptr);
+        if (data.material && data.material->source) {
+            auto& src=*data.material->source;
+            src.check();
+            float aspect=float(src.width)/src.height;
+            if (autoAspect && autoAspect!=aspect && !player) {
+                data.mesh=primitiveMesh(blue::Primitive::Plane,aspect);
+                autoAspect=aspect;
+                meshEdited();
+            }
+        }
+    }
     bool sphereMesh=false;
     std::unique_ptr<phys::Body> body;
     std::shared_ptr<anim::Rig> rig;
@@ -1406,7 +1505,7 @@ public:
         return *body;
     }
     void removePhysics() {
-        if (body) physicsWorld.detach(*body);
+        if (body) { linkedBodies.erase(this); physicsWorld.detach(*body); }
         body.reset();
     }
     void addPhysics(const std::string& kind,const std::string& collider,double mass,bool gravity,
@@ -1414,6 +1513,7 @@ public:
                     const std::optional<phys::Vec>& size,const std::optional<phys::Vec>& offset) {
         if (!data.mesh || !g_glAlive) throw std::runtime_error("Cannot attach physics to an unloaded model");
         if (body) throw std::runtime_error("Remove the current physics body before replacing it");
+        if (link && kind=="dynamic") throw py::value_error("TRE detach() before adding dynamic physics.");
         phys::Type type;
         if (kind=="dynamic") type=phys::Type::Dynamic;
         else if (kind=="static") type=phys::Type::Static;
@@ -1434,6 +1534,7 @@ public:
         autoSize=!size;
         autoCenter=!offset;
         body=std::move(next);
+        if (link) linkedBodies.insert(this);
     }
 
     Model()=default;
@@ -1441,11 +1542,12 @@ public:
     Model& operator=(const Model&)=delete;
     ~Model(){ unload(); }
 
-    void render(){ syncPose(); drawModel(data,binding.get()); }
+    void render(){ refresh(); syncPose(); drawModel(data,binding.get()); }
 
     //Textures belong to the model. The final owner releases the shared buffers.
     //After this the model is not drawn anymore
     void unload(){
+        link.reset();
         removePhysics();
         if (player) playingClips.erase(player.get());
         player.reset();
@@ -1456,6 +1558,17 @@ public:
         data.mesh.reset();
     }
 };
+void syncLinkedBodies() {
+    for (auto i=linkedBodies.begin();i!=linkedBodies.end();) {
+        (*i)->follow();
+        if ((*i)->link) ++i;
+        else i=linkedBodies.erase(i);
+    }
+}
+void stepModels(double seconds) {
+    syncLinkedBodies();
+    physicsWorld.step(seconds);
+}
 std::vector<std::weak_ptr<Model>> g_models; //every model that was loaded, so quit() can free them
 size_t g_modelsPruneAt=64;                  //when g_models reaches this size the entries of released models are removed
 
@@ -1463,17 +1576,107 @@ size_t g_modelsPruneAt=64;                  //when g_models reaches this size th
 class Hud{
 public:
     Hud_set data;
+    std::shared_ptr<Canvas> source;
+    bool naturalSize=false;
+    void refresh() {
+        if (!source) return;
+        source->check();
+        data.imgW=source->width;
+        data.imgH=source->height;
+        data.texture=source->image->id;
+        if (naturalSize) data.size={double(data.imgW),double(data.imgH)};
+    }
+    std::unique_ptr<hudPhysics::Sprite> sprite;
+    phys::Body& physics() {
+        if (!sprite) throw std::runtime_error("TRE call hud.addPhysics() before using 2D physics.");
+        return sprite->body;
+    }
+    void addPhysics(const std::string& kind,const std::string& collider,double mass,bool gravity,
+                    double friction,double restitution,bool sensor,
+                    std::optional<blue::Pixel> size,std::optional<blue::Pixel> offset) {
+        if (!g_glAlive || (!data.texture && data.shape==blue::HudShape::Image))
+            throw std::runtime_error("TRE cannot add physics to an unloaded HUD.");
+        if (sprite) throw std::runtime_error("TRE remove the existing HUD body first.");
+        phys::Type type;
+        if (kind=="dynamic") type=phys::Type::Dynamic;
+        else if (kind=="static") type=phys::Type::Static;
+        else if (kind=="kinematic") type=phys::Type::Kinematic;
+        else throw py::value_error("TRE hud.addPhysics() needs dynamic, static or kinematic.");
+        if (collider!="auto" && collider!="circle" && collider!="box")
+            throw py::value_error("TRE HUD colliders are auto, box or circle.");
+        refresh();
+        auto dims=hudPixels(size.value_or(data.size),true);
+        if (!dims[0] || !dims[1]) throw py::value_error("TRE HUD collider needs a positive size.");
+        bool circle=collider=="circle" || (collider=="auto" &&
+            (data.shape==blue::HudShape::Circle || data.shape==blue::HudShape::Ring));
+        sprite=std::make_unique<hudPhysics::Sprite>(data,source.get(),naturalSize,
+            type,circle,mass,gravity,friction,
+            restitution,sensor,size,offset.value_or(blue::Pixel{}));
+    }
 
     Hud()=default;
     Hud(const Hud&)=delete;
     Hud& operator=(const Hud&)=delete;
     ~Hud(){ unload(); }
 
-    void render(){ drawHud(data); }
+    void renderInstances(const blue::HudPoints& positions,
+                         const std::optional<std::vector<double>>& rotations,
+                         const std::optional<blue::HudPoints>& sizes,
+                         const std::optional<std::vector<Color>>& colors,
+                         const std::optional<std::vector<double>>& opacities,
+                         const std::optional<blue::HudPoints>& scales,
+                         const std::optional<blue::HudPoints>& pivots) {
+        requireGL();
+        const auto count=positions.size();
+        auto validate=[count](const auto& values,const char* name) {
+            if (values && values->size()!=count)
+                throw py::value_error((std::string("TRE hud.renderInstances() needs one entry in ")+name+" per position.").c_str());
+        };
+        validate(rotations,"rotations");
+        validate(sizes,"sizes");
+        validate(colors,"colors");
+        validate(opacities,"opacities");
+        validate(scales,"scales");
+        validate(pivots,"pivots");
+        if (sizes && scales) throw py::value_error("TRE hud.renderInstances() accepts either sizes or scales.");
+        if (!count) return;
+        refresh();
+        if (!data.texture && data.shape==blue::HudShape::Image)
+            throw std::runtime_error("TRE cannot render instances of an unloaded HUD.");
+        Hud_set copy=data;
+        // Check the entire call before any instance reaches the GPU.
+        for (std::size_t i=0;i<count;++i) {
+            hudPixels(positions[i]);
+            if (rotations) checkAngle((*rotations)[i],"rotation");
+            if (sizes) hudPixels((*sizes)[i],true);
+            if (colors) checkColor((*colors)[i]);
+            if (opacities) hudOpacity((*opacities)[i]);
+            if (pivots) copy.setPivot((*pivots)[i]);
+            if (scales) for (int k=0;k<2;++k) {
+                double n=(*scales)[i][k];
+                if (!(n>0 && std::isfinite(n) && data.size[k]*n<=std::numeric_limits<float>::max()))
+                    throw py::value_error("TRE HUD scale factors must be positive and produce finite pixel sizes.");
+            }
+        }
+        for (std::size_t i=0;i<count;++i) {
+            copy.pos=positions[i];
+            if (rotations) copy.rot=(*rotations)[i]==360?0:(*rotations)[i];
+            if (sizes) copy.size=(*sizes)[i];
+            if (scales) for (int k=0;k<2;++k) copy.size[k]=data.size[k]*(*scales)[i][k];
+            if (pivots) copy.pivot=(*pivots)[i];
+            if (colors) copy.color=(*colors)[i];
+            if (opacities) copy.opacity=hudOpacity((*opacities)[i]);
+            drawHud(copy,true);
+        }
+        if (!hudBatching) flushHud();
+    }
+    void render(){ refresh(); drawHud(data); }
 
     //Frees the image from the GPU (only possible while the OpenGL context exists). After this the HUD is not drawn anymore
     void unload(){
-        if (g_glAlive && data.texture!=0) {
+        sprite.reset();
+        if (source) source.reset();
+        else if (g_glAlive && data.texture!=0) {
             if (data.texture==hudTexture) flushHud();
             glDeleteTextures(1,&data.texture);
         }
@@ -1608,6 +1811,22 @@ void setWindowIcon(blue::Image image) {
 }
 
 //Creates the window and the OpenGL context (3.3 core: there is no fixed pipeline, everything goes through the shaders)
+struct FrameInput {
+    std::bitset<SDL_NUM_SCANCODES> keys;
+    std::bitset<6> buttons;
+    std::int64_t x = 0, y = 0, scrollX = 0, scrollY = 0;
+};
+struct FrameState {
+    FrameInput input;
+    bool stopped = false;
+    double delta = 0;
+    Uint64 last = 0;
+};
+FrameState frame;
+
+void engineQuit();
+#include "src/WindowManager.h"
+
 void engineInit(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
                 bool bordered=true,int refresh=0){
@@ -1675,12 +1894,13 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 
     g_glAlive=true;
     applyProjection();
+    windows::start();
 }
 
 //Frees the models and closes the window. Safe to call more than once
 void engineQuit(){
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
-    blue::audio::shutdown();
+    windows::shutdown();
     scene.clear();
     hudItems.clear();
     instanceData.clear();
@@ -1706,6 +1926,9 @@ void engineQuit(){
     g_modelsPruneAt=64;
     for (auto& w: g_huds) if (auto h=w.lock()) h->unload();
     g_huds.clear();
+    for (auto* item:canvases) item->unload();
+    blue::audio::shutdown();
+    hudPhysics::reset();
     g_hudsPruneAt=64;
     if (g_glAlive) destroyMesh(g_hudQuad); else g_hudQuad=Mesh();
     g_hudPipeline.destroy(); g_hudBatch.destroy();
@@ -1726,19 +1949,6 @@ void toggleFullscreen(){
 
 // Only the optional _pollRaw() compatibility call constructs Python event tuples.
 // Normal game frames accumulate SDL events directly in fixed-size native storage.
-struct FrameInput {
-    std::bitset<SDL_NUM_SCANCODES> keys;
-    std::bitset<6> buttons;
-    std::int64_t x = 0, y = 0, scrollX = 0, scrollY = 0;
-};
-struct FrameState {
-    FrameInput input;
-    bool stopped = false;
-    double delta = 0;
-    Uint64 last = 0;
-};
-FrameState frame;
-
 void pollEvents(FrameInput* input, py::list* raw) {
     requireGL();
     auto emit = [raw](const char* kind, std::int64_t a, std::int64_t b) {
@@ -1746,6 +1956,19 @@ void pollEvents(FrameInput* input, py::list* raw) {
     };
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        Uint32 native=0;
+        switch (event.type) {
+            case SDL_WINDOWEVENT: native=event.window.windowID; break;
+            case SDL_KEYDOWN: case SDL_KEYUP: native=event.key.windowID; break;
+            case SDL_MOUSEMOTION: native=event.motion.windowID; break;
+            case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: native=event.button.windowID; break;
+            case SDL_MOUSEWHEEL: native=event.wheel.windowID; break;
+        }
+        auto id=windows::bySDL(native);
+        if (!id) continue;
+        auto& state=windows::get(id);
+        bool active=id==windows::current;
+        auto* dest=input && !active ? &state.input : input;
         switch (event.type) {
             case SDL_QUIT:
                 if (input) frame.stopped = true;
@@ -1755,8 +1978,11 @@ void pollEvents(FrameInput* input, py::list* raw) {
                 const auto& key = event.key.keysym;
                 bool altEnter = key.scancode == SDL_SCANCODE_RETURN && (key.mod & KMOD_ALT);
                 if (!event.key.repeat) {
-                    if (g_window && (key.scancode == SDL_SCANCODE_F11 || altEnter)) toggleFullscreen();
-                    if (input && unsigned(key.scancode) < SDL_NUM_SCANCODES) input->keys.set(key.scancode);
+                    if (g_window && (key.scancode == SDL_SCANCODE_F11 || altEnter)) {
+                        if (active) toggleFullscreen();
+                        else { state.properties.toggle(); state.resized=true; }
+                    }
+                    if (dest && unsigned(key.scancode) < SDL_NUM_SCANCODES) dest->keys.set(key.scancode);
                 }
                 emit("keydown", key.scancode, event.key.repeat);
                 break;
@@ -1764,22 +1990,25 @@ void pollEvents(FrameInput* input, py::list* raw) {
             case SDL_KEYUP: emit("keyup", event.key.keysym.scancode, 0); break;
             case SDL_WINDOWEVENT:
                 if (g_window && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-                    win.resized();
-                    updateWindowSize();
+                    if (active) { win.resized(); updateWindowSize(); }
+                    else state.resized=true;
                 }
+                if (event.window.event==SDL_WINDOWEVENT_CLOSE) state.closing=true;
                 break;
             case SDL_MOUSEMOTION:
-                if (input) { input->x += event.motion.xrel; input->y += event.motion.yrel; }
+                state.mouseX=event.motion.x;
+                state.mouseY=event.motion.y;
+                if (dest) { dest->x += event.motion.xrel; dest->y += event.motion.yrel; }
                 emit("mouse", event.motion.xrel, event.motion.yrel);
                 break;
             case SDL_MOUSEBUTTONDOWN:
-                if (input && event.button.button <= 5) input->buttons.set(event.button.button);
+                if (dest && event.button.button <= 5) dest->buttons.set(event.button.button);
                 emit("mousebuttondown", event.button.button, 0);
                 break;
             case SDL_MOUSEWHEEL: {
                 std::int64_t sign = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
                 auto x = sign * event.wheel.x, y = sign * event.wheel.y;
-                if (input) { input->scrollX += x; input->scrollY += y; }
+                if (dest) { dest->scrollX += x; dest->scrollY += y; }
                 emit("wheel", x, y);
                 break;
             }
@@ -1796,7 +2025,9 @@ py::list engineRawEvents() {
 
 void updateFrame(bool first) {
     frame.input = {};
+    if (windows::all.size()>1) for (auto& item:windows::all) item.second.input={};
     pollEvents(&frame.input, nullptr);
+    windows::handleCloses();
     auto now = SDL_GetPerformanceCounter();
     frame.delta = first ? 1.0/60.0 :
         std::min(0.1, double(now - frame.last) / double(SDL_GetPerformanceFrequency()));
@@ -1830,6 +2061,7 @@ int mouseButton(const py::object& button) {
 bool engineKeyHeld(int scancode){
     requireGL();
     if (scancode<=0 || scancode>=SDL_NUM_SCANCODES) return false;
+    if (windows::all.size()>1 && SDL_GetKeyboardFocus()!=g_window) return false;
     return SDL_GetKeyboardState(NULL)[scancode]!=0;
 }
 
@@ -1850,13 +2082,17 @@ int keyCode(const std::string& name) {
 bool engineMouseHeld(int button){
     requireGL();
     if (button<1 || button>5) return false;
+    if (windows::all.size()>1 && SDL_GetMouseFocus()!=g_window) return false;
     return (SDL_GetMouseState(nullptr,nullptr)&SDL_BUTTON(button))!=0;
 }
 
 std::tuple<int,int> engineMousePosXY(){
     requireGL();
     int x=0,y=0;
-    SDL_GetMouseState(&x,&y);
+    if (windows::all.size()>1 && SDL_GetMouseFocus()!=g_window) {
+        auto& state=windows::get(windows::current);
+        x=state.mouseX; y=state.mouseY;
+    } else SDL_GetMouseState(&x,&y);
     int w,h;
     SDL_GetWindowSize(g_window,&w,&h);
     if (w>0 && h>0) {
@@ -1890,11 +2126,13 @@ void engineFlip(){
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Audio);
         blue::audio::collectFinished();
+        for (auto* source:media::videos) source->advance();
     }
     requireGL();
     beginFrame(); //a frame where nothing was drawn still shows the window color
     flushScene();
     flushHud();
+    windows::presentOthers();
     lastStats=stats;
     stats={};
     {
@@ -1997,12 +2235,13 @@ std::string engineGpuName(){
 //If both are empty, it creates a blank 1x1 plane (shade color). With transparent=true that plane is invisible
 //transparent=true makes the alpha channel of the texture count (PNG with transparent areas); false ignores it
 std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
-                                       py::handle position,const py::object& scale,py::handle angles,bool transparent,py::handle rgb,
+                                       py::handle position,const py::object& scale,py::handle angles,std::optional<bool> transparent,py::handle rgb,
                                        const std::string& normalMap,bool lit,bool castShadow,bool receiveShadow,
                                        std::optional<bool> smooth){
     requireGL();
     const auto obj=argument<std::string>(object,"loadModel().obj","a primitive name or file path as a string");
-    const auto texture=argument<std::string>(texturePath,"loadModel().texture","an image path as a string");
+    auto source=liveSource(texturePath);
+    const auto texture=source?std::string{}:argument<std::string>(texturePath,"loadModel().texture","an image path as a string");
     const auto pos=argument<phys::Vec>(position,"loadModel().pos","three numbers (x, y, z)");
     const auto rotation=argument<phys::Vec>(angles,"loadModel().rotation","three angles (x, y, z) in degrees");
     const auto color=argument<Color>(rgb,"loadModel().color","three numbers (red, green, blue)");
@@ -2013,9 +2252,10 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
     md->data.pos=finiteValues(pos,"loadModel().pos");
     setModelRotation(md->data,rotation[0],rotation[1],rotation[2]); //0 to 360 each, otherwise ValueError
     setScaleFrom(md->data,scale,"loadModel().scale");
-    md->data.transparent=transparent;
+    md->data.transparent=transparent.value_or(bool(source));
 
     auto& data = md->data;
+    data.material->source=source;
     data.smooth=smooth;
     data.lit=lit;
     data.castShadow=castShadow;
@@ -2026,8 +2266,9 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
     if (kind == blue::Primitive::File) {
         loadModel(obj, data, texture,md->rig,md->player);
     } else {
-        data.blank = obj.empty() && texture.empty();
+        data.blank = obj.empty() && texture.empty() && !source;
         float aspect = 1;
+        if (source && obj.empty()) aspect=md->autoAspect=float(source->width)/source->height;
         if (!texture.empty()) {
             int w=0, h=0;
             data.material->textures.emplace_back(0);
@@ -2090,19 +2331,24 @@ std::shared_ptr<Hud> engineLoadHud(py::handle source,py::handle position,
                                    const std::optional<blue::Pixel>& pivot,
                                    std::optional<bool> smooth) {
     requireGL();
-    const auto image=argument<std::string>(source,"loadHud().image","a shape name or image path as a string");
+    auto live=liveSource(source);
+    const auto image=live?std::string{}:argument<std::string>(source,"loadHud().image","a shape name or image path as a string");
     const auto pos=argument<std::optional<blue::Pixel>>(position,"loadHud().pos","two numbers (x, y) in pixels or None");
     const auto size=argument<std::optional<blue::Pixel>>(dimensions,"loadHud().size","two numbers (width, height) in pixels or None");
     const auto points=argument<std::optional<blue::HudPoints>>(vertices,"loadHud().points","a list of (x, y) pairs or None");
     const auto color=argument<Color>(rgb,"loadHud().color","three numbers (red, green, blue)");
-    if (image.empty()) throw std::runtime_error("TRE loadHud() needs an image path or a shape name such as 'square'.");
+    if (!live && image.empty()) throw std::runtime_error("TRE loadHud() needs an image path or a shape name such as 'square'.");
     auto hud = std::make_shared<Hud>();
     Hud_set& d = hud->data;
     d.smooth=smooth;
     d.color = checkColor(color);
-    const auto preset = blue::hudPrimitive(image);
+    const auto preset = live ? blue::HudPreset{blue::HudShape::Image} : blue::hudPrimitive(image);
     d.shape = preset.shape;
-    if (d.shape == blue::HudShape::Image) {
+    if (live) {
+        hud->source=live;
+        hud->naturalSize=!size;
+        hud->refresh();
+    } else if (d.shape == blue::HudShape::Image) {
         loadTextureInto(image, d.texture, d.imgW, d.imgH, GL_CLAMP_TO_EDGE);
     } else {
         d.imgW = preset.width;
@@ -2152,6 +2398,12 @@ NB_MODULE(tre,m){
     }, py::arg("width").none()=py::none(), py::arg("height").none()=py::none(), py::arg("title")="TheRottenEngine", py::arg("resizable")=false,
        py::arg("mode")="windowed",py::arg("monitor")=0,py::arg("maximized")=false,
        py::arg("bordered")=true,py::arg("refresh")=0);
+    py::class_<Canvas>(m,"TextureSource")
+        .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
+        .def("unload",&Canvas::unload);
+    bindFonts(m);
+    media::bind(m);
+    windows::bind(m);
     m.def("quit", []() { frame.stopped = true; engineQuit(); });
     m.def("stop", []() { frame.stopped = true; });
     m.def("running", []() { return g_glAlive && !frame.stopped; });
@@ -2163,8 +2415,11 @@ NB_MODULE(tre,m){
         }
         {
             blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Simulation);
-            if (physicsAuto && !physicsStepped && !physicsWorld.empty()) physicsWorld.step(frame.delta);
+            if (physicsAuto && !physicsStepped && !physicsWorld.empty()) stepModels(frame.delta);
             physicsStepped=false;
+            if (hudPhysics::automatic && !hudPhysics::stepped && !hudPhysics::world.empty())
+                hudPhysics::step(frame.delta);
+            hudPhysics::stepped=false;
             for (auto i=playingClips.begin();i!=playingClips.end();) {
                 auto& a=**i;
                 if (a.automatic && !a.manualStep) a.step(frame.delta);
@@ -2175,12 +2430,16 @@ NB_MODULE(tre,m){
         }
         stallTrace.finishFrame(lastStats.shadowPixels,frame.delta);
     });
+    m.def("setGravity2D",[](blue::Pixel v){ hudPhysics::world.setGravity(hudPhysics::vec(v)); },py::arg("gravity"));
+    m.def("getGravity2D",[](){ return hudPhysics::pair(hudPhysics::world.gravity()); });
+    m.def("setPhysicsAuto2D",[](bool on){ hudPhysics::automatic=on; },py::arg("on"));
+    m.def("stepPhysics2D",[](double dt){ requireGL(); hudPhysics::step(dt); hudPhysics::stepped=true; },py::arg("dt"));
     m.def("setGravity",[](phys::Vec v){ physicsWorld.setGravity(v); },py::arg("gravity"));
     m.def("getGravity",[](){ return vectorTuple(physicsWorld.gravity()); });
     m.def("setPhysicsAuto",[](bool on){ physicsAuto=on; },py::arg("on"));
     m.def("stepPhysics",[](double seconds){
         requireGL();
-        physicsWorld.step(seconds);
+        stepModels(seconds);
         physicsStepped=true;
     },py::arg("dt"));
     m.def("deltaTime", []() { return frame.delta; });
@@ -2383,6 +2642,14 @@ NB_MODULE(tre,m){
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
     py::class_<Camera>(m,"Camera")
+        .def("point",[](const Camera& c,py::handle distance,py::handle yaw,py::handle pitch){
+            // Invert the view rotation Rx(pitch) * Ry(yaw).
+            phys::Transform transform;
+            transform.pos=c.pos;
+            transform.rot={-c.pitch,-c.yaw,0};
+            return pointAt(transform,distance,yaw,pitch);
+        },py::arg("distance").none(),py::arg("yaw").none()=0.,py::arg("pitch").none()=0.,
+           "Return (x, y, z) along the view, with optional local yaw and pitch offsets in degrees.")
         .def("pos",[](const Camera& c){ return std::make_tuple(c.pos[0],c.pos[1],c.pos[2]); })
         .def("pos",[](Camera& c,double x,double y,double z){ c.pos=finiteValues<3>({x,y,z},"camera.pos()"); },py::arg("x"),py::arg("y"),py::arg("z"))
         .def("pos",[](Camera& c,py::handle xyz){
@@ -2414,8 +2681,17 @@ NB_MODULE(tre,m){
 
     //Models
     py::class_<Model>(m,"Model")
+        .def("attachTo",&Model::attach,py::arg("target"),py::arg("distance")=0.,
+             py::arg("yaw")=0.,py::arg("pitch")=0.,py::arg("rotation")="keep")
+        .def("detach",[](Model& m){ m.follow(); m.link.reset(); linkedBodies.erase(&m); })
+        .def("isAttached",[](Model& m){ m.follow(); return bool(m.link); })
+        .def("attachmentRotation",[](Model& m,const std::string& mode){
+            if (!m.link) throw std::runtime_error("TRE call attachTo() first.");
+            m.follow();
+            if (m.link) { m.link->mode=Attachment::parse(mode); m.follow(); }
+        },py::arg("rotation"))
         //Called with values they set them (model.pos(0,-1,-5)), called without values they return the current ones (model.pos())
-        .def("pos",[](const Model& md){ return std::make_tuple(md.data.pos[0],md.data.pos[1],md.data.pos[2]); })
+        .def("pos",[](Model& md){ md.follow(); return std::make_tuple(md.data.pos[0],md.data.pos[1],md.data.pos[2]); })
         .def("pos",[](Model& md,double x,double y,double z){ md.data.pos=finiteValues<3>({x,y,z},"model.pos()"); },
              py::arg("x"),py::arg("y"),py::arg("z"))
         .def("pos",[](Model& md,py::handle xyz){
@@ -2426,7 +2702,7 @@ NB_MODULE(tre,m){
                  md.data.scale={scaleFactor(x),scaleFactor(y),scaleFactor(z)}; },
              py::arg("x"),py::arg("y"),py::arg("z"))
         .def("scale",[](Model& md,const py::object& o){ setScaleFrom(md.data,o); },py::arg("value").none()) //one number or (x,y,z)
-        .def("rotation",[](const Model& md){ return std::make_tuple(md.data.rot[0],md.data.rot[1],md.data.rot[2]); })
+        .def("rotation",[](Model& md){ md.follow(); return std::make_tuple(md.data.rot[0],md.data.rot[1],md.data.rot[2]); })
         //rotation angles go from 0 to 360 degrees (anything else is an error)
         .def("rotation",[](Model& md,double x,double y,double z){ setModelRotation(md.data,x,y,z); },
              py::arg("x"),py::arg("y"),py::arg("z"))
@@ -2434,7 +2710,12 @@ NB_MODULE(tre,m){
             const auto v=argument<phys::Vec>(xyz,"model.rotation()","three angles (x, y, z) in degrees");
             setModelRotation(md.data,v[0],v[1],v[2]);
         },py::arg("xyz").none())
-        .def("axes",[](const Model& md){
+        .def("point",[](Model& md,py::handle distance,py::handle yaw,py::handle pitch){
+            md.follow();
+            return pointAt(md.data,distance,yaw,pitch);
+        },py::arg("distance").none(),py::arg("yaw").none()=0.,py::arg("pitch").none()=0.,
+           "Return (x, y, z) in world space from local -Z. The distance ignores model scale.")
+        .def("axes",[](Model& md){ md.follow();
                  const auto a=md.data.axes();
                  return std::make_tuple(vectorTuple(a[0]),vectorTuple(a[1]),vectorTuple(a[2])); })
         .def("move",[](Model& md,double x,double y,double z,bool local,bool perSecond){
@@ -2474,9 +2755,9 @@ NB_MODULE(tre,m){
         .def("gravity",[](Model& m,bool on){ m.physics().gravity=on; },py::arg("on"))
         .def("collision",[](Model& m){ return m.physics().collision; })
         .def("collision",[](Model& m,bool on){ m.physics().collision=on; },py::arg("on"))
-        .def("collidesWith",[](Model& m,Model& other){ return m.physics().touches(other.physics()); },
+        .def("collidesWith",[](Model& m,Model& other){ m.follow(); other.follow(); return m.physics().touches(other.physics()); },
              py::arg("other"))
-        .def("isGrounded",[](Model& m){ return physicsWorld.grounded(m.physics()); })
+        .def("isGrounded",[](Model& m){ syncLinkedBodies(); return physicsWorld.grounded(m.physics()); })
         .def("animations",[](const Model& m){
             std::vector<std::string> names;
             for (const auto& c:m.skeleton().clips) names.push_back(c.name);
@@ -2595,6 +2876,7 @@ NB_MODULE(tre,m){
                     throw py::value_error(("TRE renderInstances().scales["+std::to_string(i)+"] needs three finite, positive scale factors.").c_str());
             }
             if (!m.data.mesh) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
+            m.refresh();
             m.syncPose();
             auto copy=m.data;
             if (!prepareView(copy)) return;
@@ -2618,7 +2900,7 @@ NB_MODULE(tre,m){
           py::arg("pos").none()=std::make_tuple(0.0,0.0,0.0),
           py::arg("scale").none()=1.0,
           py::arg("rotation").none()=std::make_tuple(0.0,0.0,0.0),
-          py::arg("transparent")=false,
+          py::arg("transparent")=py::none(),
           py::arg("color").none()=std::make_tuple(255,255,255),
           py::arg("normalMap")="",py::arg("lit")=true,py::arg("castShadow")=true,py::arg("receiveShadow")=true,
           py::arg("smooth")=py::none(),
@@ -2626,6 +2908,26 @@ NB_MODULE(tre,m){
 
     //HUD: 2D images over the screen. Positions and sizes are in window pixels, (0,0) = top-left corner, y goes down (like mousePosXY)
     py::class_<Hud>(m,"Hud")
+        .def("addPhysics",&Hud::addPhysics,
+             py::arg("body")="dynamic",py::arg("collider")="auto",py::arg("mass")=1.,
+             py::arg("gravity")=true,py::arg("friction")=.5,py::arg("restitution")=0.,
+             py::arg("sensor")=false,py::arg("size")=py::none(),py::arg("offset")=py::none())
+        .def("removePhysics",[](Hud& h){ h.sprite.reset(); })
+        .def("hasPhysics",[](const Hud& m){ return bool(m.sprite); })
+        .def("velocity",[](Hud& m){ return hudPhysics::pair(m.physics().velocity); })
+        .def("velocity",[](Hud& m,blue::Pixel v){ m.physics().setVelocity(hudPhysics::vec(v)); },py::arg("xy"))
+        .def("velocity",[](Hud& m,double x,double y){ m.physics().setVelocity({x,y,0}); },
+             py::arg("x"),py::arg("y"))
+        .def("force",[](Hud& m){ return hudPhysics::pair(m.physics().force); })
+        .def("force",[](Hud& m,blue::Pixel v){ m.physics().setForce(hudPhysics::vec(v)); },py::arg("xy"))
+        .def("applyImpulse",[](Hud& m,blue::Pixel v){ m.physics().impulse(hudPhysics::vec(v)); },py::arg("xy"))
+        .def("gravity",[](Hud& m){ return m.physics().gravity; })
+        .def("gravity",[](Hud& m,bool on){ m.physics().gravity=on; },py::arg("on"))
+        .def("collision",[](Hud& m){ return m.physics().collision; })
+        .def("collision",[](Hud& m,bool on){ m.physics().collision=on; },py::arg("on"))
+        .def("collidesWith",[](Hud& m,Hud& other){ m.physics(); other.physics(); m.sprite->sync(); other.sprite->sync(); return m.physics().touches(other.physics()); },
+             py::arg("other"))
+        .def("isGrounded",[](Hud& m){ hudPhysics::sync(); return hudPhysics::world.grounded(m.physics()); })
         //Called with values they set them (hud.pos(10,20)), called without values they return the current ones (hud.pos())
         .def("pos",[](const Hud& h){ return std::make_tuple(h.data.pos[0],h.data.pos[1]); })
         .def("pos",[](Hud& h,double x,double y){ h.data.pos=hudPixels({x,y}); },py::arg("x"),py::arg("y"))
@@ -2633,11 +2935,11 @@ NB_MODULE(tre,m){
             h.data.pos=hudPixels(argument<blue::Pixel>(xy,"hud.pos()","two pixel coordinates (x, y)"));
         },py::arg("xy").none())
         //size in pixels (it starts as the size of the image)
-        .def("size",[](const Hud& h){ return std::make_tuple(h.data.size[0],h.data.size[1]); })
+        .def("size",[](Hud& h){ h.refresh(); return std::make_tuple(h.data.size[0],h.data.size[1]); })
         .def("size",[](Hud& h,double w,double hgt){
-                 h.data.size=hudPixels({w,hgt},true); },py::arg("width"),py::arg("height"))
+                 h.data.size=hudPixels({w,hgt},true); h.naturalSize=false; },py::arg("width"),py::arg("height"))
         .def("size",[](Hud& h,py::handle wh){
-            h.data.size=hudPixels(argument<blue::Pixel>(wh,"hud.size()","two pixel dimensions (width, height)"),true);
+            h.data.size=hudPixels(argument<blue::Pixel>(wh,"hud.size()","two pixel dimensions (width, height)"),true); h.naturalSize=false;
         },py::arg("wh").none())
         .def("rotation",[](const Hud& h){ return h.data.rot; })
         .def("rotation",[](Hud& h,double degrees,const std::optional<blue::Pixel>& pivot){
@@ -2670,29 +2972,36 @@ NB_MODULE(tre,m){
         .def("points",[](Hud& h,const blue::HudPoints& points){ h.data.setPoints(points); },py::arg("points"))
         .def("thickness",[](const Hud& h){ return h.data.thickness(); })
         .def("thickness",[](Hud& h,double value){ h.data.setThickness(value); },py::arg("value"))
-        .def("imageSize",[](const Hud& h){ return std::make_tuple(h.data.imgW,h.data.imgH); })
+        .def("imageSize",[](Hud& h){ h.refresh(); return std::make_tuple(h.data.imgW,h.data.imgH); })
         // Apply the new attributes together before drawing. None keeps the existing value.
         .def("render",[](Hud& h,const std::optional<blue::Pixel>& pos,const std::optional<blue::Pixel>& size,
                          const std::optional<double>& rotation,const std::optional<double>& opacity,
                          const std::optional<bool>& transparent,const std::optional<Color>& color,
                          const std::optional<blue::HudPoints>& points,const std::optional<double>& thickness,
                          const std::optional<blue::Pixel>& pivot){
+                 h.refresh();
                  auto next = h.data;
                  updateHudBounds(next, pos, size, rotation, points, thickness, pivot);
                  if (color) next.color = checkColor(*color);
                  if (opacity) next.opacity = hudOpacity(*opacity);
                  if (transparent) next.transparent = *transparent;
+                 if (size) h.naturalSize=false;
                  h.data = next;
                  h.render(); },
              py::arg("pos")=py::none(),py::arg("size")=py::none(),py::arg("rotation")=py::none(),
              py::arg("opacity")=py::none(),py::arg("transparent")=py::none(),py::arg("color")=py::none(),
              py::arg("points").none()=py::none(),py::arg("thickness")=py::none(),py::arg("pivot")=py::none())
+        .def("renderInstances",&Hud::renderInstances,py::arg("positions"),
+             py::arg("rotations")=py::none(),py::arg("sizes")=py::none(),
+             py::arg("colors")=py::none(),py::arg("opacities")=py::none(),py::kw_only(),
+             py::arg("scales")=py::none(),py::arg("pivots")=py::none(),
+             "Batch copies of one HUD in pixel coordinates without changing its transform or physics.")
         .def("unload",&Hud::unload);
 
     m.def("renderHuds",[](const std::vector<std::shared_ptr<Hud>>& items) {
         requireGL();
         for (auto& h:items) if (!h) throw py::type_error("Expected HUD objects");
-        for (auto& h:items) drawHud(h->data,true);
+        for (auto& h:items) { h->refresh(); drawHud(h->data,true); }
         if (!hudBatching) flushHud();
     },py::arg("items"));
     m.def("loadHud",&engineLoadHud,

@@ -31,7 +31,7 @@ jobs:
         run: |
           apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
           sudo apt-get "${apt_options[@]}" update -qq
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends libsdl2-dev libgl-dev zlib1g-dev nasm libturbojpeg0-dev libwebp-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth ffmpeg
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends libsdl2-dev libgl-dev zlib1g-dev nasm libturbojpeg0-dev libwebp-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth ffmpeg fonts-dejavu-core
           python3.12 -m pip install nanobind==3.1.0
       - name: Restore the static import libraries
         id: formats
@@ -124,6 +124,11 @@ jobs:
           cp ../.ci-jpeg/src/turbojpeg.h "$RUNNER_TEMP/codec/include/"
           echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/codec:$RUNNER_TEMP/formats" >> "$GITHUB_ENV"
           echo "TRE_STATIC_JPEG=ON" >> "$GITHUB_ENV"
+      - name: Verify packaged Linux modules and API reference
+        run: |
+          for v in 3.11 3.12 3.13 3.14 3.15; do
+            python$v -ISBu tests/packaged.py
+          done
       - name: Build CPython 3.11 and 3.12 stable ABI modules
         run: |
           # Build from source even when the checkout includes prebuilt modules.
@@ -161,9 +166,12 @@ jobs:
             xvfb-run -a python$v -I -S -u -X faulthandler tests/formats.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/primitives.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/diagnostics.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/api.py
           done
           cd Compilations
           sha256sum -c SHA256SUMS
+      - name: Test streamed movies, audio, image sequences and alpha
+        run: xvfb-run -a python3.12 -ISBu tests/media.py
       - name: Measure simulation, submission and full-frame latency
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -240,6 +248,14 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
+      - name: Verify packaged Windows modules and API reference
+        run: |
+          $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
+          foreach ($python in $pythons) {
+            & $python -ISBu tests/packaged.py
+            if ($LASTEXITCODE) { throw "Packaged module check failed on $python" }
+          }
+          Remove-Item Compilations/tre.cp311-win_amd64.pyd,Compilations/tre.pyd,Compilations/SDL2.dll
       - name: Build both Python extension modules
         run: |
           python -m pip install nanobind==3.1.0
@@ -266,6 +282,19 @@ jobs:
       - name: Measure simulation, submission and full-frame latency
         run: |
           & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/benchmark.py
+      - name: Test streamed movies, audio, image sequences and alpha
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
+          $mesa = "$env:RUNNER_TEMP/mesa/x64"
+          $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
+          foreach ($python in $pythons) {
+            foreach ($test in 'tests/media.py','tests/api.py') {
+              & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
+              if ($LASTEXITCODE) { throw "$test failed on $python" }
+            }
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: TRE-V0.25-Windows-x64

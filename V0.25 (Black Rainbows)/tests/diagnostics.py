@@ -44,6 +44,17 @@ hud = tre.loadHud("square", size=(15, 20))
 expect(TypeError, ["hud.size()", "two"], hud.size, (12, 13, 14))
 expect(TypeError, ["hud.pos()", "two"], hud.pos, (1,))
 assert hud.size() == (15, 20)
+expect(RuntimeError, ["model.addPhysics"], m.velocity)
+expect(RuntimeError, ["hud.addPhysics"], hud.velocity)
+expect(ValueError, ["windowSize", "16384"], tre.windowSize, 0, 1)
+expect(ValueError, ["windowOpacity", "0..1"], tre.windowOpacity, 1.1)
+expect(ValueError, ["setMasterVolume", "1.0"], tre.setMasterVolume, 2.)
+expect(ValueError, ["setFPS"], tre.setFPS, float("nan"))
+expect(ValueError, ["stepPhysics2D"], tre.stepPhysics2D, -1)
+expect(ValueError, ["stepPhysics"], tre.stepPhysics, float("nan"))
+expect(ValueError, ["renderInstances"], m.renderInstances, [(0,0,0)], rotations=[])
+expect(ValueError, ["renderInstances"], hud.renderInstances, [(0,0)], rotations=[])
+assert tre.running() and not m.hasPhysics() and not hud.hasPhysics()
 assert m.pos() == m.rotation() == (0, 0, 0)
 m.pos((1, 2, 3))
 assert m.pos() == (1, 2, 3)
@@ -80,3 +91,18 @@ assert time.perf_counter() - started >= .065
 tre.setFPS(0)
 tre.quit()
 print("DIAGNOSTICS_OK", sys.version.split()[0])
+
+# Discover new functions on every run, counting inherited methods once.
+# An unexpected keyword must fail before any resource or window is touched.
+def public_api(module):
+    scopes = [module] + [v for k, v in vars(module).items()
+                         if not k.startswith("_") and isinstance(v, type)]
+    return {f.__qualname__: f for scope in scopes for k, f in vars(scope).items()
+            if not k.startswith("_") and callable(f) and not isinstance(f, type)}
+
+
+functions = public_api(tre)
+for qualified, function in functions.items():
+    expect(TypeError, [qualified, "tre_unknown_option"], function, tre_unknown_option=object())
+assert not tre.running()
+print("API_ERRORS_OK", sys.version.split()[0], len(functions))

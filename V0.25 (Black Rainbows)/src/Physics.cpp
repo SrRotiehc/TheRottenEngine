@@ -43,9 +43,10 @@ double projection(const Shape& shape, Vec n) {
 bool boxes(const Shape& a,const Shape& b,Contact& c) {
     Vec delta=b.center-a.center;
     c.depth=INFINITY;
+    const int dims=a.body->planar?2:3;
     if (a.body->transform.rot==std::array<float,3>{} && b.body->transform.rot==std::array<float,3>{}) {
         // With no rotations the 15 separating axes reduce to X, Y and Z.
-        for (int i=0;i<3;++i) {
+        for (int i=0;i<dims;++i) {
             double depth=a.half[i]+b.half[i]-std::abs(delta[i]);
             if (depth < -eps) return false;
             if (depth<c.depth) {
@@ -65,7 +66,8 @@ bool boxes(const Shape& a,const Shape& b,Contact& c) {
         if (depth<c.depth) c={d<0 ? n*(-1) : n,depth};
         return true;
     };
-    for(int i=0;i<3;++i) if(!axis(a.axis[i]) || !axis(b.axis[i])) return false;
+    for(int i=0;i<dims;++i) if(!axis(a.axis[i]) || !axis(b.axis[i])) return false;
+    if (dims==2) return true;
     for(auto x:a.axis) for(auto y:b.axis) if(!axis(cross(x,y))) return false;
     return true;
 }
@@ -73,7 +75,7 @@ bool sphereBox(const Shape& a,const Shape& b,Contact& c) {
     Vec rel=a.center-b.center, nearest{};
     double gap=INFINITY;
     Vec inward{};
-    for (int i=0;i<3;++i) {
+    for (int i=0;i<(b.body->planar?2:3);++i) {
         double d=dot(rel,b.axis[i]), half=b.half[i];
         nearest=nearest+b.axis[i]*std::clamp(d,-half,half);
         if (half-std::abs(d)<gap) {
@@ -243,7 +245,7 @@ bool World::grounded(Body& b) const {
     if (!b.collision || b.sensor) return false;
     Shape a(b);
     auto gravityLength=length(acceleration);
-    Vec down=gravityLength>eps ? acceleration*(1/gravityLength) : Vec{0,-1,0};
+    Vec down=gravityLength>eps ? acceleration*(1/gravityLength) : Vec{0,b.planar?1.:-1.,0};
     for (Body* p:bodies) {
         if (p==&b || !p->collision || p->sensor) continue;
         Contact c;
@@ -275,7 +277,7 @@ void World::tick(double dt) {
         // tick. Bound each substep by both endpoint speeds of free motion.
         Vec end=checked(b->velocity+accelerationOf(*b,acceleration)*dt);
         speed=std::max({speed,length(b->velocity),length(end)});
-        width=std::min(width,b->sphere ? s.extent[0] : *std::min_element(s.half.begin(),s.half.end()));
+        width=std::min(width,b->sphere ? s.extent[0] : *std::min_element(s.half.begin(),s.half.begin()+(b->planar?2:3)));
     }
     // Bound the extra cost of fast objects. Extremely fast shots can still tunnel.
     int parts=static_cast<int>(std::clamp(std::ceil(speed*dt/std::max(width,eps)),1.,16.));

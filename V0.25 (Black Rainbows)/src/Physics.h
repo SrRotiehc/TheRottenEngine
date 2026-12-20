@@ -22,7 +22,7 @@ struct Body {
     std::size_t slot=0;
     Bounds local;
     const Type type;
-    bool sphere, gravity, sensor, collision=true;
+    bool sphere, gravity, sensor, collision=true, planar=false;
     double inverseMass, friction, restitution;
     Vec velocity{}, force{};
 
@@ -55,6 +55,7 @@ public:
     // Model owns its body, and detaches it before destruction.
     void attach(Body& body);
     void detach(Body& body);
+    bool hasMovingBodies() const { return movingBodies!=0; }
     bool empty() const { return bodies.empty(); }
     void setGravity(Vec v);
     Vec gravity() const { return acceleration; }

@@ -1,19 +1,19 @@
 # TheRottenEngine (TRE) V0.25 · Black Rainbows
 
-**Development build.** Black Rainbows targets faster rendering and physics, Windows x64 support and clearer errors. V0.20 is the stable version.
+Black Rainbows adds Windows x64 support, 2D physics, editable text, video playback and multiple views. Existing V0.20 scripts can keep both Python import styles.
 
-[Changes since V0.20](CHANGES.md) · [Build from source](#build) · [Benchmark](#benchmark) · [CI builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/v025.yml?query=branch%3Adev%2Fv0.25)
+[Prebuilt modules](Compilations/) · [Function reference](../API.md) · [Changes since V0.20](CHANGES.md) · [Build from source](#build) · [Benchmark](#benchmark) · [CI builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/v025.yml?query=branch%3Amain)
 
 ## Run a game
 
-Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the artifact for your OS from a successful run. Extract it and copy the matching files beside the game script. Keep their filenames.
+Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Copy the matching files from [Compilations](Compilations/) beside your game script. Check them against [SHA256SUMS](Compilations/SHA256SUMS). Keep their filenames.
 
 | CPython | Windows x64 | Linux x86_64 |
 | --- | --- | --- |
 | 3.11 | `tre.cp311-win_amd64.pyd` and `SDL2.dll` | `tre.cpython-311-x86_64-linux-gnu.so` |
 | 3.12 through 3.15 | `tre.pyd` and `SDL2.dll` | `tre.abi3.so` |
 
-Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine.
+Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Video playback uses FFmpeg and FFprobe on PATH. [Media](#video-and-animated-images) · [Text](#editable-text) · [2D physics](#2d-physics) · [Windows](#multiple-windows) · [Attachments](#attach-a-model-to-an-angle). Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine.
 
 ```python
 import tre as be
@@ -31,10 +31,168 @@ be.quit()
 
 Run `python3 model_lighting_demo.py` beside the extension and `Scout.gltf`. L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
 
+## Video and animated images
+
+Use a single source as a HUD image, a plane texture or a texture on an existing mesh with UV coordinates. The source owns its playback clock. Showing it in two windows or on multiple surfaces plays the soundtrack once. Call `flip()` once per game frame.
+
+```python
+import tre as be
+
+be.start(960, 540)
+clip = be.loadVideo("intro.mov")
+screen = be.loadModel(texture=clip, scale=3, lit=False)
+preview = be.loadHud(clip, pos=(12, 12), size=(192, 108))
+clip.play(loop=True, volume=0.6)
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space"):
+        if clip.playing():
+            clip.pause()
+        else:
+            clip.resume()
+    screen.render()
+    preview.render()
+    be.flip()
+
+be.quit()
+```
+
+- `loadVideo(path, alpha=True, audio=True, sound="")` reads a local file. Use `sound` for an external soundtrack. The same file controls are available through `loadAnimation("walk.gif", sound="steps.wav")`. Put `ffmpeg` and `ffprobe` on PATH for this feature. The installed codecs determine support for MP4, MOV, WebM, GIF and APNG. Use a format that actually stores alpha, such as MOV with QTRLE or WebM with VP9 alpha and a libvpx decoder. Set `alpha=False` to force opaque pixels. Use `audio=False` to skip the audio device. A file without a soundtrack works as well.
+- `loadAnimation(["idle0.png", "idle1.png"], fps=12, sound="", alpha=True)` loads equal-sized frames. An optional soundtrack path uses FFmpeg. Silent image sequences use TRE alone. The decoded sequence limit is 256 MiB. Use a video file for longer clips.
+- `play(loop=False, volume=None)` starts at the current seek position or restarts active or finished playback. `pause()`, `resume()`, `stop()` and `seek(seconds)` control playback. Stop returns to the first frame. `volume()` reads the gain and `volume(0.5)` sets it in the range 0 to 1. Master volume also controls video sound.
+- Query `time()`, `duration()`, `fps()`, `size()`, `hasAudio()`, `playing()`, `paused()` and `looping()`. Use `unload()` to release the decoder. Stop drawing the source before unloading it.
+- File playback uses bounded frame queues and one second of stereo PCM per audio stream. Audio playback drives the clock when enabled. The engine samples variable-rate video at the average frame rate and animated GIF/APNG at 50 Hz. Loading, seeking and changing the loop setting can start decoder processes and wait for the first frame. Do those operations on transitions, outside the normal drawing loop. Use local assets you trust.
+
+## Editable text
+
+Load a scalable TTF or OTF file once. A text source has a transparent background. Its color comes from each HUD or model. FreeType is linked into the extension. No font package is needed.
+
+```python
+import tre as be
+
+be.start(960, 540)
+font = be.loadFont("game.ttf", 32)
+score = be.loadText("Pontos 0", font)
+counter = be.loadHud(score, pos=(12, 12))
+sign = be.loadModel(texture=score, lit=False, scale=1.5)
+points = 0
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space"):
+        points += 1
+        score.text(f"Pontos {points}")
+    sign.render()
+    counter.render()
+    be.flip()
+
+be.quit()
+```
+
+`font.size()` returns the pixel height requested at load. `score.text()` and `score.font()` read the current values. Set a new font with `score.font(otherFont)`. `score.size()` reports the rasterized pixel dimensions. The engine caches glyphs and skips unchanged strings. UTF-8, line breaks, kerning and accents use the selected font. Complex script shaping and automatic fallback fonts are outside this renderer. A HUD follows the natural size until you set an explicit size. An implicit image plane follows the aspect ratio. A named primitive such as `"plane"` keeps its mesh.
+
+## HUD instances
+
+Load one shape, sprite, text source or video HUD and draw many copies with one call.
+
+```python
+import tre as be
+
+be.start(960, 540)
+bar = be.loadHud("square", size=(100, 18))
+
+while be.running() and not be.keyPressed("escape"):
+    bar.renderInstances(
+        [(100, 160), (320, 160), (540, 160)],
+        rotations=[0, 45, 90],
+        colors=[(255, 90, 40), (80, 190, 255), (120, 240, 140)],
+        opacities=[1, 0.8, 0.6],
+    )
+    be.flip()
+
+be.quit()
+```
+
+Use `hud.renderInstances(positions, rotations=None, sizes=None, colors=None, opacities=None, *, scales=None, pivots=None)`. Every supplied list must have one entry per position. Omitted values come from the source HUD. Positions are top-left pixel pairs, rotations are individual angles from 0 to 360 degrees, colors are RGB triples and opacities range from 0 to 1. Use `sizes=[(width, height), ...]` for pixels or `scales=[(sx, sy), ...]` for positive multipliers of the original size. Pivots are normalized pairs.
+
+Visible copies are drawn in order in groups of up to 4096, even with automatic HUD batching off. Copies share a texture and playback clock. Drawing them leaves the HUD transform and physics unchanged. Load separate HUDs when each needs its own body. Use `renderHuds(items)` for a list of distinct HUDs.
+
+## 2D physics
+
+HUDs, including sprites and text, have a separate world. Coordinates are pixels, positive Y points down and gravity starts at `(0, 980)` pixels per second squared. Use the same logical resolution for objects that interact.
+
+```python
+import tre as be
+
+be.start(960, 540)
+floor = be.loadHud("square", pos=(0, 480), size=(960, 60))
+ball = be.loadHud("circle", pos=(180, 20), size=(48, 48))
+floor.addPhysics("static")
+ball.addPhysics(restitution=0.25)
+
+while be.running() and not be.keyPressed("escape"):
+    if be.keyPressed("space") and ball.isGrounded():
+        ball.applyImpulse((0, -500))
+    floor.render()
+    ball.render()
+    be.flip()
+
+be.quit()
+```
+
+- `hud.addPhysics(body="dynamic", collider="auto", mass=1, gravity=True, friction=0.5, restitution=0, sensor=False, size=None, offset=None)` accepts dynamic, static and kinematic bodies. Auto uses a circle for circles and rings, and an oriented bounding box for every other HUD. Use `"circle"` or `"box"` explicitly to override this. Circle diameter is the larger dimension. Offset is relative to the rotated center. Sensors report contacts without pushing bodies apart.
+- `velocity()`, `velocity(x, y)`, `force((x, y))`, `applyImpulse((x, y))`, `gravity(on)`, `collision(on)`, `collidesWith(other)`, `isGrounded()`, `hasPhysics()` and `removePhysics()` follow the 3D API. Vector queries return pairs. The solver responds to translations and uses the HUD rotation and pivot for collision shapes.
+- `setGravity2D((x, y))`, `getGravity2D()`, `setPhysicsAuto2D(on)` and `stepPhysics2D(dt)` control only the HUD world. The same fixed step and manual-step rules apply as in 3D.
+
+## Multiple windows
+
+```python
+import tre as be
+
+be.start(960, 540, "Game")
+game = be.currentWindow()
+side = be.createWindow(480, 270, "Side view", resizable=True)
+cube = be.loadModel("cube")
+
+while be.running():
+    for window in be.windows():
+        be.useWindow(window)
+        if window == side:
+            be.camera.pos(5, 0, 0)
+            be.camera.yaw(270)
+        cube.render()
+    be.flip()
+
+be.quit()
+```
+
+- `createWindow(width=960, height=540, title="TheRottenEngine", resizable=False, monitor=0, bordered=True)` returns an ID and leaves the original selected. `windows()` lists open IDs in creation order. Use `currentWindow()`, `windowOpen(id)`, `useWindow(id)` and `closeWindow(id)`. A closed ID is invalid. Closing the last window ends the loop.
+- Camera, background color, window settings, logical resolution and per-frame key and mouse events follow the selected window. `windowFocused()` reports keyboard focus. `windowTitle()` reads the title. Select a window before calling the existing window controls. Relative mouse mode is global to SDL.
+- Geometry, textures, lighting settings, audio and simulation are shared. The GPU driver must allow one OpenGL context on both windows. Switching views finishes pending draws. A single `flip()` presents all drawn windows plus the selected one, polls events and advances the shared simulation once. Draw each view in one pass to minimize context switches.
+
+## Attach a model to an angle
+
+```python
+marker = be.loadModel("plane", texture="marker.png", transparent=True)
+marker.attachTo(be.camera, 3, yaw=15, pitch=-5, rotation="face")
+marker.attachmentRotation("copy")
+marker.attachmentRotation("keep")
+marker.detach()
+```
+
+`model.attachTo(target, distance=0, yaw=0, pitch=0, rotation="keep")` follows `target.point(distance, yaw, pitch)`. Use a model or `be.camera` as the target. Offsets use degrees and world units. Repeating the call changes the target or offsets.
+
+| Rotation | Behavior |
+| --- | --- |
+| `"keep"` | Follow the position while keeping the model's own orientation. |
+| `"copy"` | Match the target's world rotation, including a model's roll or the inverse camera view rotation. |
+| `"face"` | Turn local +Z toward the target. This keeps the front of a text or image plane facing the viewer. At zero distance, retain the last rotation. |
+
+Use `isAttached()` to query a link. `detach()` preserves the last world pose. Keep the parent in a variable. Links are weak and stop following an unloaded or released model. A linked object can use a static or kinematic body. Detach it before adding dynamic physics. Cycles are rejected.
+
 ## Troubleshooting
 
 - If Python cannot import `tre`, check the interpreter version, architecture and filenames above. On Windows, put `SDL2.dll` next to the selected `.pyd`. Run the game with that same interpreter.
-- Call `tre.start()` before creating models and HUD items. Call `tre.quit()` before opening a second window.
+- Call `tre.start()` before creating models and HUD items. Call `tre.createWindow()` to add a view in the same session. Use `tre.quit()` to close all windows before a new `tre.start()`.
 - Use `print(tre.setGPU())` to list adapters. On Linux, call `tre.setGPU(index)` before startup for PRIME selection. On multi-GPU Windows systems the current WGL backend delegates selection to Windows. Choose the exact Python executable in Settings → System → Display → Graphics, relaunch it and check `tre.gpuName()` after startup.
 - A TRE message such as `TRE loadModel().pos expects three numbers (x, y, z). Received tuple with 2 items.` points to the parameter to change. For example, use `tre.loadModel("cube", pos=(1, 2, 0))`. A HUD position uses two numbers.
 - Missing assets report the path. Relative paths start in the current working directory. Pass UTF-8 names as Python strings. If an animation name is unknown, check `model.animations()` before playing it.
@@ -79,6 +237,31 @@ tre.quit()
 | Hidden with relative motion for mouse look | `tre.setMouseCap(True)` |
 
 Buttons, the wheel, `mousePos()` deltas and `mousePosXY()` coordinates are available with a free cursor while the window receives mouse events. Once the pointer leaves the window, the desktop controls event delivery. In relative mode use deltas for turning. Call `mouseCap()` to check relative mode and `mouseGrab()` for the window grab. Support depends on the SDL video driver and compositor.
+
+### Get a world point from a direction
+
+Use `tre.camera.point(distance, yaw=0, pitch=0)` or `model.point(distance, yaw=0, pitch=0)` to return an XYZ tuple in world coordinates. The call leaves the camera, model and physics state unchanged. It performs no collision test. Distances use world units. Zero returns the current position. Negative distances reverse the direction.
+
+```python
+import tre as be
+
+be.start(960, 540)
+player = be.loadModel("cube", rotation=(0, 30, 0))
+marker = be.loadModel("sphere", scale=0.15, lit=False, color=(255, 120, 40))
+
+while be.running() and not be.keyPressed("escape"):
+    player.rotate(y=45 * be.deltaTime())
+    marker.pos(player.point(2))
+    player.render()
+    marker.render()
+    be.flip()
+
+be.quit()
+```
+
+- `be.camera.point(5)` returns a point five units ahead along the current viewing direction. With the initial camera it returns `(0, 0, 0)`.
+- `player.point(2)` follows the same local direction as `player.move(z=-2)`, including all three model rotations. Scaling the model does not change the distance.
+- Optional offsets use the caller's local axes and degrees. Positive yaw turns right, positive pitch turns down. Use `player.point(2, yaw=90)` for two units along local X or `be.camera.point(5, pitch=-30)` for a point above the viewing direction.
 
 ### Diagnosing occasional pauses
 
@@ -253,7 +436,7 @@ while be.running() and not be.keyPressed("escape"):
 be.quit()
 ```
 
-Submit all 3D objects before drawing the HUD. The first visible HUD draw or `flip()` completes the 3D passes. A fully transparent or offscreen HUD can be skipped without closing a batch. Calls to `render()` capture transforms and keep their assets alive for that view. Changing cameras or calling `renderScene()` explicitly ends the current batch. Use `renderScene()` before reading the OpenGL framebuffer. Shadows are shared within each batch. The HUD always uses its own unlit shader.
+Submit all 3D objects before drawing the HUD. The first visible HUD draw or `flip()` completes the 3D passes. A fully transparent or offscreen HUD can be skipped without closing a batch. Calls to `render()` capture transforms and keep their assets alive for that view. With shadows or indirect lighting enabled, the first queued model fixes the camera for the batch. A camera edit between two `render()` calls takes effect in the next batch so both models share a shadow map. Update the camera before the first model to use its new angle immediately. To draw two different views in one frame, call `renderScene()` before switching views. Also call it before reading the OpenGL framebuffer. The HUD always uses its own unlit shader.
 
 ### Skinning, instancing and HUD batching
 
@@ -630,7 +813,15 @@ python3.12 -ISB tests/benchmark.py "../V0.20 (宇宙ステーションのレベ�
 python3.12 -ISB tests/benchmark.py
 ```
 
-Each case warms up for 10 iterations and reports the median and 95th percentile of the following 55 measurements in milliseconds. Lower is faster. The first six cases measure submission or simulation, with `flip()` outside the timer. They use thread CPU time on Linux and a high-resolution wall clock on Windows. The last case times the complete animated scene with 4,000 instances, a moving camera, a 288 × 180 render target, a 512 × 512 shadow map and `flip()`. It explicitly waits for rendering to finish for this test only. Compare each case separately, as a reduction in submission time does not guarantee the same reduction in frame time.
+Each case warms up for 10 iterations and reports the median and 95th percentile of the following 55 measurements in milliseconds. Lower is faster. The submission and simulation cases include static and mixed worlds in 3D and, where supported, 2D, with `flip()` outside the timer. They use thread CPU time on Linux and a high-resolution wall clock on Windows. The last case times the complete animated scene with 4,000 instances, a moving camera, a 288 × 180 render target, a 512 × 512 shadow map and `flip()`. It explicitly waits for rendering to finish for this test only. Compare each case separately, as a reduction in submission time does not guarantee the same reduction in frame time.
+
+## API checks and diagnostics
+
+Run [tests/api.py](tests/api.py) to exercise each public function and method in a valid state. The test compares the names it actually called against the live Python module, so a new binding requires a test. [tests/diagnostics.py](tests/diagnostics.py) passes an unexpected keyword to every entry, checks the reported function and argument, and tests selected invalid values, resource states and recovery paths. Each method counts once across its overloads.
+
+Argument errors include the TRE function name, accepted signatures and received types. Native validation errors keep their Python exception class. The build prepares a private copy of the dispatcher from the pinned nanobind version. It leaves the installed package unchanged. The additional checks run on error paths.
+
+CI exercises CPython 3.11 through 3.15 on Windows and Linux x64. Automated Windows graphics tests use Mesa. Audio tests use SDL dummy or file output. Physical GPU selection, display switching across adapters and speaker output need separate hardware tests. Put FFmpeg and ffprobe on PATH for the video and full API tests.
 
 ## Build
 
@@ -643,6 +834,8 @@ py -3.12 -m pip install nanobind==3.1.0
 ./Build.ps1
 py -3.12 -ISB smoke.py --events
 py -3.12 -ISB tests/diagnostics.py
+py -3.12 -ISB tests/api.py
+py -3.12 -ISB tests/media.py
 ```
 
 Use `./Build.ps1 -Python311 "C:\Python311\python.exe" -Python312 "C:\Python312\python.exe"` to select specific interpreters. The first build downloads the SDL2 SDK and pinned sources for Assimp, zlib, WebP, TurboJPEG and the audio decoders. Subsequent builds reuse the native dependencies under `.build/`. The two modules, SDL2 runtime and checksums go into `Compilations/`.
@@ -669,11 +862,14 @@ python3.12 -I -S tests/animation.py
 python3.12 -I -S tests/rendering.py
 python3.12 -I -S tests/regressions.py
 python3.12 -I -S tests/audio.py
+python3.12 -I -S tests/diagnostics.py
+python3.12 -I -S tests/api.py
+python3.12 -I -S tests/media.py
 ```
 
 You can also pass two interpreter paths to `bash Build.sh /path/to/python3.11 /path/to/python3.12`. The builder checks which file each available interpreter loads with Python site packages disabled. Use a graphical session for the rendering test, or run `xvfb-run -a python3.12 -I -S smoke.py --events` with Mesa and Xvfb for the automated input checks.
 
-The audio test captures SDL output to a temporary file and checks levels, pause continuity, channel reuse and cleanup. CI also generates five short tone fixtures with FFmpeg for the decoder tests. FFmpeg is only used for generating test files.
+The audio test captures SDL output to a temporary file and checks levels, pause continuity, channel reuse and cleanup. CI also generates five short tone fixtures with FFmpeg for the decoder tests. Standalone sounds use the embedded decoders. Streamed video also requires FFmpeg and ffprobe at runtime.
 
 Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v025.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 

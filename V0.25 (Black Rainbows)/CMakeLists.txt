@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.26)
-project(TheRottenEngine LANGUAGES CXX)
+project(TheRottenEngine LANGUAGES C CXX)
 
 set(TRE_PYTHON_TARGET "3.11" CACHE STRING
     "Python target: 3.11 for a version-specific module, or 3.12 for abi3")
@@ -65,7 +65,7 @@ string(REGEX REPLACE "(..)" "0x\\1," TRE_ICON_BYTES "${TRE_ICON_BYTES}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/TreIcon.h"
     CONTENT "constexpr unsigned char treIcon[] = {@TRE_ICON_BYTES@};\n" @ONLY)
 
-set(ENGINE_SOURCES tre.cpp src/Audio.cpp src/AudioDecode.cpp src/Gpu.cpp src/Obj.cpp src/Primitives.cpp src/Physics.cpp src/Animation.cpp src/Scene.cpp src/Image.cpp src/Container.cpp src/Png.cpp src/Jpeg.cpp)
+set(ENGINE_SOURCES tre.cpp src/MediaPipe.cpp src/Audio.cpp src/AudioDecode.cpp src/Gpu.cpp src/Obj.cpp src/Primitives.cpp src/Physics.cpp src/Animation.cpp src/Scene.cpp src/Image.cpp src/Container.cpp src/Png.cpp src/Jpeg.cpp)
 if(TRE_STABLE_ABI)
     nanobind_add_module(tre NOMINSIZE NB_STATIC STABLE_ABI ${ENGINE_SOURCES})
 else()
@@ -105,3 +105,19 @@ set_target_properties(tre PROPERTIES
 message(STATUS "tre Python target: ${TRE_PYTHON_TARGET}")
 message(STATUS "tre stable ABI: ${TRE_STABLE_ABI}")
 message(STATUS "Python interpreter: ${Python_EXECUTABLE}")
+
+# Keep text usable without a platform-specific font DLL or a Python dependency.
+include(FetchContent)
+set(BUILD_SHARED_LIBS OFF)
+set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+FetchContent_Declare(tre_freetype
+    URL "https://codeload.github.com/freetype/freetype/tar.gz/0a0221a1347e2f1e07c395263540026e9a0aa7c7"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(tre_freetype)
+set_target_properties(freetype PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+target_link_libraries(tre PRIVATE freetype)
+include(cmake/BindingErrors.cmake)

@@ -1,0 +1,139 @@
+#pragma once
+// One GL context, moved between compatible SDL drawables. GPU resources and
+// the simulation are shared. Only inactive views store a copy of render state.
+namespace windows {
+using Id=std::uint64_t;
+struct State {
+    blue::Window properties;
+    Camera camera;
+    Color background{};
+    RenderTarget target;
+    FrameStage stage=FrameStage::Pending;
+    FrameInput input;
+    bool resized=false, closing=false;
+    int mouseX=0,mouseY=0;
+};
+std::unordered_map<Id,State> all;
+std::vector<Id> order;
+Id current=0,serial=0;
+Id registerWindow(blue::Window properties) {
+    Id id=++serial;
+    auto& state=all[id];
+    state.properties=std::move(properties);
+    order.push_back(id);
+    return id;
+}
+void start() { current=registerWindow(win); }
+State& get(Id id) {
+    auto i=all.find(id);
+    if (i==all.end()) throw py::value_error("TRE unknown or closed window. Check windows().");
+    return i->second;
+}
+Id bySDL(Uint32 native) {
+    if (!native || SDL_GetWindowID(g_window)==native) return current;
+    for (Id id:order) if (SDL_GetWindowID(get(id).properties.handle)==native) return id;
+    return 0;
+}
+void select(Id id) {
+    requireGL();
+    if (id==current) return;
+    auto& next=get(id);
+    auto& old=get(current);
+    flushScene();
+    flushHud();
+    blue::Window::check(SDL_GL_MakeCurrent(next.properties.handle,g_context));
+    old.properties=std::move(win);
+    old.camera=g_camera;
+    old.background=g_windowColor;
+    old.target=sceneTarget;
+    old.stage=g_frameStage;
+    old.input=frame.input;
+    current=id;
+    win=next.properties;
+    g_window=win.handle;
+    g_camera=next.camera;
+    g_windowColor=next.background;
+    sceneTarget=next.target;
+    next.target={};
+    g_frameStage=next.stage;
+    frame.input=next.input;
+    if (next.resized) { win.resized(); next.resized=false; }
+    updateWindowSize();
+    bindScene();
+}
+Id create(int width,int height,const std::string& title,bool resizable,int monitor,bool bordered) {
+    requireGL();
+    blue::Window::validate({width,height});
+    blue::Window::bounds(monitor);
+    auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
+    blue::Window extra;
+    extra.resizable=resizable;
+    extra.bordered=bordered;
+    extra.handle=SDL_CreateWindow(title.c_str(),center,center,width,height,SDL_WINDOW_OPENGL|
+        SDL_WINDOW_SHOWN|(resizable?SDL_WINDOW_RESIZABLE:0)|(bordered?0:SDL_WINDOW_BORDERLESS));
+    if (!extra.handle) throw std::runtime_error(std::string("TRE createWindow() failed. ")+SDL_GetError());
+    // Check compatibility before exposing the ID. Keep the caller's view selected.
+    if (SDL_GL_MakeCurrent(extra.handle,g_context)!=0) {
+        std::string error=SDL_GetError();
+        SDL_GL_MakeCurrent(g_window,g_context);
+        SDL_DestroyWindow(extra.handle);
+        throw std::runtime_error("TRE windows need compatible OpenGL pixel formats. "+error);
+    }
+    if (SDL_GL_MakeCurrent(g_window,g_context)!=0) {
+        std::string error=SDL_GetError();
+        SDL_DestroyWindow(extra.handle);
+        throw std::runtime_error("TRE createWindow() could not restore the original OpenGL context. "+error);
+    }
+    return registerWindow(std::move(extra));
+}
+void shutdown() {
+    for (auto& entry:all) if (entry.first!=current) {
+        entry.second.target.destroy();
+        SDL_DestroyWindow(entry.second.properties.handle);
+    }
+    all.clear();
+    order.clear();
+    current=0;
+}
+void close(Id id) {
+    auto& state=get(id);
+    if (all.size()==1) { frame.stopped=true; engineQuit(); return; }
+    if (id==current) select(order.front()==id?order[1]:order.front());
+    state.target.destroy();
+    SDL_DestroyWindow(state.properties.handle);
+    all.erase(id);
+    order.erase(std::find(order.begin(),order.end(),id));
+}
+void presentOthers() {
+    if (order.size()<=1) return;
+    const auto saved=current;
+    for (auto id:order) {
+        if (id==saved || get(id).stage==FrameStage::Pending) continue;
+        select(id);
+        presentScene(smoothing);
+        SDL_GL_SwapWindow(g_window);
+        g_frameStage=FrameStage::Pending;
+    }
+    select(saved);
+}
+void handleCloses() {
+    for (std::size_t i=order.size();i>0;--i) {
+        Id id=order[i-1];
+        if (!get(id).closing) continue;
+        if (all.size()==1) { frame.stopped=true; break; }
+        close(id);
+    }
+}
+void bind(py::module_& m) {
+    m.def("createWindow",&create,py::arg("width")=960,py::arg("height")=540,
+          py::arg("title")="TheRottenEngine",py::arg("resizable")=false,
+          py::arg("monitor")=0,py::arg("bordered")=true);
+    m.def("currentWindow",[](){requireGL();return current;});
+    m.def("windows",[](){return order;});
+    m.def("windowOpen",[](Id id){return all.count(id)!=0;},py::arg("window"));
+    m.def("useWindow",&select,py::arg("window"));
+    m.def("closeWindow",&close,py::arg("window"));
+    m.def("windowTitle",[](){requireGL();return std::string(SDL_GetWindowTitle(g_window));});
+    m.def("windowFocused",[](){requireGL();return SDL_GetKeyboardFocus()==g_window;});
+}
+} // namespace windows
