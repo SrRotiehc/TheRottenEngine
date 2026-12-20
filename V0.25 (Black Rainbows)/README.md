@@ -1,12 +1,12 @@
 # TheRottenEngine (TRE) V0.25 · Black Rainbows
 
-**Development build.** Black Rainbows targets faster rendering and physics, Windows x64 support and clearer errors. V0.20 is the stable version.
+Black Rainbows adds Windows x64 support, 2D physics, editable text, video playback and multiple views. Existing V0.20 scripts can keep both Python import styles.
 
-[Changes since V0.20](CHANGES.md) · [Build from source](#build) · [Benchmark](#benchmark) · [CI builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/v025.yml?query=branch%3Adev%2Fv0.25)
+[Prebuilt modules](Compilations/) · [Function reference](../API.md) · [Changes since V0.20](CHANGES.md) · [Build from source](#build) · [Benchmark](#benchmark) · [CI builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/v025.yml?query=branch%3Amain)
 
 ## Run a game
 
-Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the artifact for your OS from a successful run. Extract it and copy the matching files beside the game script. Keep their filenames.
+Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Copy the matching files from [Compilations](Compilations/) beside your game script. Check them against [SHA256SUMS](Compilations/SHA256SUMS). Keep their filenames.
 
 | CPython | Windows x64 | Linux x86_64 |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ Use `isAttached()` to query a link. `detach()` preserves the last world pose. Ke
 ## Troubleshooting
 
 - If Python cannot import `tre`, check the interpreter version, architecture and filenames above. On Windows, put `SDL2.dll` next to the selected `.pyd`. Run the game with that same interpreter.
-- Call `tre.start()` before creating models and HUD items. Call `tre.quit()` before opening a second window.
+- Call `tre.start()` before creating models and HUD items. Call `tre.createWindow()` to add a view in the same session. Use `tre.quit()` to close all windows before a new `tre.start()`.
 - Use `print(tre.setGPU())` to list adapters. On Linux, call `tre.setGPU(index)` before startup for PRIME selection. On multi-GPU Windows systems the current WGL backend delegates selection to Windows. Choose the exact Python executable in Settings → System → Display → Graphics, relaunch it and check `tre.gpuName()` after startup.
 - A TRE message such as `TRE loadModel().pos expects three numbers (x, y, z). Received tuple with 2 items.` points to the parameter to change. For example, use `tre.loadModel("cube", pos=(1, 2, 0))`. A HUD position uses two numbers.
 - Missing assets report the path. Relative paths start in the current working directory. Pass UTF-8 names as Python strings. If an animation name is unknown, check `model.animations()` before playing it.

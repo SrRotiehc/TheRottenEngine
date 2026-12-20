@@ -2,22 +2,26 @@
 
 ### TheRottenEngine (TRE)
 
-**V0.20 · 宇宙ステーションのレベル7**
+**V0.25 · Black Rainbows**
 
-A 3D engine for Python by SrRotiehc. Write game logic in Python and use a native C++17 module for graphics, input, model animation, physics and audio. TRE uses OpenGL 3.3 and SDL2 on Linux x86_64.
+A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a native C++17 module for graphics, input, animation, physics and audio. TRE runs on Windows x64 and Linux x86_64 using OpenGL 3.3 and SDL2.
 
-[Get the modules](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/Compilations/) · [Read the V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) · [Function reference](API.md) · [Changes since V0.15](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/CHANGES.md) · [Compile](#compile)
+[Get the modules](V0.25%20%28Black%20Rainbows%29/Compilations/) · [V0.25 guide](V0.25%20%28Black%20Rainbows%29/README.md) · [Function reference](API.md) · [Changes since V0.20](V0.25%20%28Black%20Rainbows%29/CHANGES.md) · [Compile](#compile)
 
 ## Install
 
-Use standard CPython with the GIL, SDL2 2.0.16 or newer, zlib and an OpenGL 3.3 driver. Copy the matching file from [Compilations](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/Compilations/) into your game directory. Keep its filename. You can place both files side by side.
+Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the files for your system from [Compilations](V0.25%20%28Black%20Rainbows%29/Compilations/) and put them beside your game script. Keep their filenames.
 
-| Python | Linux x86_64 extension |
-| --- | --- |
-| 3.11 | `tre.cpython-311-x86_64-linux-gnu.so` |
-| 3.12, 3.13, 3.14, 3.15 | `tre.abi3.so` |
+| CPython | Windows x64 | Linux x86_64 |
+| --- | --- | --- |
+| 3.11 | [tre.cp311-win_amd64.pyd](V0.25%20%28Black%20Rainbows%29/Compilations/tre.cp311-win_amd64.pyd) and [SDL2.dll](V0.25%20%28Black%20Rainbows%29/Compilations/SDL2.dll) | [tre.cpython-311-x86_64-linux-gnu.so](V0.25%20%28Black%20Rainbows%29/Compilations/tre.cpython-311-x86_64-linux-gnu.so) |
+| 3.12, 3.13, 3.14, 3.15 | [tre.pyd](V0.25%20%28Black%20Rainbows%29/Compilations/tre.pyd) and [SDL2.dll](V0.25%20%28Black%20Rainbows%29/Compilations/SDL2.dll) | [tre.abi3.so](V0.25%20%28Black%20Rainbows%29/Compilations/tre.abi3.so) |
 
-The V0.20 binaries include the model importers and image and audio decoders. No Python packages are needed at runtime. Run `sha256sum -c SHA256SUMS` inside the compilation directory to verify both files.
+- **Windows** requires the Microsoft Visual C++ x64 runtime. Keep `SDL2.dll` in the same folder as the selected `.pyd`.
+- **Linux** requires SDL2 2.0.16 or newer and zlib. The `.so` modules include the model, image, font and sound decoders.
+- **Video** requires `ffmpeg` and `ffprobe` on PATH. Silent image sequences and ordinary sound effects run without them. The engine requires no additional Python packages.
+
+Compare your downloads with [SHA256SUMS](V0.25%20%28Black%20Rainbows%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. Keep the [third-party notices](V0.25%20%28Black%20Rainbows%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.25%20%28Black%20Rainbows%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
 
 ## Your first scene
 
@@ -37,6 +41,10 @@ while tre.running() and not tre.keyPressed("escape"):
 tre.quit()
 ```
 
+### Moving from V0.20
+
+Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 199 entries including 50 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
+
 ### Moving from BlueEngine V0.15
 
 Replace `import BlueEngine as be` with the following line to keep the `be.*` calls in your game.
@@ -51,30 +59,33 @@ Lighting is enabled by default. To keep the older flat look, call `be.setLightin
 
 ## Examples
 
-Run the demos from the V0.20 folder. For a local checkout on Linux, run `PYTHONPATH=Compilations python3 animation_demo.py` to load the module without copying it. Keep `Scout.gltf` and the other example files together.
+Run the demos from the V0.25 folder. For a local checkout on Linux, run `PYTHONPATH=Compilations python3 animation_demo.py` to load the module without copying it. On Windows, run `$env:PYTHONPATH = "Compilations"` in PowerShell, then `py -3.12 animation_demo.py`. Keep `Scout.gltf` and the other example files together.
 
 | Example | Controls |
 | --- | --- |
-| [Animation and model editing](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
-| [Lighting and shadows](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/lighting.txt). |
-| [Lighting on one model](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
-| [Physics](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
-| [Rendering](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/rendering_demo.py) | 1, 2 and 3 toggle GPU skinning, instancing and HUD batching. S prints frame statistics. |
+| [Animation and model editing](V0.25%20%28Black%20Rainbows%29/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
+| [Lighting and shadows](V0.25%20%28Black%20Rainbows%29/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.25%20%28Black%20Rainbows%29/lighting.txt). |
+| [Lighting on one model](V0.25%20%28Black%20Rainbows%29/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
+| [Physics](V0.25%20%28Black%20Rainbows%29/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
+| [Rendering](V0.25%20%28Black%20Rainbows%29/rendering_demo.py) | 1, 2 and 3 toggle GPU skinning, instancing and HUD batching. S prints frame statistics. |
 
 ## API guide
 
 | Topic | Guide |
 | --- | --- |
-| Assets | [3D files and textures](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#load-models-and-textures) · [Built-in shapes](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#built-in-shapes) · [HUD and pivots](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#hud-shapes) · [Pixel art](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#pixel-art-and-image-filtering) |
-| Motion | [Animations and mesh editing](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#model-animation-and-editing) · [Physics](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#3d-physics) |
-| Graphics | [Lights, normals and shadows](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#skinning-instancing-and-hud-batching) |
-| Display | [Windows and monitors](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#window-controls) · [Internal resolution](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#internal-resolution) |
-| Audio | [Loading and controlling sounds](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#play-sounds) |
+| 2D | [HUD instances](V0.25%20%28Black%20Rainbows%29/README.md#hud-instances) · [2D physics](V0.25%20%28Black%20Rainbows%29/README.md#2d-physics) |
+| Media | [Video and animated images](V0.25%20%28Black%20Rainbows%29/README.md#video-and-animated-images) · [Editable text](V0.25%20%28Black%20Rainbows%29/README.md#editable-text) |
+| Placement | [Points along a direction](V0.25%20%28Black%20Rainbows%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.25%20%28Black%20Rainbows%29/README.md#attach-a-model-to-an-angle) |
+| Assets | [3D files and textures](V0.25%20%28Black%20Rainbows%29/README.md#load-models-and-textures) · [Built-in shapes](V0.25%20%28Black%20Rainbows%29/README.md#built-in-shapes) · [HUD and pivots](V0.25%20%28Black%20Rainbows%29/README.md#hud-shapes) · [Pixel art](V0.25%20%28Black%20Rainbows%29/README.md#pixel-art-and-image-filtering) |
+| Motion | [Animations and mesh editing](V0.25%20%28Black%20Rainbows%29/README.md#model-animation-and-editing) · [Physics](V0.25%20%28Black%20Rainbows%29/README.md#3d-physics) |
+| Graphics | [Lights, normals and shadows](V0.25%20%28Black%20Rainbows%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.25%20%28Black%20Rainbows%29/README.md#skinning-instancing-and-hud-batching) |
+| Display | [Multiple windows](V0.25%20%28Black%20Rainbows%29/README.md#multiple-windows) · [Windows and monitors](V0.25%20%28Black%20Rainbows%29/README.md#window-controls) · [Internal resolution](V0.25%20%28Black%20Rainbows%29/README.md#internal-resolution) |
+| Audio | [Loading and controlling sounds](V0.25%20%28Black%20Rainbows%29/README.md#play-sounds) |
 
 ### Game loop and input
 
-- Call `start()` once, create reusable assets, draw 3D models followed by the HUD and call `flip()` once per frame. The engine clears the background with `windowColor((r,g,b))`, presents the frame, reads events and advances automatic simulation. `stop()` ends the loop and `quit()` releases resources.
-- `deltaTime()` returns seconds, initially 1/60 and capped at 0.1. `setFPS()` uses vsync, `setFPS(0)` removes the limit and a positive value sets a cap. Use `setGPU()` to list GPUs and `setGPU(index)` before startup to select one. Read `gpuName()` after startup.
+- Call `start()` once, create reusable assets, draw 3D models followed by the HUD and call `flip()` once per frame. For multiple views, call `useWindow(id)` before each view and `flip()` once after drawing all views. The engine clears the background with `windowColor((r,g,b))`, presents the frame, reads events and advances automatic simulation. `stop()` ends the loop and `quit()` releases resources.
+- `deltaTime()` returns seconds, initially 1/60 and capped at 0.1. `setFPS()` uses vsync, `setFPS(0)` removes the limit and a positive value sets a cap. Use `setGPU()` to list adapters. On Linux, call `setGPU(index)` before startup to request an adapter. On Windows with multiple GPUs, select the Python executable in Settings → System → Display → Graphics and restart the game. Read `gpuName()` after startup.
 - `keyDown("w")` checks whether a key is held. `keyPressed("space")` detects a new press. Use `mouseBTDown("left")` and `mouseBTPressed("left")` for buttons. Other names include `middle`, `right`, `x1` and `x2`.
 - `mousePos()` reads relative movement, `mousePosXY()` reads absolute HUD coordinates and `mouseScroll()` reads horizontal and vertical wheel motion. The cursor starts free. Use `setMouseGrab(True)` to keep it visible inside the window, `setMouseCap(True)` for mouse look or `setMouseCap(False)` to release it.
 
@@ -88,18 +99,33 @@ Run the demos from the V0.20 folder. For a local checkout on Linux, run `PYTHONP
 
 ## Compile
 
-### TheRottenEngine V0.20
+### TheRottenEngine V0.25
 
-Follow the [V0.20 build guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#build) for compiler and library dependencies. From the repository root, use the builder in the version directory.
+Follow the [build guide](V0.25%20%28Black%20Rainbows%29/README.md#build) for the compiler, dependencies and Python headers. Run the commands from the repository root. Each builder uses CPython 3.11 and 3.12 and writes the modules to `Compilations/` inside the version directory.
 
-```bash
-cd "V0.20 (宇宙ステーションのレベル7)"
-python3.12 -m pip install nanobind==3.1.0
-bash Build.sh
-python3.12 -I -S smoke.py --events
+**Windows x64** with PowerShell 7 and Visual Studio 2022
+
+```powershell
+cd "V0.25 (Black Rainbows)"
+py -3.12 -m pip install nanobind==3.1.0
+./Build.ps1
+py -3.12 -ISB smoke.py --events
 ```
 
-The builder requires CPython 3.11 and 3.12 with headers. It checks which extension each installed interpreter imports. The [Linux workflow](.github/workflows/v020.yml) builds and tests both files with CPython 3.11 through 3.15. The repository root builder is for V0.05 and V0.10.
+**Linux x86_64**
+
+```bash
+cd "V0.25 (Black Rainbows)"
+python3.12 -m pip install nanobind==3.1.0
+bash Build.sh
+python3.12 -ISB smoke.py --events
+```
+
+The [V0.25 workflow](.github/workflows/v025.yml) checks the packaged modules and builds from source on Windows and Linux. It exercises CPython 3.11 through 3.15. See the [benchmark](V0.25%20%28Black%20Rainbows%29/README.md#benchmark) and [API checks](V0.25%20%28Black%20Rainbows%29/README.md#api-checks-and-diagnostics) for details.
+
+### TheRottenEngine V0.20
+
+The [V0.20 build guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md#build) and [Linux modules](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/Compilations/) remain available. The root `Build.sh` is for V0.05 and V0.10.
 
 ### BlueEngine V0.15 and earlier
 

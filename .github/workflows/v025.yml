@@ -124,6 +124,11 @@ jobs:
           cp ../.ci-jpeg/src/turbojpeg.h "$RUNNER_TEMP/codec/include/"
           echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/codec:$RUNNER_TEMP/formats" >> "$GITHUB_ENV"
           echo "TRE_STATIC_JPEG=ON" >> "$GITHUB_ENV"
+      - name: Verify packaged Linux modules and API reference
+        run: |
+          for v in 3.11 3.12 3.13 3.14 3.15; do
+            python$v -ISBu tests/packaged.py
+          done
       - name: Build CPython 3.11 and 3.12 stable ABI modules
         run: |
           # Build from source even when the checkout includes prebuilt modules.
@@ -243,6 +248,14 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
+      - name: Verify packaged Windows modules and API reference
+        run: |
+          $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
+          foreach ($python in $pythons) {
+            & $python -ISBu tests/packaged.py
+            if ($LASTEXITCODE) { throw "Packaged module check failed on $python" }
+          }
+          Remove-Item Compilations/tre.cp311-win_amd64.pyd,Compilations/tre.pyd,Compilations/SDL2.dll
       - name: Build both Python extension modules
         run: |
           python -m pip install nanobind==3.1.0

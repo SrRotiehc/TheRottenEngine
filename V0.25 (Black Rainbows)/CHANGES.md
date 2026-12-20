@@ -1,6 +1,15 @@
 # TheRottenEngine V0.25 · Black Rainbows
 
-Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベル7)/README.md). See the [guide](README.md) for setup and the benchmark.
+Changes since [V0.20](../V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md). See the [guide](README.md), [API reference](../API.md) and [prebuilt modules](Compilations/).
+
+## Upgrading
+
+Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 199 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
+
+- `windowTitle()` now reads the selected window title. The existing positional setter still works.
+- `loadHud(image=...)` and `loadModel(texture=...)` accept editable text and video sources. For models, `transparent=None` selects alpha for live sources and opaque rendering for ordinary textures. An explicit boolean takes precedence.
+- Install FFmpeg and ffprobe on PATH for video files or external animation soundtracks. Silent image sequences, text and ordinary sounds do not require FFmpeg.
+- Call `flip()` once after drawing all views. Windows share assets and simulation, with separate cameras, render resolutions, background colors and per-frame input.
 
 ## New features
 
@@ -25,7 +34,6 @@ Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベ�
 ## Performance
 
 - Skip HUD transform updates in static-only worlds. Reuse the initial center during motion updates and skip trigonometry for unrotated sprites.
-
 - Build native code for speed. Keep camera-relative coordinates in double precision and store the final GPU matrices in floats. Each queued model uses 128 fewer bytes for its model and normal matrices.
 - Reuse the camera setup within an instance batch. When only positions or tints vary, compute the projected axes once and update only the translation column.
 - Skip physics shape reconstruction in static worlds while preserving fractional simulation time. With one dynamic body, skip sorting when no other collider overlaps it.
@@ -41,7 +49,19 @@ Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベ�
 ## Engine diagnostics
 
 - Report the TRE call, accepted signatures and supplied types on binding failures. Exercise every public entry point with both a valid call and an invalid keyword in CI.
-
 - Identify the invalid parameter, received type and expected shape for common model, HUD, audio, animation and startup arguments. Include failing keyframe and instance indices where available.
 - Give recovery steps for missing model files, unsupported formats, missing physics bodies, unloaded models, invalid animation names and window or driver errors.
 - Test exception categories, failed-call recovery and paths containing spaces, accented letters and Japanese characters in [tests/diagnostics.py](tests/diagnostics.py).
+
+## All 50 new public entries
+
+| Owner | Added calls |
+| --- | --- |
+| `Camera` (1) | [`point()`](../API.md#camera-point) |
+| `Font` (1) | [`size()`](../API.md#font-size) |
+| `Hud` (11) | [`addPhysics()`](../API.md#hud-addphysics) · [`applyImpulse()`](../API.md#hud-applyimpulse) · [`collidesWith()`](../API.md#hud-collideswith) · [`collision()`](../API.md#hud-collision) · [`force()`](../API.md#hud-force) · [`gravity()`](../API.md#hud-gravity) · [`hasPhysics()`](../API.md#hud-hasphysics) · [`isGrounded()`](../API.md#hud-isgrounded) · [`removePhysics()`](../API.md#hud-removephysics) · [`renderInstances()`](../API.md#hud-renderinstances) · [`velocity()`](../API.md#hud-velocity) |
+| `Model` (5) | [`attachmentRotation()`](../API.md#model-attachmentrotation) · [`attachTo()`](../API.md#model-attachto) · [`detach()`](../API.md#model-detach) · [`isAttached()`](../API.md#model-isattached) · [`point()`](../API.md#model-point) |
+| `Text` (2) | [`font()`](../API.md#text-font) · [`text()`](../API.md#text-text) |
+| `TextureSource` (2) | [`size()`](../API.md#source-size) · [`unload()`](../API.md#source-unload) |
+| `tre` (15) | [`closeWindow()`](../API.md#tre-closewindow) · [`createWindow()`](../API.md#tre-createwindow) · [`currentWindow()`](../API.md#tre-currentwindow) · [`getGravity2D()`](../API.md#tre-getgravity2d) · [`loadAnimation()`](../API.md#tre-loadanimation) · [`loadFont()`](../API.md#tre-loadfont) · [`loadText()`](../API.md#tre-loadtext) · [`loadVideo()`](../API.md#tre-loadvideo) · [`setGravity2D()`](../API.md#tre-setgravity2d) · [`setPhysicsAuto2D()`](../API.md#tre-setphysicsauto2d) · [`stepPhysics2D()`](../API.md#tre-stepphysics2d) · [`useWindow()`](../API.md#tre-usewindow) · [`windowFocused()`](../API.md#tre-windowfocused) · [`windowOpen()`](../API.md#tre-windowopen) · [`windows()`](../API.md#tre-windows) |
+| `Video` (13) | [`duration()`](../API.md#video-duration) · [`fps()`](../API.md#video-fps) · [`hasAudio()`](../API.md#video-hasaudio) · [`looping()`](../API.md#video-looping) · [`pause()`](../API.md#video-pause) · [`paused()`](../API.md#video-paused) · [`play()`](../API.md#video-play) · [`playing()`](../API.md#video-playing) · [`resume()`](../API.md#video-resume) · [`seek()`](../API.md#video-seek) · [`stop()`](../API.md#video-stop) · [`time()`](../API.md#video-time) · [`volume()`](../API.md#video-volume) |

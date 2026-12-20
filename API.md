@@ -1,14 +1,14 @@
-# TheRottenEngine V0.20 function reference
+# TheRottenEngine V0.25 function reference
 
-[Project](README.md) · [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) · [Alphabetical index](#alphabetical-index) · [Compatibility helpers](#compatibility-helpers)
+[Project](README.md) · [V0.25 guide](V0.25%20%28Black%20Rainbows%29/README.md) · [Alphabetical index](#alphabetical-index) · [Compatibility helpers](#compatibility-helpers)
 
-Use `import tre` or `import tre as be`. With the alias, replace `tre.` with `be.` in the calls below. The names `model`, `hud` and `sound` stand for objects returned by `tre.loadModel()`, `tre.loadHud()` and `tre.loadSound()`.
+Use `import tre` or `import tre as be`. With the alias, replace `tre.` with `be.` in the calls below. The names `model`, `hud` and `sound` stand for objects returned by `tre.loadModel()`, `tre.loadHud()` and `tre.loadSound()`. The names `font`, `text` and `video` refer to the objects returned by `tre.loadFont()`, `tre.loadText()` and `tre.loadVideo()` or `tre.loadAnimation()`.
 
-The tables list all 149 public functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255.
+The tables list all 199 public functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255. Each method counts once across overloads. Text and video inherit two shared methods from `TextureSource`.
 
 ## Categories
 
-[Animation](#animation) · [Audio](#audio) · [Camera](#camera) · [Engine and timing](#engine-and-timing) · [Graphics and lighting](#graphics-and-lighting) · [HUD](#hud) · [Input](#input) · [Mesh editing](#mesh-editing) · [Models](#models) · [Physics](#physics) · [Skeleton and hierarchy](#skeleton-and-hierarchy) · [Windows and displays](#windows-and-displays)
+[Animation](#animation) · [Audio](#audio) · [Camera](#camera) · [Engine and timing](#engine-and-timing) · [Graphics and lighting](#graphics-and-lighting) · [HUD](#hud) · [HUD physics](#hud-physics) · [Input](#input) · [Mesh editing](#mesh-editing) · [Models](#models) · [Physics](#physics) · [Skeleton and hierarchy](#skeleton-and-hierarchy) · [Text and fonts](#text-and-fonts) · [Texture sources](#texture-sources) · [Video and animated images](#video-and-animated-images) · [Windows and displays](#windows-and-displays)
 
 ## First scene
 
@@ -78,6 +78,7 @@ Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking alo
 | --- | --- |
 | <a name="camera-fov"></a>`tre.camera.fov()`<br>`tre.camera.fov(degrees)` | Reads or sets the vertical field of view. It starts at 60° and must be greater than 0° and less than 180°. |
 | <a name="camera-pitch"></a>`tre.camera.pitch()`<br>`tre.camera.pitch(degrees)` | Reads or sets the vertical viewing angle. Use `20` to look down 20° or `340` to look up 20°. The camera stops at 89° in either direction. |
+| <a name="camera-point"></a>`tre.camera.point(distance, yaw=0.0, pitch=0.0)` | Returns a world XYZ tuple at the given distance along the view direction. Offsets are in degrees. Positive yaw looks right and positive pitch looks down. A negative distance goes behind the camera. |
 | <a name="camera-pos"></a>`tre.camera.pos()`<br>`tre.camera.pos(x, y, z)`<br>`tre.camera.pos(xyz)` | Returns the camera’s world position as an XYZ tuple or sets it from three coordinates or one triple. |
 | <a name="camera-rotate"></a>`tre.camera.rotate(yaw=0.0, pitch=0.0)` | Adds signed heading and tilt changes. Positive yaw turns right and positive pitch looks down. |
 | <a name="camera-yaw"></a>`tre.camera.yaw()`<br>`tre.camera.yaw(degrees)` | Reads or sets the horizontal heading. `90` looks right and `270` looks left relative to the initial view. |
@@ -91,9 +92,9 @@ Start the engine once, keep your loaded objects alive, draw the scene and HUD, t
 | Call | What it does |
 | --- | --- |
 | <a name="tre-deltatime"></a>`tre.deltaTime()` | Returns the previous frame interval in seconds. It starts at 1/60 and is capped at 0.1. Multiply a speed by this value to get the displacement for a frame. |
-| <a name="tre-flip"></a>`tre.flip()` | Submits pending draws, presents the frame, applies any FPS cap, polls events and advances automatic physics and animations for the next frame. |
-| <a name="tre-quit"></a>`tre.quit()` | Closes the window and audio device, releases graphics resources and detaches physics bodies. A later `start()` can open a fresh session. |
-| <a name="tre-running"></a>`tre.running()` | Returns whether the engine is active and no stop or close request has been received. Use it as the main loop condition. |
+| <a name="tre-flip"></a>`tre.flip()` | Presents the selected window and all other views drawn this frame, applies the FPS cap, polls events, and advances automatic 2D and 3D physics, animation and video once. |
+| <a name="tre-quit"></a>`tre.quit()` | Closes all windows, stops media playback and audio, releases graphics resources and detaches physics bodies. Call `start()` to begin another session. |
+| <a name="tre-running"></a>`tre.running()` | Returns whether the engine is active. The loop can continue after closing a secondary window. |
 | <a name="tre-setfps"></a>`tre.setFPS(fps=None)` | Uses vertical sync when omitted or set to `None`. Pass `0` for uncapped rendering or a positive number for a frame rate limit. |
 | <a name="tre-start"></a>`tre.start(width=None, height=None, title="TheRottenEngine", resizable=False, mode="windowed", monitor=0, maximized=False, bordered=True, refresh=0)` | Creates the SDL window and OpenGL context. The default window is 1600 × 800. Loads `lighting.txt` from the working directory if present. See [Windows and displays](#windows-and-displays) for modes. |
 | <a name="tre-stop"></a>`tre.stop()` | Makes `running()` return false. Call `quit()` after the loop to release resources. |
@@ -112,7 +113,7 @@ Lighting is enabled by default. For individual objects, use [model controls](#mo
 | <a name="tre-renderscene"></a>`tre.renderScene()` | Flushes pending 3D and HUD draws without presenting the frame. Call it before reading pixels with OpenGL. |
 | <a name="tre-renderstats"></a>`tre.renderStats()` | Returns a dictionary of draw calls, instances, HUD items, shadow updates and pose uploads. Read it after `flip()` for the completed frame or after `renderScene()` for the frame so far. |
 | <a name="tre-resolution"></a>`tre.resolution()` | Returns the current internal render width and height in pixels. |
-| <a name="tre-setgpu"></a>`tre.setGPU(index=None)` | Returns the detected GPU list. Before `start()`, pass a zero-based index to request a device or omit it to restore the system default. After startup, only listing is available. |
+| <a name="tre-setgpu"></a>`tre.setGPU(index=None)` | Lists adapters. On Linux, pass an index before `start()` to request PRIME selection, or omit it to restore the default. Windows controls multi-GPU selection through the graphics settings for your Python executable. After startup, only listing is available. |
 | <a name="tre-setgpuskinning"></a>`tre.setGpuSkinning(on)` | Enables or disables vertex-shader skinning. Enabled by default. Unsupported rigs automatically use CPU deformation. |
 | <a name="tre-sethudbatching"></a>`tre.setHudBatching(on)` | Groups compatible consecutive HUD items while preserving their order. Disabled by default. Turning it off submits pending HUD items. |
 | <a name="tre-setinstancing"></a>`tre.setInstancing(on)` | Enables or disables merging compatible opaque model draws. Enabled by default. Transparent objects keep their draw order. |
@@ -133,7 +134,7 @@ HUD coordinates are render pixels measured from the top left. X increases to the
 | --- | --- |
 | <a name="hud-color"></a>`hud.color()`<br>`hud.color(color)` | Returns or sets the RGB tint of an image or shape. |
 | <a name="hud-imagesize"></a>`hud.imageSize()` | Returns the original image dimensions or the shape’s initial dimensions. Use `hud.size()` for the current display size. |
-| <a name="tre-loadhud"></a>`tre.loadHud(image, pos=None, size=None, rotation=0.0, opacity=1.0, transparent=True, color=(255, 255, 255), points=None, thickness=None, pivot=None, smooth=None)` | Creates a `Hud` from an image path or a shape name. Choose `square`, `circle`, `ring`, `capsule`, `line` or `polygon`. A polygon requires three non-collinear points. Set `smooth=False` for pixel art. |
+| <a name="tre-loadhud"></a>`tre.loadHud(image, pos=None, size=None, rotation=0.0, opacity=1.0, transparent=True, color=(255, 255, 255), points=None, thickness=None, pivot=None, smooth=None)` | Creates a HUD from an image path, live text or video, or a shape name. Choose `square`, `circle`, `ring`, `capsule`, `line` or `polygon`. A polygon needs three non-collinear points. An omitted size follows live content until explicitly set. Use `smooth=False` for pixel art. |
 | <a name="hud-move"></a>`hud.move(x=0.0, y=0.0)` | Adds a signed pixel offset to the current position. |
 | <a name="hud-opacity"></a>`hud.opacity()`<br>`hud.opacity(value)` | Reads or sets overall opacity from `0` (invisible) to `1` (fully opaque). |
 | <a name="hud-pivot"></a>`hud.pivot()`<br>`hud.pivot(pivot)` | Reads or sets the rotation center as fractions of width and height. The default `(0.5, 0.5)` is the center. |
@@ -141,6 +142,7 @@ HUD coordinates are render pixels measured from the top left. X increases to the
 | <a name="hud-pos"></a>`hud.pos()`<br>`hud.pos(x, y)`<br>`hud.pos(xy)` | Reads or sets the top-left position of the unrotated item, as a pair or separate coordinates. |
 | <a name="hud-render"></a>`hud.render(pos=None, size=None, rotation=None, opacity=None, transparent=None, color=None, points=None, thickness=None, pivot=None)` | Draws the item. Supplied attributes update the item and persist for later draws. Omitted values keep their current settings. |
 | <a name="tre-renderhuds"></a>`tre.renderHuds(items)` | Draws a sequence of HUD items in the supplied order, grouping compatible items into batches. |
+| <a name="hud-renderinstances"></a>`hud.renderInstances(positions, rotations=None, sizes=None, colors=None, opacities=None, *, scales=None, pivots=None)` | Draws ordered copies of one HUD. Use top-left XY pairs, angles in degrees, RGB triples, opacities from 0 to 1 and normalized pivots. Supply pixel sizes or positive XY scales. Each list must match the position count. Copies share the texture and playback clock and have no independent bodies. |
 | <a name="hud-rotate"></a>`hud.rotate(degrees, pivot=None)` | Adds a signed angle in degrees, optionally changing the pivot. Positive turns are counterclockwise. |
 | <a name="hud-rotation"></a>`hud.rotation()`<br>`hud.rotation(degrees, pivot=None)` | Reads or sets the absolute angle from 0° to 360°. For a line, this angle is relative to its endpoint direction. |
 | <a name="hud-size"></a>`hud.size()`<br>`hud.size(width, height)`<br>`hud.size(wh)` | Reads or sets the displayed width and height in pixels. A line uses length and thickness. |
@@ -148,6 +150,29 @@ HUD coordinates are render pixels measured from the top left. X increases to the
 | <a name="hud-thickness"></a>`hud.thickness()`<br>`hud.thickness(value)` | Reads or sets a line’s width in pixels while keeping its endpoints in place. |
 | <a name="hud-transparent"></a>`hud.transparent()`<br>`hud.transparent(on)` | Reads or sets whether the image’s alpha channel is used. Shape outlines remain intact. |
 | <a name="hud-unload"></a>`hud.unload()` | Releases the item’s image resources and removes it from use. |
+
+[Categories](#categories) · [A–Z](#alphabetical-index)
+
+## HUD physics
+
+Attach a body to each participating HUD, including floors. Positions use top-left render pixels. Rotation and pivot affect the collision shape. The HUD world runs independently of [3D physics](#physics).
+
+| Call | What it does |
+| --- | --- |
+| <a name="hud-addphysics"></a>`hud.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True, friction=0.5, restitution=0.0, sensor=False, size=None, offset=None)` | Adds a `"dynamic"`, `"static"` or `"kinematic"` body. Auto uses a circle for circles and rings and an oriented box otherwise. Override with `"circle"` or `"box"`. Size and center offset are XY pairs in pixels. Sensors detect contacts without pushing. |
+| <a name="hud-applyimpulse"></a>`hud.applyImpulse(xy)` | Changes a dynamic body’s velocity immediately by the impulse divided by its mass. |
+| <a name="hud-collideswith"></a>`hud.collidesWith(other)` | Tests contact with another HUD body, including sensors. Both need physics and collision enabled. |
+| <a name="hud-collision"></a>`hud.collision()`<br>`hud.collision(on)` | Reads or toggles contact detection and response for this HUD body. |
+| <a name="hud-force"></a>`hud.force()`<br>`hud.force(xy)` | Reads or replaces the continuous XY force on a dynamic body. Set `(0, 0)` to clear it. |
+| <a name="tre-getgravity2d"></a>`tre.getGravity2D()` | Returns the HUD world’s acceleration in pixels per second squared. The default is `(0, 980)`. |
+| <a name="hud-gravity"></a>`hud.gravity()`<br>`hud.gravity(on)` | Reads or changes whether this body uses the 2D world’s gravity. |
+| <a name="hud-hasphysics"></a>`hud.hasPhysics()` | Reports whether the HUD has a body. |
+| <a name="hud-isgrounded"></a>`hud.isGrounded()` | Checks for a supporting contact along gravity. With zero gravity, the test uses screen down. |
+| <a name="hud-removephysics"></a>`hud.removePhysics()` | Removes the physics body. The HUD keeps its last position and can still be drawn. |
+| <a name="tre-setgravity2d"></a>`tre.setGravity2D(gravity)` | Sets the global XY acceleration for HUD bodies. Positive Y goes down the screen. |
+| <a name="tre-setphysicsauto2d"></a>`tre.setPhysicsAuto2D(on)` | Enables or disables the default automatic 2D step on `tre.flip()`. The 3D setting is independent. |
+| <a name="tre-stepphysics2d"></a>`tre.stepPhysics2D(dt)` | Advances the 2D world by 0 to 1 second using fixed 1/120-second ticks. The next `tre.flip()` skips its automatic 2D step. |
+| <a name="hud-velocity"></a>`hud.velocity()`<br>`hud.velocity(xy)`<br>`hud.velocity(x, y)` | Reads or sets XY speed in pixels per second. Static bodies reject velocity changes. |
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
 
@@ -192,12 +217,17 @@ Create a model once with `tre.loadModel()` and draw it each frame. The loader ac
 
 | Call | What it does |
 | --- | --- |
+| <a name="model-attachmentrotation"></a>`model.attachmentRotation(rotation)` | Changes an existing link. `"keep"` preserves independent rotation, `"copy"` matches the target’s orientation and `"face"` points local +Z at the target. At zero distance, `"face"` keeps the last rotation. |
+| <a name="model-attachto"></a>`model.attachTo(target, distance=0.0, yaw=0.0, pitch=0.0, rotation="keep")` | Follows `target.point(distance, yaw, pitch)`. Pass `tre.camera` or another model. Use `"keep"`, `"copy"` or `"face"` for orientation. Keep a reference to the target. Attached bodies must be static or kinematic. |
 | <a name="model-axes"></a>`model.axes()` | Returns three unit vectors for local X, Y and Z in world coordinates. Rotation changes them. Position and scale leave them unchanged. |
 | <a name="model-castshadow"></a>`model.castShadow(on)` | Includes or excludes this model from the light map. This also affects its contribution to indirect light. An unlit model can still cast a shadow. |
 | <a name="model-color"></a>`model.color()`<br>`model.color(color)` | Reads or sets the RGB tint multiplied into this model’s material colors. |
+| <a name="model-detach"></a>`model.detach()` | Stops following the target and keeps the current world position and rotation. |
+| <a name="model-isattached"></a>`model.isAttached()` | Reports whether the link is still active. Unloading or releasing the target ends the link. |
 | <a name="model-lighting"></a>`model.lighting(on)` | Enables or disables lighting on this model. With lighting off, the model keeps its texture and tint. Its shadow casting is controlled separately. |
-| <a name="tre-loadmodel"></a>`tre.loadModel(obj="", texture="", pos=(0.0, 0.0, 0.0), scale=1.0, rotation=(0.0, 0.0, 0.0), transparent=False, color=(255, 255, 255), normalMap="", lit=True, castShadow=True, receiveShadow=True, smooth=None)` | Returns a `Model` from a file or a built-in shape such as `"cube"`. An empty `obj` creates a plane. Use `texture` for a color image and `normalMap` for surface detail. Set `smooth=False` for crisp color textures. |
+| <a name="tre-loadmodel"></a>`tre.loadModel(obj="", texture="", pos=(0.0, 0.0, 0.0), scale=1.0, rotation=(0.0, 0.0, 0.0), transparent=None, color=(255, 255, 255), normalMap="", lit=True, castShadow=True, receiveShadow=True, smooth=None)` | Loads a mesh or built-in shape. Empty `obj` creates a plane. `texture` accepts an image path, text or video. With `transparent=None`, live sources enable transparency and other sources default to opaque. Use `normalMap` for surface detail and `smooth=False` for pixel art. |
 | <a name="model-move"></a>`model.move(x=0.0, y=0.0, z=0.0, local=True, perSecond=False)` | Moves on the rotated model axes. Pass `local=False` for world axes. The keyword-only option `perSecond=True` multiplies the inputs by `tre.deltaTime()` once. The default uses distance per call. Direct moves can skip thin obstacles. |
+| <a name="model-point"></a>`model.point(distance, yaw=0.0, pitch=0.0)` | Returns a world XYZ tuple along local −Z, including the model’s rotation and optional angular offsets. Distance ignores scale. Leaves the model in place. |
 | <a name="model-pos"></a>`model.pos()`<br>`model.pos(x, y, z)`<br>`model.pos(xyz)` | Returns the world position or sets an absolute position with three numbers or one XYZ triple. |
 | <a name="model-receiveshadow"></a>`model.receiveShadow(on)` | Toggles direct shadows falling on this model. It can still receive other lighting and cast shadows. |
 | <a name="model-render"></a>`model.render()` | Draws the current pose with the transform and material settings in effect at the time of the call. |
@@ -251,21 +281,75 @@ Every model has a virtual root named `@model`. Node transforms affect the visibl
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
 
-## Windows and displays
+## Text and fonts
 
-Monitor indices start at zero. Windowed preferences survive fullscreen changes. The desktop environment can restrict placement, focus, opacity or exclusive modes.
+Load a font once. Create a text source after `tre.start()` and update it whenever the content changes. The same text can appear in 2D and 3D. See [Texture sources](#texture-sources) for `text.size()` and `text.unload()`.
 
 | Call | What it does |
 | --- | --- |
+| <a name="text-font"></a>`text.font()`<br>`text.font(font)` | Reads the current font or replaces it and redraws the text for every HUD and model that uses it. |
+| <a name="tre-loadfont"></a>`tre.loadFont(path, size=24)` | Loads a scalable font such as TTF or OTF. The requested height must be 1–1024 pixels. Reuse the returned `Font` for multiple labels. |
+| <a name="tre-loadtext"></a>`tre.loadText(text, font)` | Creates an editable, transparent `Text` source. Pass it to `tre.loadHud(text)` or `tre.loadModel(texture=text, lit=False)` after startup. |
+| <a name="font-size"></a>`font.size()` | Returns the requested font height in pixels. Use `text.size()` to measure the rendered string. |
+| <a name="text-text"></a>`text.text()`<br>`text.text(value)` | Reads the current string or updates it, preserving the font. Newlines are supported. Reusing an unchanged string skips rasterization. |
+
+[Categories](#categories) · [A–Z](#alphabetical-index)
+
+## Texture sources
+
+Here `source` is a `Text` or `Video` returned by the engine. These methods are inherited by both types.
+
+| Call | What it does |
+| --- | --- |
+| <a name="source-size"></a>`source.size()` | Returns the source dimensions as `(width, height)` in pixels. Call `text.size()` or `video.size()`. A HUD with explicit dimensions can have a different display size. |
+| <a name="source-unload"></a>`source.unload()` | Releases a shared text or video source. For video, also stops playback and releases its decoders. Stop drawing dependent HUDs and models first. |
+
+[Categories](#categories) · [A–Z](#alphabetical-index)
+
+## Video and animated images
+
+Pass the same `video` to `tre.loadHud(video)` or `tre.loadModel(texture=video, lit=False)`. `tre.flip()` advances playback once per frame across all views. See [Texture sources](#texture-sources) for `video.size()` and `video.unload()`. Install `ffmpeg` and `ffprobe` on PATH for file playback and external soundtracks.
+
+| Call | What it does |
+| --- | --- |
+| <a name="video-duration"></a>`video.duration()` | Returns the length of the clip in seconds. |
+| <a name="video-fps"></a>`video.fps()` | Returns the sampling rate in frames per second. GIF and APNG files are sampled at 50 Hz. |
+| <a name="video-hasaudio"></a>`video.hasAudio()` | Reports whether a soundtrack is configured, including an external one. |
+| <a name="tre-loadanimation"></a>`tre.loadAnimation(path, alpha=True, audio=True, sound="")`<br>`tre.loadAnimation(frames, fps=12.0, sound="", alpha=True)` | Opens an animated file or a list of equal-sized image paths as a `Video`. Sequences accept up to 240 FPS and 256 MiB of decoded frames. Silent image sequences need no FFmpeg. |
+| <a name="tre-loadvideo"></a>`tre.loadVideo(path, alpha=True, audio=True, sound="")` | Opens a local video on its first frame. Set `alpha=False` to force opacity or `audio=False` for silence. With audio enabled, `sound` can replace the soundtrack with another file. |
+| <a name="video-looping"></a>`video.looping()` | Returns the current loop setting. |
+| <a name="video-pause"></a>`video.pause()` | Freezes playback and its audio at the current time. |
+| <a name="video-paused"></a>`video.paused()` | Reports whether playback is paused. |
+| <a name="video-play"></a>`video.play(loop=False, volume=None)` | Starts from the current seek point. Playing again while active, paused or finished restarts the clip. Set `loop=True` to repeat. Omit volume to keep its current value. |
+| <a name="video-playing"></a>`video.playing()` | Reports whether the playback clock is running. |
+| <a name="video-resume"></a>`video.resume()` | Continues paused playback at the saved time. |
+| <a name="video-seek"></a>`video.seek(seconds)` | Displays the frame at a position from zero through the clip duration. Preserves playback or pause state until the end. Seeking a file may reopen the decoder. |
+| <a name="video-stop"></a>`video.stop()` | Stops playback, clears looping and returns to the first frame. |
+| <a name="video-time"></a>`video.time()` | Returns the current playback position in seconds. |
+| <a name="video-volume"></a>`video.volume()`<br>`video.volume(volume)` | Reads or sets the soundtrack gain from 0 to 1. The master volume also applies. |
+
+[Categories](#categories) · [A–Z](#alphabetical-index)
+
+## Windows and displays
+
+Monitor indices start at zero. Windowed preferences survive fullscreen changes. The desktop environment can restrict placement, focus, opacity or exclusive modes. Use `tre.start()` for the first window and `tre.createWindow()` for additional views. Draw each view before calling `tre.flip()` once for all of them.
+
+| Call | What it does |
+| --- | --- |
+| <a name="tre-closewindow"></a>`tre.closeWindow(window)` | Closes the given window ID. Closing the selected window selects another open one. Closing the last window shuts down the engine. |
+| <a name="tre-createwindow"></a>`tre.createWindow(width=960, height=540, title="TheRottenEngine", resizable=False, monitor=0, bordered=True)` | Creates an additional window after `tre.start()` and returns its ID. Leaves the previous window selected. Both windows need compatible OpenGL contexts. |
+| <a name="tre-currentwindow"></a>`tre.currentWindow()` | Returns the selected window’s ID. Save it before switching views. |
 | <a name="tre-displaymodes"></a>`tre.displayModes(monitor=-1)` | Lists supported `(width, height, refresh_hz)` triples for a monitor. The default `-1` selects the window’s current monitor. |
 | <a name="tre-monitorcount"></a>`tre.monitorCount()` | Returns the number of displays reported by SDL. |
 | <a name="tre-togglefullscreen"></a>`tre.toggleFullscreen()` | Switches between the saved windowed state and the last fullscreen mode, initially desktop fullscreen. F11 and Alt+Enter do the same. |
+| <a name="tre-usewindow"></a>`tre.useWindow(window)` | Selects a window by ID for drawing, input, camera, background, resolution and window controls. A closed ID raises an error. |
 | <a name="tre-windowalwaysontop"></a>`tre.windowAlwaysOnTop(on)` | Requests or clears placement above other windows. |
 | <a name="tre-windowaspect"></a>`tre.windowAspect(ratio=0.0)` | Locks the windowed width-to-height ratio, for example `16/9`. Call without arguments to unlock it. |
 | <a name="tre-windowbordered"></a>`tre.windowBordered()`<br>`tre.windowBordered(on)` | Reads or changes the border preference used in windowed mode. |
 | <a name="tre-windowcenter"></a>`tre.windowCenter()` | Centers a windowed game on its current monitor. |
 | <a name="tre-windowcolor"></a>`tre.windowColor(color=(0.0, 0.0, 0.0))` | Sets the RGB background used at the next frame clear. Calling it without arguments resets the color to black. |
 | <a name="tre-windowfocus"></a>`tre.windowFocus()` | Raises the game window and requests input focus. |
+| <a name="tre-windowfocused"></a>`tre.windowFocused()` | Reports whether the selected window has keyboard focus. |
 | <a name="tre-windowhide"></a>`tre.windowHide()` | Hides the window while keeping its resources alive. |
 | <a name="tre-windowicon"></a>`tre.windowIcon(path)` | Loads an image from the supplied path and uses it as the window icon. |
 | <a name="tre-windowlimits"></a>`tre.windowLimits(minimum=(1, 1), maximum=(16384, 16384))` | Sets minimum and maximum windowed sizes as width-height pairs. Calling it with no arguments restores the defaults. |
@@ -274,12 +358,14 @@ Monitor indices start at zero. Windowed preferences survive fullscreen changes. 
 | <a name="tre-windowmode"></a>`tre.windowMode()`<br>`tre.windowMode(mode, width=0, height=0, refresh=0)` | Returns the current mode or selects `windowed`, desktop `fullscreen`, `borderless` or `exclusive`. Only exclusive mode accepts a display resolution and refresh rate in Hz. |
 | <a name="tre-windowmonitor"></a>`tre.windowMonitor()`<br>`tre.windowMonitor(index)` | Returns the current monitor index or moves the window to a specified display. |
 | <a name="tre-windowopacity"></a>`tre.windowOpacity()`<br>`tre.windowOpacity(value)` | Reads or sets the entire window’s opacity, including the HUD, from 0 to 1. |
+| <a name="tre-windowopen"></a>`tre.windowOpen(window)` | Returns whether an ID still belongs to an open window. |
 | <a name="tre-windowposition"></a>`tre.windowPosition()`<br>`tre.windowPosition(x, y)` | Returns the window’s desktop coordinates. Set the position in windowed mode with separate X and Y values. |
 | <a name="tre-windowresizable"></a>`tre.windowResizable()`<br>`tre.windowResizable(on)` | Reads or sets whether users can resize the window manually. Fullscreen switching remains available either way. |
 | <a name="tre-windowrestore"></a>`tre.windowRestore()` | Restores a minimized or maximized window. |
+| <a name="tre-windows"></a>`tre.windows()` | Returns the open window IDs in creation order, or an empty list after shutdown. |
 | <a name="tre-windowshow"></a>`tre.windowShow()` | Shows a hidden window. |
 | <a name="tre-windowsize"></a>`tre.windowSize()`<br>`tre.windowSize(width, height)` | Returns the window dimensions. Resizes a window even if manual resizing is disabled, or requests a supported exclusive mode. Use `setResolution()` for the internal image. |
-| <a name="tre-windowtitle"></a>`tre.windowTitle(title)` | Changes the title bar text. Pass the string positionally. |
+| <a name="tre-windowtitle"></a>`tre.windowTitle()`<br>`tre.windowTitle(title)` | Reads the selected window’s title or sets it with one positional string. |
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
 
@@ -308,27 +394,27 @@ Find a call by its name, ignoring the module or object prefix. Each link jumps t
 
 | Letter | Functions and methods |
 | --- | --- |
-| **A** | [`model.addAnimation`](#model-addanimation) · [`model.addPhysics`](#model-addphysics) · [`model.animationAuto`](#model-animationauto) · [`model.animationLength`](#model-animationlength) · [`model.animations`](#model-animations) · [`model.animationSpeed`](#model-animationspeed) · [`model.animationTime`](#model-animationtime) · [`model.applyImpulse`](#model-applyimpulse) · [`model.axes`](#model-axes) |
+| **A** | [`model.addAnimation`](#model-addanimation) · [`model.animationAuto`](#model-animationauto) · [`model.animationLength`](#model-animationlength) · [`model.animations`](#model-animations) · [`model.animationSpeed`](#model-animationspeed) · [`model.animationTime`](#model-animationtime) · [`hud.addPhysics`](#hud-addphysics) · [`hud.applyImpulse`](#hud-applyimpulse) · [`model.attachmentRotation`](#model-attachmentrotation) · [`model.attachTo`](#model-attachto) · [`model.axes`](#model-axes) · [`model.addPhysics`](#model-addphysics) · [`model.applyImpulse`](#model-applyimpulse) |
 | **B** | [`model.bones`](#model-bones) |
-| **C** | [`model.castShadow`](#model-castshadow) · [`model.collidesWith`](#model-collideswith) · [`model.collision`](#model-collision) · [`hud.color`](#hud-color) · [`model.color`](#model-color) · [`model.currentAnimation`](#model-currentanimation) |
-| **D** | [`deltaTime`](#tre-deltatime) · [`displayModes`](#tre-displaymodes) · [`sound.duration`](#sound-duration) |
-| **F** | [`flip`](#tre-flip) · [`model.force`](#model-force) · [`camera.fov`](#camera-fov) |
-| **G** | [`getGravity`](#tre-getgravity) · [`getMasterVolume`](#tre-getmastervolume) · [`gpuName`](#tre-gpuname) · [`model.gravity`](#model-gravity) |
-| **H** | [`model.hasPhysics`](#model-hasphysics) |
-| **I** | [`hud.imageSize`](#hud-imagesize) · [`model.isAnimationPlaying`](#model-isanimationplaying) · [`model.isGrounded`](#model-isgrounded) · [`isSoundPaused`](#tre-issoundpaused) · [`isSoundPlaying`](#tre-issoundplaying) |
+| **C** | [`model.currentAnimation`](#model-currentanimation) · [`hud.color`](#hud-color) · [`hud.collidesWith`](#hud-collideswith) · [`hud.collision`](#hud-collision) · [`model.castShadow`](#model-castshadow) · [`model.color`](#model-color) · [`model.collidesWith`](#model-collideswith) · [`model.collision`](#model-collision) · [`closeWindow`](#tre-closewindow) · [`createWindow`](#tre-createwindow) · [`currentWindow`](#tre-currentwindow) |
+| **D** | [`sound.duration`](#sound-duration) · [`deltaTime`](#tre-deltatime) · [`model.detach`](#model-detach) · [`video.duration`](#video-duration) · [`displayModes`](#tre-displaymodes) |
+| **F** | [`camera.fov`](#camera-fov) · [`flip`](#tre-flip) · [`hud.force`](#hud-force) · [`model.force`](#model-force) · [`text.font`](#text-font) · [`video.fps`](#video-fps) |
+| **G** | [`getMasterVolume`](#tre-getmastervolume) · [`gpuName`](#tre-gpuname) · [`getGravity2D`](#tre-getgravity2d) · [`hud.gravity`](#hud-gravity) · [`getGravity`](#tre-getgravity) · [`model.gravity`](#model-gravity) |
+| **H** | [`hud.hasPhysics`](#hud-hasphysics) · [`model.hasPhysics`](#model-hasphysics) · [`video.hasAudio`](#video-hasaudio) |
+| **I** | [`model.isAnimationPlaying`](#model-isanimationplaying) · [`isSoundPaused`](#tre-issoundpaused) · [`isSoundPlaying`](#tre-issoundplaying) · [`hud.imageSize`](#hud-imagesize) · [`hud.isGrounded`](#hud-isgrounded) · [`model.isAttached`](#model-isattached) · [`model.isGrounded`](#model-isgrounded) |
 | **K** | [`keyDown`](#tre-keydown) · [`keyPressed`](#tre-keypressed) |
-| **L** | [`model.lighting`](#model-lighting) · [`loadHud`](#tre-loadhud) · [`loadLighting`](#tre-loadlighting) · [`loadModel`](#tre-loadmodel) · [`loadSound`](#tre-loadsound) |
-| **M** | [`monitorCount`](#tre-monitorcount) · [`mouseBTDown`](#tre-mousebtdown) · [`mouseBTPressed`](#tre-mousebtpressed) · [`mouseCap`](#tre-mousecap) · [`mouseGrab`](#tre-mousegrab) · [`mousePos`](#tre-mousepos) · [`mousePosXY`](#tre-mouseposxy) · [`mouseScroll`](#tre-mousescroll) · [`hud.move`](#hud-move) · [`model.move`](#model-move) |
+| **L** | [`loadSound`](#tre-loadsound) · [`loadLighting`](#tre-loadlighting) · [`loadHud`](#tre-loadhud) · [`model.lighting`](#model-lighting) · [`loadModel`](#tre-loadmodel) · [`loadFont`](#tre-loadfont) · [`loadText`](#tre-loadtext) · [`loadAnimation`](#tre-loadanimation) · [`loadVideo`](#tre-loadvideo) · [`video.looping`](#video-looping) |
+| **M** | [`hud.move`](#hud-move) · [`mouseBTDown`](#tre-mousebtdown) · [`mouseBTPressed`](#tre-mousebtpressed) · [`mouseCap`](#tre-mousecap) · [`mouseGrab`](#tre-mousegrab) · [`mousePos`](#tre-mousepos) · [`mousePosXY`](#tre-mouseposxy) · [`mouseScroll`](#tre-mousescroll) · [`model.move`](#model-move) · [`monitorCount`](#tre-monitorcount) |
 | **N** | [`model.nodeParent`](#model-nodeparent) · [`model.nodePosition`](#model-nodeposition) · [`model.nodes`](#model-nodes) |
 | **O** | [`hud.opacity`](#hud-opacity) |
-| **P** | [`model.pauseAnimation`](#model-pauseanimation) · [`pauseSound`](#tre-pausesound) · [`camera.pitch`](#camera-pitch) · [`hud.pivot`](#hud-pivot) · [`model.playAnimation`](#model-playanimation) · [`playSound`](#tre-playsound) · [`hud.points`](#hud-points) · [`camera.pos`](#camera-pos) · [`hud.pos`](#hud-pos) · [`model.pos`](#model-pos) |
+| **P** | [`model.pauseAnimation`](#model-pauseanimation) · [`model.playAnimation`](#model-playanimation) · [`pauseSound`](#tre-pausesound) · [`playSound`](#tre-playsound) · [`camera.pitch`](#camera-pitch) · [`camera.point`](#camera-point) · [`camera.pos`](#camera-pos) · [`hud.pivot`](#hud-pivot) · [`hud.points`](#hud-points) · [`hud.pos`](#hud-pos) · [`model.point`](#model-point) · [`model.pos`](#model-pos) · [`video.pause`](#video-pause) · [`video.paused`](#video-paused) · [`video.play`](#video-play) · [`video.playing`](#video-playing) |
 | **Q** | [`quit`](#tre-quit) |
-| **R** | [`model.receiveShadow`](#model-receiveshadow) · [`model.removePhysics`](#model-removephysics) · [`hud.render`](#hud-render) · [`model.render`](#model-render) · [`renderHuds`](#tre-renderhuds) · [`model.renderInstances`](#model-renderinstances) · [`renderScene`](#tre-renderscene) · [`renderStats`](#tre-renderstats) · [`model.resetHierarchy`](#model-resethierarchy) · [`model.resetMesh`](#model-resetmesh) · [`model.resetNode`](#model-resetnode) · [`resolution`](#tre-resolution) · [`model.resumeAnimation`](#model-resumeanimation) · [`resumeSound`](#tre-resumesound) · [`camera.rotate`](#camera-rotate) · [`hud.rotate`](#hud-rotate) · [`model.rotate`](#model-rotate) · [`hud.rotation`](#hud-rotation) · [`model.rotation`](#model-rotation) · [`running`](#tre-running) |
-| **S** | [`model.scale`](#model-scale) · [`setFPS`](#tre-setfps) · [`setGPU`](#tre-setgpu) · [`setGpuSkinning`](#tre-setgpuskinning) · [`setGravity`](#tre-setgravity) · [`setHudBatching`](#tre-sethudbatching) · [`setInstancing`](#tre-setinstancing) · [`setLighting`](#tre-setlighting) · [`setMasterVolume`](#tre-setmastervolume) · [`model.setMesh`](#model-setmesh) · [`setMouseCap`](#tre-setmousecap) · [`setMouseGrab`](#tre-setmousegrab) · [`model.setNode`](#model-setnode) · [`model.setNodeParent`](#model-setnodeparent) · [`setPhysicsAuto`](#tre-setphysicsauto) · [`setResolution`](#tre-setresolution) · [`setShade`](#tre-setshade) · [`setSmoothing`](#tre-setsmoothing) · [`setSoundVolume`](#tre-setsoundvolume) · [`model.setVertex`](#model-setvertex) · [`model.setVertices`](#model-setvertices) · [`setWireframe`](#tre-setwireframe) · [`hud.size`](#hud-size) · [`hud.smooth`](#hud-smooth) · [`model.smooth`](#model-smooth) · [`smoothing`](#tre-smoothing) · [`start`](#tre-start) · [`stepPhysics`](#tre-stepphysics) · [`stop`](#tre-stop) · [`stopAllSounds`](#tre-stopallsounds) · [`model.stopAnimation`](#model-stopanimation) · [`stopSound`](#tre-stopsound) |
-| **T** | [`hud.thickness`](#hud-thickness) · [`toggleFullscreen`](#tre-togglefullscreen) · [`hud.transparent`](#hud-transparent) · [`model.transparent`](#model-transparent) · [`model.triangles`](#model-triangles) |
-| **U** | [`hud.unload`](#hud-unload) · [`model.unload`](#model-unload) · [`sound.unload`](#sound-unload) · [`model.updateAnimation`](#model-updateanimation) |
-| **V** | [`model.velocity`](#model-velocity) · [`ver`](#tre-ver) · [`model.vertices`](#model-vertices) |
-| **W** | [`windowAlwaysOnTop`](#tre-windowalwaysontop) · [`windowAspect`](#tre-windowaspect) · [`windowBordered`](#tre-windowbordered) · [`windowCenter`](#tre-windowcenter) · [`windowColor`](#tre-windowcolor) · [`windowFocus`](#tre-windowfocus) · [`windowHide`](#tre-windowhide) · [`windowIcon`](#tre-windowicon) · [`windowLimits`](#tre-windowlimits) · [`windowMaximize`](#tre-windowmaximize) · [`windowMinimize`](#tre-windowminimize) · [`windowMode`](#tre-windowmode) · [`windowMonitor`](#tre-windowmonitor) · [`windowOpacity`](#tre-windowopacity) · [`windowPosition`](#tre-windowposition) · [`windowResizable`](#tre-windowresizable) · [`windowRestore`](#tre-windowrestore) · [`windowShow`](#tre-windowshow) · [`windowSize`](#tre-windowsize) · [`windowTitle`](#tre-windowtitle) |
+| **R** | [`model.resumeAnimation`](#model-resumeanimation) · [`resumeSound`](#tre-resumesound) · [`camera.rotate`](#camera-rotate) · [`running`](#tre-running) · [`renderScene`](#tre-renderscene) · [`renderStats`](#tre-renderstats) · [`resolution`](#tre-resolution) · [`hud.render`](#hud-render) · [`renderHuds`](#tre-renderhuds) · [`hud.renderInstances`](#hud-renderinstances) · [`hud.rotate`](#hud-rotate) · [`hud.rotation`](#hud-rotation) · [`hud.removePhysics`](#hud-removephysics) · [`model.resetMesh`](#model-resetmesh) · [`model.receiveShadow`](#model-receiveshadow) · [`model.render`](#model-render) · [`model.renderInstances`](#model-renderinstances) · [`model.rotate`](#model-rotate) · [`model.rotation`](#model-rotation) · [`model.removePhysics`](#model-removephysics) · [`model.resetHierarchy`](#model-resethierarchy) · [`model.resetNode`](#model-resetnode) · [`video.resume`](#video-resume) |
+| **S** | [`model.stopAnimation`](#model-stopanimation) · [`setMasterVolume`](#tre-setmastervolume) · [`setSoundVolume`](#tre-setsoundvolume) · [`stopAllSounds`](#tre-stopallsounds) · [`stopSound`](#tre-stopsound) · [`setFPS`](#tre-setfps) · [`start`](#tre-start) · [`stop`](#tre-stop) · [`setGPU`](#tre-setgpu) · [`setGpuSkinning`](#tre-setgpuskinning) · [`setHudBatching`](#tre-sethudbatching) · [`setInstancing`](#tre-setinstancing) · [`setLighting`](#tre-setlighting) · [`setResolution`](#tre-setresolution) · [`setShade`](#tre-setshade) · [`setSmoothing`](#tre-setsmoothing) · [`setWireframe`](#tre-setwireframe) · [`smoothing`](#tre-smoothing) · [`hud.size`](#hud-size) · [`hud.smooth`](#hud-smooth) · [`setGravity2D`](#tre-setgravity2d) · [`setPhysicsAuto2D`](#tre-setphysicsauto2d) · [`stepPhysics2D`](#tre-stepphysics2d) · [`setMouseCap`](#tre-setmousecap) · [`setMouseGrab`](#tre-setmousegrab) · [`model.setMesh`](#model-setmesh) · [`model.setVertex`](#model-setvertex) · [`model.setVertices`](#model-setvertices) · [`model.scale`](#model-scale) · [`model.smooth`](#model-smooth) · [`setGravity`](#tre-setgravity) · [`setPhysicsAuto`](#tre-setphysicsauto) · [`stepPhysics`](#tre-stepphysics) · [`model.setNode`](#model-setnode) · [`model.setNodeParent`](#model-setnodeparent) · [`font.size`](#font-size) · [`source.size`](#source-size) · [`video.seek`](#video-seek) · [`video.stop`](#video-stop) |
+| **T** | [`hud.thickness`](#hud-thickness) · [`hud.transparent`](#hud-transparent) · [`model.triangles`](#model-triangles) · [`model.transparent`](#model-transparent) · [`text.text`](#text-text) · [`video.time`](#video-time) · [`toggleFullscreen`](#tre-togglefullscreen) |
+| **U** | [`model.updateAnimation`](#model-updateanimation) · [`sound.unload`](#sound-unload) · [`hud.unload`](#hud-unload) · [`model.unload`](#model-unload) · [`source.unload`](#source-unload) · [`useWindow`](#tre-usewindow) |
+| **V** | [`ver`](#tre-ver) · [`hud.velocity`](#hud-velocity) · [`model.vertices`](#model-vertices) · [`model.velocity`](#model-velocity) · [`video.volume`](#video-volume) |
+| **W** | [`windowAlwaysOnTop`](#tre-windowalwaysontop) · [`windowAspect`](#tre-windowaspect) · [`windowBordered`](#tre-windowbordered) · [`windowCenter`](#tre-windowcenter) · [`windowColor`](#tre-windowcolor) · [`windowFocus`](#tre-windowfocus) · [`windowFocused`](#tre-windowfocused) · [`windowHide`](#tre-windowhide) · [`windowIcon`](#tre-windowicon) · [`windowLimits`](#tre-windowlimits) · [`windowMaximize`](#tre-windowmaximize) · [`windowMinimize`](#tre-windowminimize) · [`windowMode`](#tre-windowmode) · [`windowMonitor`](#tre-windowmonitor) · [`windowOpacity`](#tre-windowopacity) · [`windowOpen`](#tre-windowopen) · [`windowPosition`](#tre-windowposition) · [`windowResizable`](#tre-windowresizable) · [`windowRestore`](#tre-windowrestore) · [`windows`](#tre-windows) · [`windowShow`](#tre-windowshow) · [`windowSize`](#tre-windowsize) · [`windowTitle`](#tre-windowtitle) |
 | **Y** | [`camera.yaw`](#camera-yaw) |
 
 [Categories](#categories) · [Back to the README](README.md)
