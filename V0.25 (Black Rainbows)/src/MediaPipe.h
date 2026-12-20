@@ -19,6 +19,7 @@ struct MediaPipe {
     std::mutex mutex;
     std::condition_variable ready;
     std::deque<Image> queue;
+    std::vector<Image> recycled;
     std::thread worker;
     MediaPipe(std::intptr_t fd,int w,int h,bool a,audio::Feed* audio)
         :descriptor(fd),width(w),height(h),alpha(a),feed(audio),worker(&MediaPipe::run,this) {}

@@ -307,6 +307,28 @@ def hud(path):
     batched, s = capture()
     compare(direct, batched)
     assert s["hudDraws"] == 3, s
+    positions=[(4,7),(40,23),(68,31),(130,66)]
+    angles=[0,35,90,270]
+    sizes=[(45,22),(36,37),(30,70),(21,28)]
+    tints=[(255,124,52),(45,220,60),(241,80,90),(185,68,222)]
+    opacity=[1,.6,.3,1]
+    pivots=[(.5,.5),(0,0),(1,.5),(.2,.3)]
+    be.setHudBatching(False)
+    for obj in [image,shapes[0],shapes[2],shapes[3],shapes[4]]:
+        def state():
+            return obj.pos(),obj.rotation(),obj.size(),obj.color(),obj.opacity(),obj.pivot()
+        original=state()
+        obj.renderInstances(positions,angles,sizes,tints,opacity,pivots=pivots)
+        instanced, stats=capture()
+        assert state()==original and stats["hudDraws"]==1 and stats["hudItems"]==4,stats
+        for i,pos in enumerate(positions):
+            obj.render(pos=pos,size=sizes[i],rotation=angles[i],color=tints[i],
+                       opacity=opacity[i],pivot=pivots[i])
+        compare(instanced,capture()[0])
+        obj.render(pos=original[0],rotation=original[1],size=original[2],color=original[3],
+                   opacity=original[4],pivot=original[5])
+        capture()
+    be.setHudBatching(True)
     image.render()
     image.unload()
     shapes[0].render(pos=(5,5), color=(255,0,0))
@@ -316,6 +338,21 @@ def hud(path):
     assert s["hudDraws"] == 2, s
     row = data[100*W*4:101*W*4]
     assert row[10*4] == 255 and row[110*4+1] == 255
+    sprite=be.loadHud("square",size=(15,10),pos=(3,2))
+    sprite.addPhysics("static")
+    sprite.renderInstances([])
+    for opts in (dict(rotations=[0]),dict(rotations=[0,361]),dict(scales=[(1,1),(0,1)]),
+                 dict(sizes=[(1,2)]*2,scales=[(1,1)]*2),dict(opacities=[1,float("nan")])):
+        try: sprite.renderInstances([(0,0),(20,5)],**opts)
+        except ValueError: pass
+        else: raise AssertionError(opts)
+    sprite.renderInstances([(4,5),(-500,1),(50,7)],scales=[(2,1)]*3)
+    _,s=capture()
+    assert s["hudDraws"]==1 and s["hudItems"]==2 and sprite.pos()==(3,2) and sprite.hasPhysics(),s
+    sprite.renderInstances([(5,5)]*4097)
+    _,s=capture()
+    assert s["hudDraws"]==2 and s["hudItems"]==4097,s
+    print("HUD_INSTANCES_OK")
     be.renderHuds([shapes[1]] * 4097)
     _, s = capture()
     assert s["hudDraws"] == 2 and s["hudItems"] == 4097, s

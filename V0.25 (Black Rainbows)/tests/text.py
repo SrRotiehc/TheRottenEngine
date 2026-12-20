@@ -47,7 +47,7 @@ label.text("A")
 hud.size(32,32)
 label.font(be.loadFont(str(path),32))
 assert hud.size()==(32,32)
-be.renderHuds([hud])
+hud.renderInstances([(0,0),(96,30)],rotations=[0,45])
 assert max(capture()[::4])>128
 be.quit()
 print("TEXT_OK")

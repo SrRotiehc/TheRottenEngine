@@ -4,6 +4,7 @@ Development changes since [V0.20](../V0.20%20(宇宙ステーションのレベ�
 
 ## New features
 
+- Draw [HUD instances](README.md#hud-instances) from one source with per-copy positions, angles, sizes, scales, pivots, colors and opacity.
 - Stream [video and image animations](README.md#video-and-animated-images) with audio, alpha, looping, pause, volume and seeking. Share a source across HUDs and 3D materials.
 - Simulate [HUD physics](README.md#2d-physics) in pixels with oriented boxes and circles.
 - Draw independent camera views in [multiple windows](README.md#multiple-windows) with shared assets and a single simulation clock.

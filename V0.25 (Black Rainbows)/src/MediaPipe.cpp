@@ -46,9 +46,13 @@ void MediaPipe::run() noexcept {
                 std::unique_lock<std::mutex> lock(mutex);
                 ready.wait(lock,[&](){return stop || queue.size()<limit;});
                 if (stop) break;
-                lock.unlock();
                 Image frame;
-                frame.allocate(width,height,8192);
+                if (!recycled.empty()) {
+                    frame=std::move(recycled.back());
+                    recycled.pop_back();
+                }
+                lock.unlock();
+                if (frame.rgba.empty()) frame.allocate(width,height,8192);
                 if (readBytes(frame.rgba.data(),frame.rgba.size())!=frame.rgba.size()) break;
                 if (!alpha) for (std::size_t i=3;i<frame.rgba.size();i+=4) frame.rgba[i]=255;
                 lock.lock();
@@ -73,8 +77,15 @@ std::size_t MediaPipe::take(Image& result,std::size_t count) {
     std::unique_lock<std::mutex> lock(mutex);
     auto n=std::min(count,queue.size());
     if (n) {
-        result=std::move(queue[n-1]);
-        while (count-- && !queue.empty()) queue.pop_front();
+        // Return the last uploaded buffer and any skipped frames to the
+        // reader. No large allocation or zero fill in steady playback.
+        if (!result.rgba.empty()) recycled.push_back(std::move(result));
+        for (std::size_t i=1;i<n;++i) {
+            recycled.push_back(std::move(queue.front()));
+            queue.pop_front();
+        }
+        result=std::move(queue.front());
+        queue.pop_front();
         lock.unlock();
         ready.notify_one();
     }

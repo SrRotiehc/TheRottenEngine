@@ -36,6 +36,9 @@ def check(source):
     for draw in (hud,model):
         v=pixel(draw)
         assert 115<v[0]<140 and v[1]<8 and v[2]<8,v
+    hud.renderInstances([(0,0),(50,0)], sizes=[(40,40)]*2)
+    be.flip()
+    assert be.renderStats()["hudItems"]==2
     source.seek(.6)
     for draw in (hud,model):
         v=pixel(draw)
@@ -73,6 +76,7 @@ with tempfile.TemporaryDirectory() as tmp:
     mov=root/"alpha.mov"
     mp4=root/"opaque.mp4"
     gif=root/"sample.gif"
+    apng=root/"sprite.apng"
     tone=root/"sound.wav"
     cmd=["ffmpeg","-v","error","-nostdin","-filter_threads","1"]
     subprocess.run(cmd+["-f","lavfi","-i","sine=frequency=440:duration=1",str(tone)],check=True)
@@ -80,6 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(stream+["-i",str(tone),"-c:v","qtrle","-pix_fmt","argb","-c:a","pcm_s16le",str(mov)],check=True)
     subprocess.run(stream+["-c:v","mpeg4","-pix_fmt","yuv420p",str(mp4)],check=True)
     subprocess.run(stream+[str(gif)],check=True)
+    subprocess.run(stream+["-f","apng","-plays","1",str(apng)],check=True)
     be.start(96,96)
     be.setFPS(0)
     be.windowColor((0,0,0))
@@ -92,16 +97,18 @@ with tempfile.TemporaryDirectory() as tmp:
     opaque=be.loadVideo(str(mov),alpha=False,audio=False)
     assert not opaque.hasAudio() and pixel(be.loadHud(opaque,size=(96,96)))==(255,0,0)
     opaque.unload()
-    for file in [mp4,gif]:
+    for file in [mp4,gif,apng]:
         video=be.loadVideo(str(file))
         assert not video.hasAudio()
-        assert pixel(be.loadModel("plane",texture=video,lit=False))[0]>200
+        red=pixel(be.loadModel("plane",texture=video,lit=False))[0]
+        assert 115<red<140 if file==apng else red>200, (file,red)
         video.play()
         video.seek(.7)
         assert pixel(be.loadHud(video,size=(96,96)))[1]>200
         video.unload()
-    video=be.loadVideo(str(mov))
-    video.play()
+    animated=be.loadAnimation(str(apng),sound=str(tone))
+    assert animated.hasAudio()
+    animated.play()
     be.quit()
-    assert not video.playing()
+    assert not animated.playing()
     print("MEDIA_OK",sys.version.split()[0])

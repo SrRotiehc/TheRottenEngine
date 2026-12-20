@@ -1614,6 +1614,57 @@ public:
     Hud& operator=(const Hud&)=delete;
     ~Hud(){ unload(); }
 
+    void renderInstances(const blue::HudPoints& positions,
+                         const std::optional<std::vector<double>>& rotations,
+                         const std::optional<blue::HudPoints>& sizes,
+                         const std::optional<std::vector<Color>>& colors,
+                         const std::optional<std::vector<double>>& opacities,
+                         const std::optional<blue::HudPoints>& scales,
+                         const std::optional<blue::HudPoints>& pivots) {
+        requireGL();
+        const auto count=positions.size();
+        auto validate=[count](const auto& values,const char* name) {
+            if (values && values->size()!=count)
+                throw py::value_error((std::string("TRE hud.renderInstances() needs one entry in ")+name+" per position.").c_str());
+        };
+        validate(rotations,"rotations");
+        validate(sizes,"sizes");
+        validate(colors,"colors");
+        validate(opacities,"opacities");
+        validate(scales,"scales");
+        validate(pivots,"pivots");
+        if (sizes && scales) throw py::value_error("TRE hud.renderInstances() accepts either sizes or scales.");
+        if (!count) return;
+        refresh();
+        if (!data.texture && data.shape==blue::HudShape::Image)
+            throw std::runtime_error("TRE cannot render instances of an unloaded HUD.");
+        Hud_set copy=data;
+        // Check the entire call before any instance reaches the GPU.
+        for (std::size_t i=0;i<count;++i) {
+            hudPixels(positions[i]);
+            if (rotations) checkAngle((*rotations)[i],"rotation");
+            if (sizes) hudPixels((*sizes)[i],true);
+            if (colors) checkColor((*colors)[i]);
+            if (opacities) hudOpacity((*opacities)[i]);
+            if (pivots) copy.setPivot((*pivots)[i]);
+            if (scales) for (int k=0;k<2;++k) {
+                double n=(*scales)[i][k];
+                if (!(n>0 && std::isfinite(n) && data.size[k]*n<=std::numeric_limits<float>::max()))
+                    throw py::value_error("TRE HUD scale factors must be positive and produce finite pixel sizes.");
+            }
+        }
+        for (std::size_t i=0;i<count;++i) {
+            copy.pos=positions[i];
+            if (rotations) copy.rot=(*rotations)[i]==360?0:(*rotations)[i];
+            if (sizes) copy.size=(*sizes)[i];
+            if (scales) for (int k=0;k<2;++k) copy.size[k]=data.size[k]*(*scales)[i][k];
+            if (pivots) copy.pivot=(*pivots)[i];
+            if (colors) copy.color=(*colors)[i];
+            if (opacities) copy.opacity=hudOpacity((*opacities)[i]);
+            drawHud(copy,true);
+        }
+        if (!hudBatching) flushHud();
+    }
     void render(){ refresh(); drawHud(data); }
 
     //Frees the image from the GPU (only possible while the OpenGL context exists). After this the HUD is not drawn anymore
@@ -2935,6 +2986,11 @@ NB_MODULE(tre,m){
              py::arg("pos")=py::none(),py::arg("size")=py::none(),py::arg("rotation")=py::none(),
              py::arg("opacity")=py::none(),py::arg("transparent")=py::none(),py::arg("color")=py::none(),
              py::arg("points").none()=py::none(),py::arg("thickness")=py::none(),py::arg("pivot")=py::none())
+        .def("renderInstances",&Hud::renderInstances,py::arg("positions"),
+             py::arg("rotations")=py::none(),py::arg("sizes")=py::none(),
+             py::arg("colors")=py::none(),py::arg("opacities")=py::none(),py::kw_only(),
+             py::arg("scales")=py::none(),py::arg("pivots")=py::none(),
+             "Batch copies of one HUD in pixel coordinates without changing its transform or physics.")
         .def("unload",&Hud::unload);
 
     m.def("renderHuds",[](const std::vector<std::shared_ptr<Hud>>& items) {

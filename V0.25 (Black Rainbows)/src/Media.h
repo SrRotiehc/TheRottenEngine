@@ -83,6 +83,7 @@ struct Video:Canvas {
     Clock::time_point epoch,pausedAt;
     std::unique_ptr<blue::audio::Feed> feed;
     Process video,sound;
+    blue::Image staging;
 
     void probe(const std::string& path,bool audio) {
         file=localFile(path);
@@ -116,6 +117,19 @@ struct Video:Canvas {
             }
         }
         if (!(length>0)) length=rateOf(field(info["format"],"duration"));
+        // Some APNG demuxers only expose per-packet durations. Count the
+        // delays without expanding the animation into a list of RGBA frames.
+        if (animatedImage && !(length>0)) {
+            Args delays{cmd.front(),"-v","error","-protocol_whitelist","file,pipe",
+                        "-select_streams","v:0","-show_entries","packet=duration_time",
+                        "-of","csv=p=0",file};
+            auto scan=sp.attr("run")(delays,py::arg("stdin")=sp.attr("DEVNULL"),
+                py::arg("stdout")=sp.attr("PIPE"),py::arg("stderr")=sp.attr("DEVNULL"),
+                py::arg("timeout")=15,py::arg("creationflags")=flags);
+            std::istringstream rows(py::cast<std::string>(scan.attr("stdout").attr("decode")("ascii")));
+            std::string line;
+            while (std::getline(rows,line)) length+=rateOf(line);
+        }
         if (width<1 || height<1 || width>8192 || height>8192 ||
             unsigned(std::max(width,height))>textureLimit())
             throw std::runtime_error("TRE video needs a visual track with dimensions in 1..8192.");
@@ -162,9 +176,8 @@ struct Video:Canvas {
             double snapped=std::floor(time*fps+1e-7)/fps;
             frameOffset=time-snapped;
             video.open(command(false,snapped),width,height,alpha);
-            blue::Image first;
-            video.pipe->take(first,1);
-            publish(first);
+            video.pipe->take(staging,1);
+            publish(staging);
             index=0;
         }
     }
@@ -216,9 +229,8 @@ struct Video:Canvas {
             if (video.pipe->failed) throw std::runtime_error("TRE video reader failed.");
             auto desired=std::uint64_t((elapsed+frameOffset)*fps+1e-7);
             if (desired>index) {
-                blue::Image next;
-                auto n=video.pipe->take(next,std::size_t(desired-index));
-                if (n) { publish(next); index+=n; }
+                auto n=video.pipe->take(staging,std::size_t(desired-index));
+                if (n) { publish(staging); index+=n; }
             }
         }
         if (end) { active=false; silence(); video.reset(); }
@@ -252,6 +264,7 @@ struct Video:Canvas {
         silence();
         video.reset();
         frames.clear();
+        staging={};
         Canvas::unload();
     }
     ~Video() override { videos.erase(this); unload(); }
@@ -273,14 +286,19 @@ void bind(py::module_& m) {
         .def("looping",[](Video& v){return v.loops;})
         .def("hasAudio",[](Video& v){return !v.audioFile.empty();})
         .def("fps",[](Video& v){return v.fps;});
-    m.def("loadVideo",[](const std::string& path,bool alpha,bool audio){
+    auto openFile=[](const std::string& path,bool alpha,bool audio,const std::string& sound){
         requireGL();
         auto v=std::make_shared<Video>();
         v->alpha=alpha;
         v->probe(path,audio);
+        if (audio && !sound.empty()) v->audioFile=localFile(sound);
         v->loadFrame(0);
         return v;
-    },py::arg("path"),py::arg("alpha")=true,py::arg("audio")=true);
+    };
+    m.def("loadVideo",openFile,py::arg("path"),py::arg("alpha")=true,
+          py::arg("audio")=true,py::arg("sound")="");
+    m.def("loadAnimation",openFile,py::arg("path"),py::arg("alpha")=true,
+          py::arg("audio")=true,py::arg("sound")="");
     m.def("loadAnimation",[](const Args& files,double fps,const std::string& sound,bool alpha){
         requireGL();
         if (files.empty() || !(fps>0 && fps<=240))

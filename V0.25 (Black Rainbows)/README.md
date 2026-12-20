@@ -57,7 +57,7 @@ while be.running() and not be.keyPressed("escape"):
 be.quit()
 ```
 
-- `loadVideo(path, alpha=True, audio=True)` reads a local file. Put `ffmpeg` and `ffprobe` on PATH for this feature. The installed codecs determine support for MP4, MOV, WebM, GIF and APNG. Use a format that actually stores alpha, such as MOV with QTRLE or WebM with VP9 alpha and a libvpx decoder. Set `alpha=False` to force opaque pixels. Use `audio=False` to skip the audio device. A file without a soundtrack works as well.
+- `loadVideo(path, alpha=True, audio=True, sound="")` reads a local file. Use `sound` for an external soundtrack. The same file controls are available through `loadAnimation("walk.gif", sound="steps.wav")`. Put `ffmpeg` and `ffprobe` on PATH for this feature. The installed codecs determine support for MP4, MOV, WebM, GIF and APNG. Use a format that actually stores alpha, such as MOV with QTRLE or WebM with VP9 alpha and a libvpx decoder. Set `alpha=False` to force opaque pixels. Use `audio=False` to skip the audio device. A file without a soundtrack works as well.
 - `loadAnimation(["idle0.png", "idle1.png"], fps=12, sound="", alpha=True)` loads equal-sized frames. An optional soundtrack path uses FFmpeg. Silent image sequences use TRE alone. The decoded sequence limit is 256 MiB. Use a video file for longer clips.
 - `play(loop=False, volume=None)` starts at the current seek position or restarts active or finished playback. `pause()`, `resume()`, `stop()` and `seek(seconds)` control playback. Stop returns to the first frame. `volume()` reads the gain and `volume(0.5)` sets it in the range 0 to 1. Master volume also controls video sound.
 - Query `time()`, `duration()`, `fps()`, `size()`, `hasAudio()`, `playing()`, `paused()` and `looping()`. Use `unload()` to release the decoder. Stop drawing the source before unloading it.
@@ -89,6 +89,32 @@ be.quit()
 ```
 
 `font.size()` returns the pixel height requested at load. `score.text()` and `score.font()` read the current values. Set a new font with `score.font(otherFont)`. `score.size()` reports the rasterized pixel dimensions. The engine caches glyphs and skips unchanged strings. UTF-8, line breaks, kerning and accents use the selected font. Complex script shaping and automatic fallback fonts are outside this renderer. A HUD follows the natural size until you set an explicit size. An implicit image plane follows the aspect ratio. A named primitive such as `"plane"` keeps its mesh.
+
+## HUD instances
+
+Load one shape, sprite, text source or video HUD and draw many copies with one call.
+
+```python
+import tre as be
+
+be.start(960, 540)
+bar = be.loadHud("square", size=(100, 18))
+
+while be.running() and not be.keyPressed("escape"):
+    bar.renderInstances(
+        [(100, 160), (320, 160), (540, 160)],
+        rotations=[0, 45, 90],
+        colors=[(255, 90, 40), (80, 190, 255), (120, 240, 140)],
+        opacities=[1, 0.8, 0.6],
+    )
+    be.flip()
+
+be.quit()
+```
+
+Use `hud.renderInstances(positions, rotations=None, sizes=None, colors=None, opacities=None, *, scales=None, pivots=None)`. Every supplied list must have one entry per position. Omitted values come from the source HUD. Positions are top-left pixel pairs, rotations are individual angles from 0 to 360 degrees, colors are RGB triples and opacities range from 0 to 1. Use `sizes=[(width, height), ...]` for pixels or `scales=[(sx, sy), ...]` for positive multipliers of the original size. Pivots are normalized pairs.
+
+Visible copies are drawn in order in groups of up to 4096, even with automatic HUD batching off. Copies share a texture and playback clock. Drawing them leaves the HUD transform and physics unchanged. Load separate HUDs when each needs its own body. Use `renderHuds(items)` for a list of distinct HUDs.
 
 ## 2D physics
 
