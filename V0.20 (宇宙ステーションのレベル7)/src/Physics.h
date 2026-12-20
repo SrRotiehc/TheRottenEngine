@@ -9,6 +9,8 @@ using Vec = std::array<double,3>;
 struct Transform {
     Vec pos{};
     std::array<float,3> scale{1,1,1}, rot{};
+    std::array<Vec,3> axes() const;
+    Vec toWorld(Vec local) const;
 };
 struct Bounds {
     Vec center{}, size{1,1,1};

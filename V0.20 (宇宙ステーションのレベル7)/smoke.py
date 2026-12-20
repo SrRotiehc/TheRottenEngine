@@ -137,6 +137,14 @@ def check_events(be):
         assert sdl.SDL_PushEvent(event) == 1
 
     be.flip()
+    # Free cursor motion, clicks and wheel input do not require relative mode.
+    be.setMouseGrab(True)
+    assert be.mouseGrab() and not be.mouseCap()
+    be.setMouseCap(False)
+    assert not be.mouseGrab() and not be.mouseCap()
+    be.setMouseGrab(True)
+    be.setMouseGrab(False)
+    assert not be.mouseGrab() and not be.mouseCap()
     # KEYDOWN uses state/repeat at offsets 12/13 and scancode at 16.
     push(0x300, 12, 1, be._scancode("w"))
     push(0x300, 12, 257, be._scancode("r"))  # repeated key
