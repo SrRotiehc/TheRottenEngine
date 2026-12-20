@@ -1,5 +1,8 @@
 """Compare CPU submission and physics costs on the same PC with the same interpreter."""
+import ctypes
 import json
+import math
+import tempfile
 from pathlib import Path
 import statistics
 import sys
@@ -9,17 +12,21 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(sys.argv[1]) if len(sys.argv) > 1 else root / "Compilations"))
 import tre as be
 
-def measure(name, work, finish=None):
+# GetThreadTimes has coarse resolution on Windows. Label wall measurements explicitly.
+timer = time.perf_counter_ns if sys.platform == "win32" else time.thread_time_ns
+
+
+def measure(name, work, finish=None, clock=timer):
     samples = []
     for n in range(65):
-        start = time.thread_time_ns()
+        start = clock()
         work()
-        elapsed = time.thread_time_ns() - start
+        elapsed = clock() - start
         if finish:
             finish()
         if n >= 10:
             samples.append(elapsed / 1e6)
-    report[name] = dict(median_ms=round(statistics.median(samples), 5),
+    report[name] = dict(clock=clock.__name__, median_ms=round(statistics.median(samples), 5),
                         p95_ms=round(sorted(samples)[52], 5))
 
 be.start(96, 64)
@@ -44,5 +51,34 @@ for wall in walls:
 measure("static_1000", lambda: be.stepPhysics(1/60))
 cube.addPhysics(gravity=False)
 measure("mixed_1001", lambda: be.stepPhysics(1/60))
+# Include presentation and wait for the GPU only in this latency test.
+# The engine itself never calls glFinish as part of its frame loop.
+gl = ctypes.CDLL("opengl32.dll" if sys.platform == "win32" else "libGL.so.1")
+gl.glFinish.restype = None
+with tempfile.TemporaryDirectory() as folder:
+    config = Path(folder) / "benchmark.txt"
+    config.write_text("shadow_size=512\n")
+    be.loadLighting(str(config))
+be.setResolution(288, 180)
+actor = be.loadModel(str(root / "Scout.gltf"))
+actor.playAnimation("Wave")
+actor.animationAuto(False)
+floor = be.loadModel("cube", scale=(16, .1, 16), pos=(0, -.2, 0))
+frames = iter(range(65))
+
+
+def animated_frame():
+    i = next(frames)
+    be.camera.pos(math.sin(i / 40), 1.4, 6)
+    actor.animationTime(actor.animationLength() * (i % 60) / 60)
+    actor.pos(math.sin(i / 14), 0, 0)
+    floor.render()
+    actor.render()
+    cube.renderInstances(grid)
+    be.flip()
+    gl.glFinish()
+
+
+measure("animated_frame_4000", animated_frame, clock=time.perf_counter_ns)
 be.quit()
 print(json.dumps(report, indent=2))

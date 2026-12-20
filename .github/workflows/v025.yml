@@ -198,7 +198,11 @@ jobs:
           key: windows-x64-vs2022-${{ hashFiles('**/cmake/Windows.ps1') }}
       - name: Compile pinned Windows libraries
         if: steps.deps.outputs.cache-hit != 'true'
-        run: ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -DependenciesOnly
+        run: |
+          choco install nasm --no-progress -y
+          $env:PATH += ";$env:ProgramFiles/NASM"
+          nasm -v
+          ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -DependenciesOnly
       - uses: actions/cache/save@v5
         if: steps.deps.outputs.cache-hit != 'true'
         with:

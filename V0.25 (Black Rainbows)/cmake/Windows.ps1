@@ -65,7 +65,11 @@ Build-Library webp webpdecoder -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OF
 Copy-Archive webp '*webpdecoder.lib' webpdecoder
 Copy-Item "$work/webp/src/webp" "$Prefix/include" -Recurse -Force
 Get-Source jpeg libjpeg-turbo/libjpeg-turbo 1c00544ba99ec151c3f4aa3c93c099f9079950cc
-Build-Library jpeg turbojpeg-static -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_TOOLS=OFF -DWITH_TESTS=OFF -DWITH_SYSTEM_ZLIB=ON "-DZLIB_LIBRARY=$Prefix/lib/zlibstatic.lib" "-DZLIB_INCLUDE_DIR=$Prefix/include"
+# libspng is configured before FindZLIB runs in libjpeg-turbo 3.2.2.
+# Provide the same zlib headers to that nested project.
+$headers = "$Prefix/include".Replace('\','/')
+Set-Content "$work/headers.cmake" ('include_directories("' + $headers + '")')
+Build-Library jpeg turbojpeg-static "-DCMAKE_PROJECT_INCLUDE=$work/headers.cmake" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_TOOLS=OFF -DWITH_TESTS=OFF -DWITH_SYSTEM_ZLIB=ON "-DZLIB_LIBRARY=$Prefix/lib/zlibstatic.lib" "-DZLIB_INCLUDE_DIR=$Prefix/include"
 Copy-Archive jpeg '*turbojpeg*.lib' turbojpeg
 Copy-Item "$work/jpeg/src/turbojpeg.h" "$Prefix/include"
 Set-Content "$Prefix/complete" (Get-FileHash $PSCommandPath).Hash
