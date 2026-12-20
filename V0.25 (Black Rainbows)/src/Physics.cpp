@@ -226,12 +226,14 @@ bool Body::touches(Body& other) {
 void World::attach(Body& b) {
     b.slot=bodies.size();
     bodies.push_back(&b);
+    if (b.type!=Type::Static) ++movingBodies;
 }
 void World::detach(Body& b) {
     if (b.slot>=bodies.size() || bodies[b.slot]!=&b) return;
     bodies[b.slot]=bodies.back();
     bodies[b.slot]->slot=b.slot;
     bodies.pop_back();
+    if (b.type!=Type::Static) --movingBodies;
     shapes.clear();
     pairs.clear();
     if (bodies.empty()) time=0;
@@ -255,7 +257,9 @@ void World::step(double seconds) {
     if (bodies.empty()) return;
     time+=seconds;
     while (time+timestep*1e-9>=timestep) {
-        tick(timestep);
+        // Even a static-only world must preserve its fractional time for a
+        // body attached between ticks. No transforms need rebuilding yet.
+        if (movingBodies) tick(timestep);
         time=std::max(0.,time-timestep);
     }
 }
@@ -278,18 +282,30 @@ void World::tick(double dt) {
     for (int i=0;i<parts;++i) solve(dt/parts);
 }
 void World::solve(double dt) {
-    bool hasDynamic=false;
+    Shape* dynamic=nullptr;
+    std::size_t dynamicCount=0;
     for(auto& shape:shapes) {
         auto& b=*shape.body;
         if (b.type==Type::Static) continue;
-        hasDynamic|=b.inverseMass>0 && b.collision && !b.sensor;
+        if (b.inverseMass>0 && b.collision && !b.sensor) {
+            dynamic=&shape;
+            ++dynamicCount;
+        }
         Vec delta=accelerationOf(b,acceleration)*dt;
         Vec motion=(b.velocity+delta*.5)*dt;
         b.velocity=checked(b.velocity+delta);
         b.transform.pos=checked(b.transform.pos+motion);
         shape.center=shape.center+motion;
     }
-    if (!hasDynamic || shapes.size()<2) return;
+    if (!dynamicCount || shapes.size()<2) return;
+    // A lone dynamic body in open space needs one linear overlap scan.
+    // If there is any candidate, retain the exact ordering of the solver.
+    if (dynamicCount==1 && shapes.size()>=16) {
+        auto candidate=[&](const Shape& s) {
+            return &s!=dynamic && s.body->collision && !s.body->sensor && overlaps(*dynamic,s);
+        };
+        if (std::none_of(shapes.begin(),shapes.end(),candidate)) return;
+    }
     auto left=[](const Shape& s){return s.center[0]-s.extent[0];};
     std::sort(shapes.begin(),shapes.end(),[&](const Shape& a,const Shape& b){return left(a)<left(b);});
     // Skip static-static runs without changing the order of contact resolution.

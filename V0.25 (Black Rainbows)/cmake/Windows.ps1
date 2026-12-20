@@ -5,9 +5,10 @@ $ProgressPreference = 'SilentlyContinue'
 $work = Join-Path (Split-Path $Prefix) 'tre-deps'
 New-Item -ItemType Directory -Force "$Prefix/include","$Prefix/lib","$Prefix/bin",$work | Out-Null
 function Invoke-Checked {
-    param([string]$Command)
-    & $Command @args
-    if ($LASTEXITCODE) { throw "TRE dependency build failed running $Command $args" }
+    $exe = $args[0]
+    $options = $args[1..($args.Count-1)]
+    & $exe @options
+    if ($LASTEXITCODE) { throw "TRE dependency build failed running $exe $options" }
 }
 function Get-Source([string]$Name, [string]$Repo, [string]$Revision) {
     $src = "$work/$Name"

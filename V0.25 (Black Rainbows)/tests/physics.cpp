@@ -71,5 +71,32 @@ int main() {
     world.attach(other);
     world.step(1);
     assert(close(ball.velocity[0],-1) && close(other.velocity[0],1));
+    {
+        // Attach between ticks and move a static object into the player's path.
+        World w;
+        Transform walls[20], player;
+        std::vector<Body> fixed;
+        fixed.reserve(20);
+        for (int i=0;i<20;++i) {
+            walls[i].pos={double(10+i),0,0};
+            fixed.emplace_back(walls[i],Bounds{},Type::Static,false,1,false,0,0,false);
+            w.attach(fixed.back());
+        }
+        w.step(1./240);
+        Body actor(player,{},Type::Dynamic,false,1,false,0,0,false);
+        actor.setVelocity({1,0,0});
+        w.attach(actor);
+        w.step(1./240);
+        assert(close(player.pos[0],1./120));
+        walls[0].pos={1.01,0,0};
+        w.step(.05);
+        assert(close(player.pos[0],.01) && close(actor.velocity[0],0));
+        w.detach(actor);
+        w.step(1.);
+        w.attach(actor);
+        actor.setVelocity({-1,0,0});
+        w.step(.1);
+        assert(close(player.pos[0],-.09));
+    }
     std::cout<<"NATIVE_PHYSICS_OK\n";
 }

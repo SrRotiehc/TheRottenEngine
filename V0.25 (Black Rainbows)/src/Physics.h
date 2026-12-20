@@ -21,7 +21,7 @@ struct Body {
     Transform& transform;
     std::size_t slot=0;
     Bounds local;
-    Type type;
+    const Type type;
     bool sphere, gravity, sensor, collision=true;
     double inverseMass, friction, restitution;
     Vec velocity{}, force{};
@@ -43,6 +43,7 @@ struct Shape {
 
 class World {
     std::vector<Body*> bodies;
+    std::size_t movingBodies=0;
     std::vector<Shape> shapes;
     std::vector<std::size_t> nextDynamic;
     std::vector<std::pair<std::size_t,std::size_t>> pairs;

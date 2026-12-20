@@ -112,8 +112,8 @@ sys.path.insert(0, str(directory))
 import tre
 import tre as be
 
-if tre is not be or tre.__name__ != "tre" or tre.__version__ != "0.20":
-    raise SystemExit("Expected TheRottenEngine V0.20 with a shared module state")
+if tre is not be or tre.__name__ != "tre" or tre.__version__ != "0.25":
+    raise SystemExit("Expected TheRottenEngine V0.25 with a shared module state")
 
 actual = Path(tre.__file__).resolve()
 expected = directory / sys.argv[2]

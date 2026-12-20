@@ -96,6 +96,10 @@ jobs:
           c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer \
             tests/assets.cpp src/{Image,Jpeg,Png,Obj,Container}.cpp -lz -lturbojpeg -lwebp -o "$RUNNER_TEMP/assets"
           UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/assets" "$RUNNER_TEMP"
+      - name: Test physics with sanitizers
+        run: |
+          c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/physics.cpp src/Physics.cpp -o "$RUNNER_TEMP/physics"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/physics"
       - name: Check primitive winding, closed edges and UVs
         run: |
           c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer \
