@@ -95,8 +95,7 @@ vec3 surfaceNormal(out vec3 face) {
 
 // Depth comparison with a separable tent filter. The bias follows texel
 // size in world space, so changing shadow distance does not change its units.
-float visibility(vec3 q,vec3 face) {
-    if (uStrength<=0.0) return 1.0;
+float filteredVisibility(vec3 q,vec3 face,int radius) {
     float size=float(textureSize(uDepth,0).x);
     // Project each PCF tap onto the geometric receiver plane. Comparing all
     // taps to one depth would leave stripes on sloping or curved surfaces.
@@ -105,48 +104,60 @@ float visibility(vec3 q,vec3 face) {
     vec2 p=q.xy*size-0.5;
     vec2 center=floor(p+0.5);
     float sum=0.0, weight=0.0;
-    for (int y=-uFilter; y<=uFilter; ++y)
-    for (int x=-uFilter; x<=uFilter; ++x) {
+    for (int y=-radius; y<=radius; ++y)
+    for (int x=-radius; x<=radius; ++x) {
         vec2 xy=center+vec2(x,y);
-        vec2 w=max(vec2(0),float(uFilter)+0.5-abs(xy-p));
+        vec2 w=max(vec2(0),float(radius)+0.5-abs(xy-p));
         float compare=z+dot(xy-p,slope)/size;
         // Clamp in the logical light volume before wrapping physical texels.
         vec2 uv=(clamp(xy,vec2(0),vec2(size-1.0))+0.5)/size;
-        sum+=w.x*w.y*float(compare>texture(uDepth,fract(uv+uShadowOffset)).r);
+        sum+=w.x*w.y*float(compare>textureLod(uDepth,fract(uv+uShadowOffset),0.0).r);
         weight+=w.x*w.y;
     }
     return 1.0-uStrength*sum/max(weight,0.001);
 }
 
+float visibility(vec3 q,vec3 face) {
+    if (uStrength<=0.0) return 1.0;
+    // Give the driver fixed loop bounds for the common 3x3 kernel.
+    if (uFilter==1) return filteredVisibility(q,face,1);
+    return filteredVisibility(q,face,uFilter);
+}
+
 // Single diffuse bounce from sunlit texels. The orthographic depth map
 // reconstructs their positions in the light's coordinate system.
+vec3 bounceTap(vec3 q,vec3 n,vec2 axis,float r,float size) {
+    vec2 offset=axis*r*uBounce;
+    vec2 uv=q.xy+offset/(2.0*uRadius);
+    if (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) return vec3(0);
+    uv=(min(floor(uv*size),vec2(size-1.0))+0.5)/size;
+    offset=(uv-q.xy)*(2.0*uRadius);
+    uv=fract(uv+uShadowOffset);
+    float depth=textureLod(uDepth,uv,0.0).r;
+    if (depth>=1.0) return vec3(0);
+    vec3 delta=vec3(offset,(q.z-depth)*4.0*uRadius);
+    float d2=dot(delta,delta);
+    if (d2>=uBounce*uBounce) return vec3(0);
+    vec3 dir=safeUnit(delta);
+    float incoming=max(0.0,dot(n,dir)-0.04);
+    if (incoming<=0.0) return vec3(0);
+    vec2 xy=textureLod(uFacing,uv,0.0).rg*2.0-1.0;
+    vec3 facing=vec3(xy,sqrt(max(0.0,1.0-dot(xy,xy))));
+    float outgoing=max(0.0,-dot(facing,dir)-0.04);
+    float falloff=max(0.0,1.0-d2/(uBounce*uBounce));
+    return textureLod(uFlux,uv,0.0).rgb*incoming*outgoing*falloff*2.0*r/(d2+0.02*uBounce*uBounce);
+}
+
 vec3 bounce(vec3 q,vec3 n) {
     vec3 result=vec3(0);
     if (uIndirect<=0.0) return result;
     const int samples=12;
+    float size=float(textureSize(uDepth,0).x);
     vec2 axis=vec2(1,0);
     for (int i=0;i<samples;++i) {
         float r=(float(i)+0.5)/float(samples);
         axis=mat2(-0.737369,0.67549,-0.67549,-0.737369)*axis;
-        vec2 offset=axis*r*uBounce;
-        vec2 uv=q.xy+offset/(2.0*uRadius);
-        if (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) continue;
-        float size=float(textureSize(uDepth,0).x);
-        uv=(min(floor(uv*size),vec2(size-1.0))+0.5)/size;
-        offset=(uv-q.xy)*(2.0*uRadius);
-        uv=fract(uv+uShadowOffset);
-        float depth=texture(uDepth,uv).r;
-        if (depth>=1.0) continue;
-        vec3 delta=vec3(offset,(q.z-depth)*4.0*uRadius);
-        float d2=dot(delta,delta);
-        vec3 dir=safeUnit(delta);
-        float incoming=max(0.0,dot(n,dir)-0.04);
-        if (incoming<=0.0) continue;
-        vec2 xy=texture(uFacing,uv).rg*2.0-1.0;
-        vec3 facing=vec3(xy,sqrt(max(0.0,1.0-dot(xy,xy))));
-        float outgoing=max(0.0,-dot(facing,dir)-0.04);
-        float falloff=max(0.0,1.0-d2/(uBounce*uBounce));
-        result+=texture(uFlux,uv).rgb*incoming*outgoing*falloff*2.0*r/(d2+0.02*uBounce*uBounce);
+        result+=bounceTap(q,n,axis,r,size);
     }
     return result*(uIndirect*uBounce*uBounce/float(samples));
 }

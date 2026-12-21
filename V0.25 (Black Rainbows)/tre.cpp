@@ -183,6 +183,7 @@ struct MaterialSet {
     std::vector<Batch> batches;
     std::vector<GLuint> textures;
     bool tiles=false;
+    bool binaryAlpha=false; // Verified static RGBA texture on a built-in mesh.
     ~MaterialSet();
 };
 struct GpuPose {
@@ -710,8 +711,18 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
 #include "src/Text.h"
 #include "src/Media.h"
 
-void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap) {
+void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap,
+                     bool* binaryAlpha=nullptr) {
     const auto image = blue::loadImage(path, textureLimit());
+    if (binaryAlpha) {
+        *binaryAlpha=true;
+        for (std::size_t i=3;i<image.rgba.size();i+=4) {
+            if (image.rgba[i]!=0 && image.rgba[i]!=255) {
+                *binaryAlpha=false;
+                break;
+            }
+        }
+    }
     texture = uploadImage(image, wrap, path);
     width = image.width;
     height = image.height;
@@ -835,6 +846,11 @@ struct Submission {
     GLuint sampler;
     blue::ShadowRegion coverage;
     std::shared_ptr<LiveFrame> image;
+    // Only nearest sampling keeps a binary mask binary. Use the sampler
+    // captured on submission, even if the game switches smoothing later.
+    bool cutout() const {
+        return sampler!=0 && model.material->binaryAlpha;
+    }
 };
 std::vector<Submission> scene;
 struct View {
@@ -994,6 +1010,7 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
     };
     if (!m.transparent) ranges(-1.f,2.f);
     else if (lightPass) ranges(0.5f,2.f);
+    else if (item.cutout()) ranges(0.99f,2.f);
     else {
         ranges(0.99f,2.f);
         glEnable(GL_BLEND);
@@ -1015,7 +1032,10 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
         const auto& first=scene[i++];
         if (!selected(first)) continue;
         const auto& m=first.model;
-        bool canBatch=instancing && !m.transparent && m.material->batches.size()==1;
+        // The light pass uses a single alpha test. In the camera pass only
+        // opaque surfaces and verified cutouts can merge without reordering.
+        bool canBatch=instancing && m.material->batches.size()==1 &&
+                      (light || !m.transparent || first.cutout());
         instanceData.clear();
         if (canBatch) {
             while (i<scene.size() && instanceData.size()<batchLimit) {
@@ -2308,7 +2328,8 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
         if (!texture.empty()) {
             int w=0, h=0;
             data.material->textures.emplace_back(0);
-            loadTextureInto(texture, data.material->textures.back(), w, h, GL_CLAMP_TO_EDGE);
+            loadTextureInto(texture, data.material->textures.back(), w, h, GL_CLAMP_TO_EDGE,
+                            &data.material->binaryAlpha);
             if (obj.empty()) aspect = float(w)/h;
         }
         data.mesh = primitiveMesh(kind, aspect);

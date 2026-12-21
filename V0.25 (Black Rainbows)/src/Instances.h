@@ -32,7 +32,7 @@ void uploadInstances(Mesh& mesh) {
     gl.BindBuffer(GL_ARRAY_BUFFER,0);
 }
 bool compatible(const Model_set& a,const Model_set& b,bool light) {
-    if (a.mesh!=b.mesh || b.transparent || a.skin!=b.skin || b.material->batches.size()!=1) return false;
+    if (a.mesh!=b.mesh || a.transparent!=b.transparent || a.skin!=b.skin || b.material->batches.size()!=1) return false;
     if (!light && (a.lit!=b.lit || a.receiveShadow!=b.receiveShadow)) return false;
     const auto& x=a.material->batches.front();
     const auto& y=b.material->batches.front();

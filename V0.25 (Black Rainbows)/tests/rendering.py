@@ -88,6 +88,43 @@ def instances(settings):
     assert s["instancedDraws"] == 2 and s["instances"] == 4098, s
 
 
+def cutouts(folder):
+    # Four nearest-filtered pixels, including a hole. Fractional alpha
+    # or linear filtering must keep the ordered translucent pass.
+    def sprite(name, alpha):
+        path=folder/name
+        path.write_bytes(bytes([0,0,2]+[0]*9+[2,0,2,0,32,40]+
+                               [30,180,255,alpha]+[50,120,250,255]*3))
+        return be.loadModel("",str(path),transparent=True,smooth=False)
+    tree=sprite("tree.tga",0)
+    mist=sprite("mist.tga",120)
+    pos=[(-1,0,0),(0,0,.2),(.6,0,0)]
+    colors=[(255,255,255),(160,255,210),(255,170,140)]
+    settings=folder/"cutouts.txt"
+    for setting,passes in [("enabled=false",1),("indirect=0",2),("indirect=.55",2)]:
+        settings.write_text("shadow_size=256\n"+setting+"\n")
+        for model,smooth,masked in [(tree,False,True),(tree,True,False),(mist,False,False)]:
+            model.smooth(smooth)
+            be.setInstancing(False)
+            be.loadLighting(str(settings))
+            model.renderInstances(pos,colors=colors)
+            reference,_=capture()
+            be.setInstancing(True)
+            be.loadLighting(str(settings))
+            model.renderInstances(pos,colors=colors)
+            frame,stats=capture()
+            compare(frame,reference)
+            assert stats["shadowDraws"]==passes-1,stats
+            assert stats["draws3D"]==passes-1+(1 if masked else 6),stats
+            assert stats["instancedDraws"]==passes-1+int(masked),stats
+    be.setLighting(False)
+    tree.smooth(False)
+    tree.renderInstances(pos)
+    _,stats=capture()
+    assert stats["draws3D"]==1 and stats["instances"]==len(pos),stats
+    print("CUTOUT_BATCH_OK")
+
+
 def skin(path):
     make_skin = runpy.run_path(str(ROOT / "tests" / "animation.py"))["make_skin"]
     make_skin(path)
@@ -368,6 +405,7 @@ if __name__ == "__main__":
         be.camera.pitch(0)
         be.camera.fov(60)
         with tempfile.TemporaryDirectory() as folder:
+            cutouts(Path(folder))
             instances(Path(folder)/"light.txt")
             skin(Path(folder)/"test.gltf")
             animated_shadows(Path(folder)/"light.txt")
