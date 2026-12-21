@@ -215,6 +215,43 @@ while be.running() and not be.keyPressed("escape"):
 
 `clone(pos=None, *, rotation=None, scale=None, color=None)` starts from the current world pose. Each copy has its own transform, tint, mesh edits and animation state. For example, call `twin = actor.clone((2, 0, -4))` and `twin.playAnimation("Wave")` if the asset includes that clip. Existing geometry and textures can be shared until a mesh edit requires private buffers. Copies start detached and without a physics body. Add physics or a new attachment to each copy as needed. For many identical objects sharing one pose, use `renderInstances()` to submit them together.
 
+### Persistent model groups
+
+Create the group once. In this example each cube travels along world X until it reaches the blue target. The engine removes only the member that touches it.
+
+```python
+import tre as be
+
+be.setGPU("discrete")
+be.start(960, 540)
+be.camera.pos(0, 0, 12)
+target = be.loadModel("cube", color=(60, 145, 255))
+target.addPhysics("static")
+cube = be.loadModel("cube")
+row = cube.clone(count=10, pos=(-2, 0, 0), step=(-2, 0, 0))
+row.addPhysics("kinematic", sensor=True)
+row.rule(move=(2, 0, 0), removeOn=target)
+
+while be.running() and len(row):
+    target.render()
+    row.render()
+    be.flip()
+
+be.quit()
+```
+
+For a list of positions use `trees = tree.instances(positions, rotations, collision=True)` before the loop. Call `trees.render()` each frame. Use `trees.hits(player)` to get current contact indices, `trees[i]` to edit one model and `trees.remove(i)` to unload it. Remove multiple indices in descending order. `player` needs a physics body. `tree.renderInstances(positions, collision=True)` also draws the new group immediately. Keep the returned group alive to keep the bodies. Recreating it every frame loses edits and allocates new bodies.
+
+Rules run once per `flip()` even if a group is hidden. They move models directly before automatic physics, so avoid combining a rule with velocity on the same axis. Contact is sampled at the new position. A fast movement can skip a thin target. Calling `row.rule()` clears movement and removal. See [all group methods](../API.md#model-groups).
+
+### Choosing the GPU and measuring frame time
+
+Call `tre.setGPU("discrete")` before `start()`. On Linux, TRE checks bound PCI display adapters for NVIDIA drivers, AMD VRAM or recognizable discrete model names and Intel Arc devices outside the usual integrated slot. Detection is best effort. With a single adapter or no clear candidate the system chooses. If video setup fails with a preferred device, TRE restores the original environment and retries once. Windows WGL follows the per-app graphics settings. Check `tre.gpuName()` after opening the window.
+
+For integrated graphics, try `indirect_samples = 4` in the lighting file. The default is 12. Fewer samples can make indirect lighting less even. The direct light and shadow filter remain active.
+
+With `TRE_TRACE_STALLS=1`, call `renderStats()` after `flip()`. The previous frame includes `frameMs` (wall time), `threadMs` (calling thread CPU), `sceneMs`, `presentMs`, `flushMs`, `swapMs`, `limitMs`, `eventsMs` and `simulationMs`. `swapInterval` is the SDL setting. A long swap can include both display synchronization and waiting for queued GPU work. These numbers time host calls and cannot determine GPU utilization.
+
 ## Troubleshooting
 
 - If Python cannot import `tre`, check the interpreter version, architecture and filenames above. On Windows, put `SDL2.dll` next to the selected `.pyd`. Run the game with that same interpreter.
@@ -492,7 +529,7 @@ be.quit()
 
 - **Animation**. The CPU evaluates the hierarchy and sends the changed transforms to the vertex shader. The same pose drives positions and normals in both passes. Models with more than four influences on any vertex or a palette larger than the OpenGL texture buffer limit keep all their weights and use CPU deformation. `be.setGpuSkinning(False)` forces this path. An explicit `vertices(True)` query still computes posed geometry on the CPU.
 - **Models**. Consecutive opaque submissions can share a draw if they share one mesh, pose, texture and normal map, have a single material and compatible lighting flags. Each instance can have a different transform and tint. The camera can also batch cutouts on built-in meshes when their static texture contains only alpha 0 or 255 and nearest sampling is active. In that case the second transparency pass has no pixels to blend, so TRE skips it. Linear filtering can create intermediate alpha at the edges. TRE keeps ordered blending for those textures and for translucent materials. Compatible single-material shadow casters can batch because their shadow test uses a single threshold. `be.setInstancing(False)` turns off merging. With global lighting disabled, single `render()` calls remain immediate. Use `renderInstances()` to group copies in this mode.
-- **Copies**. Call `model.renderInstances(positions, rotations=None, scales=None, colors=None)` to reuse one loaded model, including an imported mesh, in its current pose. Pass absolute XYZ positions and optionally one XYZ rotation in degrees (0 to 360), positive XYZ scale or RGB triple (0 to 255) per position. Omitted values come from the model. Copies are visual only and leave its transform and physics body unchanged. Use separate models for independent animation clocks or colliders.
+- **Copies**. Call `model.renderInstances(positions, rotations=None, scales=None, colors=None)` to reuse one loaded model, including an imported mesh, in its current pose. Pass absolute XYZ positions and optionally one XYZ rotation in degrees (0 to 360), positive XYZ scale or RGB triple (0 to 255) per position. Omitted values come from the model. The default path creates visual copies only. Use [persistent groups](#persistent-model-groups) for independent animation clocks or colliders.
 - **HUD**. The batch keeps each item's position, rotation, pivot, shape, opacity and color in submission order. Shapes can share a draw. Images can share a draw when they use the same texture object. A texture change, a subsequent 3D draw, `renderScene()`, `flip()` or `be.setHudBatching(False)` flushes pending items. Use `renderScene()` before reading pixels in batched mode. Both 3D and HUD batches split after 4,096 items.
 
 Call `be.renderStats()` after `be.flip()` for the completed frame, or after `be.renderScene()` for work submitted so far. Counters reset for the next frame.

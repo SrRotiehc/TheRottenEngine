@@ -4,7 +4,7 @@ Changes since [V0.20](../V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%B
 
 ## Upgrading
 
-Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 203 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
+Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 215 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
 
 - `windowTitle()` now reads the selected window title. The existing positional setter still works.
 - `loadHud(image=...)` and `loadModel(texture=...)` accept editable text and video sources. For models, `transparent=None` selects alpha for live sources and opaque rendering for ordinary textures. An explicit boolean takes precedence.
@@ -12,6 +12,10 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 - Call `flip()` once after drawing all views. Windows share assets and simulation, with separate cameras, render resolutions, background colors and per-frame input.
 
 ### V0.25 maintenance update
+
+- Add [persistent groups](README.md#persistent-model-groups) for 3D clones and instances. Apply one motion and contact rule to a group. Each member can have its own body.
+- Prefer a discrete adapter with `setGPU("discrete")` on Linux. Windows uses the graphics preference of the Python executable.
+- Tune `indirect_samples` from 1 to 12 in the lighting file. Read host frame timing in `renderStats()` with `TRE_TRACE_STALLS=1`.
 
 - [Spatial audio](README.md#spatial-audio) follows individual models or world coordinates. Each playback has independent stereo panning, distance falloff and volume. Use `model.playSound()`, `tre.playSound(..., source=...)` or `tre.setSoundSource()`. Existing music and interface sounds keep their stereo mix by default.
 - `attachTo()` now defaults to `rotation="copy"` and preserves a local orientation offset. Set it with `rotation()` or `rotate()` before or after attaching. Use `rotation="keep"` for position-only following.
@@ -62,14 +66,15 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 - Give recovery steps for missing model files, unsupported formats, missing physics bodies, unloaded models, invalid animation names and window or driver errors.
 - Test exception categories, failed-call recovery and paths containing spaces, accented letters and Japanese characters in [tests/diagnostics.py](tests/diagnostics.py).
 
-## All 54 new public entries
+## All 66 new public entries
 
 | Owner | Added calls |
 | --- | --- |
 | `Camera` (1) | [`point()`](../API.md#camera-point) |
 | `Font` (1) | [`size()`](../API.md#font-size) |
 | `Hud` (11) | [`addPhysics()`](../API.md#hud-addphysics) · [`applyImpulse()`](../API.md#hud-applyimpulse) · [`collidesWith()`](../API.md#hud-collideswith) · [`collision()`](../API.md#hud-collision) · [`force()`](../API.md#hud-force) · [`gravity()`](../API.md#hud-gravity) · [`hasPhysics()`](../API.md#hud-hasphysics) · [`isGrounded()`](../API.md#hud-isgrounded) · [`removePhysics()`](../API.md#hud-removephysics) · [`renderInstances()`](../API.md#hud-renderinstances) · [`velocity()`](../API.md#hud-velocity) |
-| `Model` (8) | [`attachmentRotation()`](../API.md#model-attachmentrotation) · [`attachTo()`](../API.md#model-attachto) · [`clone()`](../API.md#model-clone) · [`detach()`](../API.md#model-detach) · [`isAttached()`](../API.md#model-isattached) · [`playSound()`](../API.md#model-playsound) · [`point()`](../API.md#model-point) · [`repeat()`](../API.md#model-repeat) |
+| `Model` (9) | [`attachmentRotation()`](../API.md#model-attachmentrotation) · [`attachTo()`](../API.md#model-attachto) · [`clone()`](../API.md#model-clone) · [`detach()`](../API.md#model-detach) · [`instances()`](../API.md#model-instances) · [`isAttached()`](../API.md#model-isattached) · [`playSound()`](../API.md#model-playsound) · [`point()`](../API.md#model-point) · [`repeat()`](../API.md#model-repeat) |
+| `ModelGroup` (11) | [`addPhysics()`](../API.md#modelgroup-addphysics) · [`collidesWith()`](../API.md#modelgroup-collideswith) · [`color()`](../API.md#modelgroup-color) · [`hits()`](../API.md#modelgroup-hits) · [`move()`](../API.md#modelgroup-move) · [`remove()`](../API.md#modelgroup-remove) · [`removePhysics()`](../API.md#modelgroup-removephysics) · [`render()`](../API.md#modelgroup-render) · [`rotate()`](../API.md#modelgroup-rotate) · [`rule()`](../API.md#modelgroup-rule) · [`unload()`](../API.md#modelgroup-unload) |
 | `Text` (2) | [`font()`](../API.md#text-font) · [`text()`](../API.md#text-text) |
 | `TextureSource` (2) | [`size()`](../API.md#source-size) · [`unload()`](../API.md#source-unload) |
 | `tre` (16) | [`closeWindow()`](../API.md#tre-closewindow) · [`createWindow()`](../API.md#tre-createwindow) · [`currentWindow()`](../API.md#tre-currentwindow) · [`getGravity2D()`](../API.md#tre-getgravity2d) · [`loadAnimation()`](../API.md#tre-loadanimation) · [`loadFont()`](../API.md#tre-loadfont) · [`loadText()`](../API.md#tre-loadtext) · [`loadVideo()`](../API.md#tre-loadvideo) · [`setGravity2D()`](../API.md#tre-setgravity2d) · [`setPhysicsAuto2D()`](../API.md#tre-setphysicsauto2d) · [`setSoundSource()`](../API.md#tre-setsoundsource) · [`stepPhysics2D()`](../API.md#tre-stepphysics2d) · [`useWindow()`](../API.md#tre-usewindow) · [`windowFocused()`](../API.md#tre-windowfocused) · [`windowOpen()`](../API.md#tre-windowopen) · [`windows()`](../API.md#tre-windows) |
