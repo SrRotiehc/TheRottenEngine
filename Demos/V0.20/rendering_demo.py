@@ -1,4 +1,8 @@
 from pathlib import Path
+import sys
+
+engine = Path(__file__).resolve().parents[2] / "V0.20 (宇宙ステーションのレベル7)"
+sys.path.insert(0, str(engine / "Compilations"))
 import tre as be
 
 be.start(960, 540, "1 Skinning   2 Instancing   3 HUD batching   S Stats")
@@ -7,7 +11,7 @@ be.camera.pitch(16)
 be.camera.fov(39)
 be.setHudBatching(True)
 
-scout = be.loadModel(str(Path(__file__).with_name("Scout.gltf")))
+scout = be.loadModel(str(engine / "Scout.gltf"))
 scout.playAnimation("Wave")
 tile = be.loadModel("cube", scale=(0.96, 0.2, 0.96), color=(100, 160, 205))
 grid = [(x, -0.1, z) for x in range(-5, 6) for z in range(-4, 4)]

@@ -59,17 +59,17 @@ Lighting is enabled by default. To keep the older flat look, call `be.setLightin
 
 ## Examples
 
-Run the demos from the V0.25 folder. For a local checkout on Linux, run `PYTHONPATH=Compilations python3 animation_demo.py` to load the module without copying it. On Windows, run `$env:PYTHONPATH = "Compilations"` in PowerShell, then `py -3.12 animation_demo.py`. Keep `Scout.gltf` and the other example files together.
+Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script loads its matching module from the version’s `Compilations/` directory. From the repository root, run `python3 Demos/V0.25/animation_demo.py` on Linux or `py -3.12 Demos/V0.25/animation_demo.py` on Windows.
 
 | Example | Controls |
 | --- | --- |
-| [Animation and model editing](V0.25%20%28Black%20Rainbows%29/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
-| [Independent copies and attachments](V0.25%20%28Black%20Rainbows%29/copies_demo.py) | A and D select a block, W and S move it and Space flips the marker. |
-| [Lighting and shadows](V0.25%20%28Black%20Rainbows%29/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.25%20%28Black%20Rainbows%29/lighting.txt). |
-| [Lighting on one model](V0.25%20%28Black%20Rainbows%29/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
-| [Physics](V0.25%20%28Black%20Rainbows%29/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
-| [Positional audio](V0.25%20%28Black%20Rainbows%29/spatial_audio_demo.py) | W and S change distance, A and D turn the camera, Space pauses or resumes, and R resets the view. Keep [spatial_demo.wav](V0.25%20%28Black%20Rainbows%29/spatial_demo.wav) alongside the example. |
-| [Rendering](V0.25%20%28Black%20Rainbows%29/rendering_demo.py) | 1, 2 and 3 toggle GPU skinning, instancing and HUD batching. S prints frame statistics. |
+| [Animation and model editing](Demos/V0.25/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
+| [Independent copies and attachments](Demos/V0.25/copies_demo.py) | A and D select a block, W and S move it and Space flips the marker. |
+| [Lighting and shadows](Demos/V0.25/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.25%20%28Black%20Rainbows%29/lighting.txt). |
+| [Lighting on one model](Demos/V0.25/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
+| [Physics](Demos/V0.25/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
+| [Positional audio](Demos/V0.25/spatial_audio_demo.py) | W and S change distance, A and D turn the camera, Space pauses or resumes, and R resets the view. Keep [spatial_demo.wav](Demos/V0.25/spatial_demo.wav) alongside the example. |
+| [Rendering](Demos/V0.25/rendering_demo.py) | 1, 2 and 3 toggle GPU skinning, instancing and HUD batching. S prints frame statistics. |
 
 ## API guide
 

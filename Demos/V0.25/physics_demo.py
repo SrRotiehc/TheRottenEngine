@@ -1,3 +1,8 @@
+from pathlib import Path
+import sys
+
+engine = Path(__file__).resolve().parents[2] / "V0.25 (Black Rainbows)"
+sys.path.insert(0, str(engine / "Compilations"))
 import tre as be
 
 be.start(960, 540, "Physics | A/D Move   Space Jump   R Reset")

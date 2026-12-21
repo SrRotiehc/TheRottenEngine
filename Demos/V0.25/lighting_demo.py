@@ -1,4 +1,8 @@
 from pathlib import Path
+import sys
+
+engine = Path(__file__).resolve().parents[2] / "V0.25 (Black Rainbows)"
+sys.path.insert(0, str(engine / "Compilations"))
 import tre as be
 
 
@@ -21,7 +25,7 @@ if __name__ == "__main__":
             enabled = not enabled
             be.setLighting(enabled)
         if be.keyPressed("r"):
-            be.loadLighting(str(Path(__file__).with_name("lighting.txt")))
+            be.loadLighting(str(engine / "lighting.txt"))
             enabled = True
 
         box.rotate(y=30 * be.deltaTime())

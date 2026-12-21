@@ -1,4 +1,8 @@
 from pathlib import Path
+import sys
+
+engine = Path(__file__).resolve().parents[2] / "V0.20 (宇宙ステーションのレベル7)"
+sys.path.insert(0, str(engine / "Compilations"))
 import tre as be
 
 be.start(960, 540, "Right Scout | L Lighting   C Cast shadows   R Receive shadows")
@@ -7,7 +11,7 @@ be.camera.pitch(10)
 be.camera.fov(35)
 
 floor = be.loadModel("cube", pos=(0, -0.1, 0), scale=(9, 0.2, 6))
-asset = str(Path(__file__).with_name("Scout.gltf"))
+asset = str(engine / "Scout.gltf")
 left = be.loadModel(asset, pos=(-1.2, 0, 0))
 right = be.loadModel(asset, pos=(1.2, 0, 0), lit=False, castShadow=False, receiveShadow=False)
 left.playAnimation("Wave")

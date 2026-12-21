@@ -1,4 +1,9 @@
 """A/D select a block, W/S move it, Space flips its marker, Esc exits."""
+from pathlib import Path
+import sys
+
+engine = Path(__file__).resolve().parents[2] / "V0.25 (Black Rainbows)"
+sys.path.insert(0, str(engine / "Compilations"))
 import tre as be
 
 be.start(960, 540, "TRE | A/D select   W/S move   Space flip   Esc exit")

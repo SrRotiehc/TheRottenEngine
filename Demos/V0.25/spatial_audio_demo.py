@@ -1,6 +1,10 @@
 """Use headphones. W/S approach or retreat, A/D turn, Space pauses, R resets."""
 import math
 from pathlib import Path
+import sys
+
+engine = Path(__file__).resolve().parents[2] / "V0.25 (Black Rainbows)"
+sys.path.insert(0, str(engine / "Compilations"))
 import tre as be
 
 be.start(960, 540, "TRE | W/S distance   A/D turn   Space pause   R reset   Esc exit")

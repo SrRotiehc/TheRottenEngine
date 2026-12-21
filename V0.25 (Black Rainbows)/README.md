@@ -1,5 +1,7 @@
 # TheRottenEngine (TRE) V0.25 · Black Rainbows
 
+[Example programs](../Demos/V0.25/) load this version’s module from `Compilations/`. From the repository root, run `python3 Demos/V0.25/animation_demo.py`.
+
 Black Rainbows adds Windows x64 support, 2D physics, editable text, video playback and multiple views. Existing V0.20 scripts can keep both Python import styles.
 
 [Prebuilt modules](Compilations/) · [Function reference](../API.md) · [Changes since V0.20](CHANGES.md) · [Build from source](#build) · [Benchmark](#benchmark) · [CI builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/v025.yml?query=branch%3Amain)
@@ -29,7 +31,7 @@ while be.running() and not be.keyPressed("escape"):
 be.quit()
 ```
 
-Run `python3 model_lighting_demo.py` beside the extension and `Scout.gltf`. L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
+Run [model_lighting_demo.py](../Demos/V0.25/model_lighting_demo.py). L, C and R toggle lighting, shadow casting and shadow reception on the right robot only.
 
 ## Video and animated images
 
@@ -190,7 +192,7 @@ Change the mode with `pointer.attachmentRotation("face")` or call `attachTo()` a
 
 ## Independent model copies
 
-Try [copies_demo.py](copies_demo.py) to select one block with A and D, move it with W and S and flip its marker with Space.
+Try [copies_demo.py](../Demos/V0.25/copies_demo.py) to select one block with A and D, move it with W and S and flip its marker with Space.
 
 ```python
 block = be.loadModel("cube", pos=(-3, 0, -6))
@@ -295,7 +297,7 @@ Run `TRE_TRACE_STALLS=1 python3 game.py` and exit normally after a pause. TRE pr
 
 ## Model animation and editing
 
-Run `python3 animation_demo.py` beside the extension and [Scout.gltf](Scout.gltf). Scout is one articulated model. Press 1 for idle, 2 to walk in place and 3 to wave. Space toggles pause, E extends the antenna, R resets it and Escape exits. The [demo](animation_demo.py) needs no extra packages.
+Run [animation_demo.py](../Demos/V0.25/animation_demo.py) with [Scout.gltf](Scout.gltf). Scout is one articulated model. Press 1 for idle, 2 to walk in place and 3 to wave. Space toggles pause, E extends the antenna, R resets it and Escape exits. The [demo](../Demos/V0.25/animation_demo.py) needs no extra packages.
 
 ### Switch clips without reloading
 
@@ -396,7 +398,7 @@ while be.running() and not be.keyPressed("escape"):
 be.quit()
 ```
 
-Run [physics_demo.py](physics_demo.py) next to the extension. Use A and D to accelerate the orange ball, Space to jump, R to reset and Escape to quit.
+Run [physics_demo.py](../Demos/V0.25/physics_demo.py). Use A and D to accelerate the orange ball, Space to jump, R to reset and Escape to quit.
 
 ### Attach a body
 
@@ -439,7 +441,7 @@ The native solver handles linear motion and contacts between oriented boxes and 
 
 3D lighting is enabled by default. The built-in GLSL 330 shaders use a directional sun, sky and ground ambient light, Blinn-Phong highlights, filtered shadow mapping and an approximate single bounce of diffuse light. The first raster pass stores depth, surface orientation and reflected color as seen from the sun. The camera pass uses this reflective shadow map to estimate nearby color bleed. No rays, path tracing, temporal reconstruction or frame generation are used.
 
-Run [lighting_demo.py](lighting_demo.py) from this directory with the matching extension next to it. Press L to compare lighting with flat colors, R to reload [lighting.txt](lighting.txt), F11 for fullscreen and Escape to quit.
+Run [lighting_demo.py](../Demos/V0.25/lighting_demo.py). Press L to compare lighting with flat colors, R to reload [lighting.txt](lighting.txt), F11 for fullscreen and Escape to quit.
 
 ```python
 import tre as be
@@ -464,7 +466,7 @@ Submit all 3D objects before drawing the HUD. The first visible HUD draw or `fli
 
 ### Skinning, instancing and HUD batching
 
-Run [rendering_demo.py](rendering_demo.py) beside the module and Scout.gltf. Press **1** for GPU skinning, **2** for 3D instancing and **3** for HUD batching. Each key switches one feature on or off. The three dots show which features are active. Green means on and orange means off. Press **S** to print the latest frame statistics in the terminal.
+Run [rendering_demo.py](../Demos/V0.25/rendering_demo.py). Press **1** for GPU skinning, **2** for 3D instancing and **3** for HUD batching. Each key switches one feature on or off. The three dots show which features are active. Green means on and orange means off. Press **S** to print the latest frame statistics in the terminal.
 
 GPU skinning and instancing start enabled. The default HUD draws immediately so existing programs can read pixels right after drawing. Call `be.setHudBatching(True)` once after `start()` to batch normal HUD calls across a frame. To group just one list, call `be.renderHuds(items)` in immediate mode. The list is drawn before that call returns.
 
@@ -837,7 +839,7 @@ import tre as be
 
 be.start(960, 540)
 speaker = be.loadModel("sphere")
-tone = be.loadSound("spatial_demo.wav")
+tone = be.loadSound("../Demos/V0.25/spatial_demo.wav")
 voice = speaker.playSound(tone, 0.65, loop=True, minDistance=2, maxDistance=15)
 
 while be.running() and not be.keyPressed("escape"):
@@ -849,7 +851,7 @@ while be.running() and not be.keyPressed("escape"):
 be.quit()
 ```
 
-For the full example, run [spatial_audio_demo.py](spatial_audio_demo.py) with [spatial_demo.wav](spatial_demo.wav) in the same directory. Use W and S to change distance, A and D to turn, Space to pause or resume and R to reset. Headphones make the left and right channels easy to compare.
+For the full example, run [spatial_audio_demo.py](../Demos/V0.25/spatial_audio_demo.py) with [spatial_demo.wav](../Demos/V0.25/spatial_demo.wav) in the same directory. Use W and S to change distance, A and D to turn, Space to pause or resume and R to reset. Headphones make the left and right channels easy to compare.
 
 | Call | Effect |
 | --- | --- |
