@@ -17,7 +17,7 @@ struct Lighting {
     Vector direction{-0.65f,1,0.55f}, sun{255,240,216}, sky{174,206,255}, ground{153,136,130};
     float intensity=1.35f, ambient=.42f, specular=.2f, shininess=48, exposure=1, normalStrength=1;
     float indirect=.55f, bounceRadius=1.6f, distance=24, bias=.65f, strength=.87f;
-    int size=2048, filter=1;
+    int size=2048, filter=1, samples=12;
 
     bool needsMap() const { return enabled && (shadows || indirect>0); }
 
@@ -67,6 +67,7 @@ struct Lighting {
             else if (key=="exposure") scalar(v.exposure,0,16);
             else if (key=="normal_strength") scalar(v.normalStrength,0,8);
             else if (key=="indirect") scalar(v.indirect,0,4);
+            else if (key=="indirect_samples") scalar(v.samples,1,12);
             else if (key=="bounce_radius") scalar(v.bounceRadius,.01,100);
             else if (key=="shadow_distance") scalar(v.distance,.1,5000);
             else if (key=="shadow_bias") scalar(v.bias,0,16);

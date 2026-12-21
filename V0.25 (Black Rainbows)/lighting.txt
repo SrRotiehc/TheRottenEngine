@@ -15,6 +15,8 @@ shininess = 48
 exposure = 1
 normal_strength = 1
 # Reflective shadow map, approximate single diffuse bounce. Zero disables it.
+# Reduce to 4 to lower bandwidth on integrated GPUs. Range 1 to 12.
+indirect_samples = 12
 indirect = 0.55
 bounce_radius = 1.6
 # Half-width in world units around the camera. Smaller covers less, in more detail.

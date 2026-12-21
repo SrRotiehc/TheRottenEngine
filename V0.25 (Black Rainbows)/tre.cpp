@@ -429,7 +429,7 @@ struct Pipeline{
     GLint uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
     GLint uInstanced=-1,uSkinned=-1,uShadowOffset=-1;
-    GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
+    GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSamples,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
 
     static GLuint compile(GLenum type,const char* source){
         GLuint shader=gl.CreateShader(type);
@@ -497,6 +497,7 @@ struct Pipeline{
         uModel=gl.GetUniformLocation(program,"uModel");
         uNormal=gl.GetUniformLocation(program,"uNormal");
         uUseNormal=gl.GetUniformLocation(program,"uUseNormal");
+        uSamples=gl.GetUniformLocation(program,"uSamples");
         uFilter=gl.GetUniformLocation(program,"uFilter");
         uSun=gl.GetUniformLocation(program,"uSun");
         uSky=gl.GetUniformLocation(program,"uSky");
@@ -959,6 +960,7 @@ void setupLighting(Pipeline& p) {
     gl.Uniform1f(p.uIndirect,s.indirect);
     gl.Uniform1f(p.uBounce,s.bounceRadius);
     gl.Uniform1i(p.uFilter,s.filter);
+    gl.Uniform1i(p.uSamples,s.samples);
 }
 
 #include "src/Instances.h"
@@ -1879,9 +1881,10 @@ struct FrameState {
 FrameState frame;
 
 void engineQuit();
+void resetGroups();
 #include "src/WindowManager.h"
 
-void engineInit(int width,int height,const std::string& title,bool resizable,
+void openVideo(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
                 bool bordered=true,int refresh=0){
     if (g_glAlive) throw std::runtime_error("TRE start() already has an active window. Use tre.windowSize() to resize it or call tre.quit() before reopening.");
@@ -1951,6 +1954,19 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
     windows::start();
 }
 
+void engineInit(int width,int height,const std::string& title,bool resizable,
+                const std::string& mode="windowed",int monitor=0,bool maximized=false,
+                bool bordered=true,int refresh=0) {
+    auto open=[&]{ openVideo(width,height,title,resizable,mode,monitor,maximized,bordered,refresh); };
+    try { open(); }
+    catch (const std::runtime_error& error) {
+        // Only retry failed video setup. Never mask invalid arguments or an active context.
+        if (g_glAlive || !blue::fallbackGpu()) throw;
+        std::cerr<<"TRE discrete GPU unavailable, retrying the default adapter. "<<error.what()<<'\n';
+        open();
+    }
+}
+
 //Frees the models and closes the window. Safe to call more than once
 void engineQuit(){
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
@@ -1972,6 +1988,7 @@ void engineQuit(){
     sceneTarget.destroy();
     lightTarget.destroy();
     for (auto& w: g_models) if (auto m=w.lock()) m->unload();
+    resetGroups();
     g_models.clear();
     playingClips.clear();
     physicsWorld={};
@@ -2411,6 +2428,9 @@ std::vector<std::shared_ptr<Model>> repeatModel(Model& model,int count,
     return copies;
 }
 
+#include "src/ModelGroup.h"
+void resetGroups() { rules.clear(); }
+
 // Validate both parameters before committing either one.
 void setHudRotation(blue::HudGeometry& h, double degrees, const std::optional<blue::Pixel>& pivot) {
     double value = checkAngle(degrees, "rotation");
@@ -2534,6 +2554,7 @@ NB_MODULE(tre,m){
         }
         {
             blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Simulation);
+            tickGroups(frame.delta);
             if (physicsAuto && !physicsStepped && !physicsWorld.empty()) stepModels(frame.delta);
             physicsStepped=false;
             if (hudPhysics::automatic && !hudPhysics::stepped && !hudPhysics::world.empty())
@@ -2644,6 +2665,19 @@ NB_MODULE(tre,m){
         d["gpuPoses"]=s.gpuPoses;
         d["cpuPoses"]=s.cpuPoses;
         d["poseBytes"]=s.poseBytes;
+        if (stallTrace.enabled && stallTrace.last.frame) {
+            const auto& t=stallTrace.last;
+            d["frameMs"]=t.total;
+            d["threadMs"]=t.cpu;
+            d["sceneMs"]=t.ms[blue::StallTrace::Scene];
+            d["swapMs"]=t.ms[blue::StallTrace::Swap];
+            d["limitMs"]=t.ms[blue::StallTrace::Limit];
+            d["eventsMs"]=t.ms[blue::StallTrace::Events];
+            d["simulationMs"]=t.ms[blue::StallTrace::Simulation];
+            d["presentMs"]=t.ms[blue::StallTrace::Present];
+            d["flushMs"]=t.ms[blue::StallTrace::Flush];
+            d["swapInterval"]=SDL_GL_GetSwapInterval();
+        }
         return d;
     });
     m.def("windowMode",[](){ requireGL(); return win.mode; });
@@ -2812,6 +2846,20 @@ NB_MODULE(tre,m){
           "Follow this model with a positional sound until it ends or the model unloads.")
         .def("clone",&cloneModel,py::arg("pos")=py::none(),py::kw_only(),
              py::arg("rotation")=py::none(),py::arg("scale").none()=py::none(),py::arg("color")=py::none())
+        .def("clone",[](Model& model,int count,phys::Vec step,std::optional<phys::Vec> pos,
+                         std::optional<phys::Vec> rotation,py::object scale,std::optional<Color> color,bool local){
+            if (count<0) throw py::value_error("TRE clone() needs a non-negative count.");
+            auto g=std::make_shared<ModelGroup>();
+            if (!count) return g;
+            auto first=cloneModel(model,pos,rotation,scale,color);
+            g->items=repeatModel(*first,count,step,local,first->data.pos);
+            return g;
+        },py::kw_only(),py::arg("count"),py::arg("step")=phys::Vec{},py::arg("pos")=py::none(),
+          py::arg("rotation")=py::none(),py::arg("scale").none()=py::none(),py::arg("color")=py::none(),
+          py::arg("local")=false)
+        .def("instances",&makeInstances,py::arg("positions"),py::arg("rotations")=py::none(),
+             py::arg("scales")=py::none(),py::arg("colors")=py::none(),py::kw_only(),py::arg("collision")=false)
+        .def("collidesWith",[](Model& m,const ModelGroup& group){return group.collides(m);},py::arg("other"))
         .def("repeat",&repeatModel,py::arg("count"),py::arg("step")=py::none(),py::kw_only(),
              py::arg("local")=true,py::arg("start")=py::none())
         .def("attachTo",&Model::attach,py::arg("target"),py::arg("distance")=0.,
@@ -2989,45 +3037,35 @@ NB_MODULE(tre,m){
             m.meshEdited();
         },py::arg("vertices"),py::arg("triangles"),py::arg("uv")=py::none())
         .def("resetMesh",[](Model& m){ m.animation().resetMesh(); m.meshEdited(); })
-        .def("renderInstances",[](Model& m,const std::vector<phys::Vec>& positions,
-                const std::optional<std::vector<phys::Vec>>& rotations,
-                const std::optional<std::vector<phys::Vec>>& scales,
-                const std::optional<std::vector<Color>>& colors){
+        .def("renderInstances",[](Model& m,const Triples& positions,const Angles& rotations,
+                                  const Angles& scales,const Tints& colors,bool collision)->py::object {
             requireGL();
-            if ((rotations && rotations->size()!=positions.size()) ||
-                (scales && scales->size()!=positions.size()) ||
-                (colors && colors->size()!=positions.size()))
-                throw py::value_error("TRE renderInstances() needs one rotation, scale or color per position. Omit lists that should use the model defaults.");
-            if (positions.empty()) return;
-            // Validate every instance before the first one is submitted.
-            for (std::size_t i=0;i<positions.size();++i) {
-                for (auto v:positions[i]) if (!std::isfinite(v))
-                    throw py::value_error(("TRE renderInstances().positions["+std::to_string(i)+"] must contain three finite coordinates.").c_str());
-                if (colors) checkColor((*colors)[i]);
-                if (rotations) for (auto v:(*rotations)[i]) checkAngle(v,"rotation");
-                if (scales) for (auto v:(*scales)[i]) if (!validScale(float(v)))
-                    throw py::value_error(("TRE renderInstances().scales["+std::to_string(i)+"] needs three finite, positive scale factors.").c_str());
+            if (collision) {
+                auto group=makeInstances(m,positions,rotations,scales,colors,true);
+                group->render();
+                return py::cast(group);
             }
+            validateInstances(positions,rotations,scales,colors);
+            if (positions.empty()) return py::none();
             if (!m.data.mesh) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
             m.refresh();
             m.syncPose();
             auto copy=m.data;
-            if (!prepareView(copy)) return;
+            if (!prepareView(copy)) return py::none();
             std::optional<DrawBasis> basis;
             for (std::size_t i=0;i<positions.size();++i) {
-                copy.pos=positions[i];
-                if (colors) copy.color=(*colors)[i];
-                if (rotations) for (int k=0;k<3;++k) copy.rot[k]=float((*rotations)[i][k]);
-                if (scales) for (int k=0;k<3;++k) copy.scale[k]=float((*scales)[i][k]);
+                instancePose(copy,i,positions,rotations,scales,colors);
                 if (!basis || rotations || scales) basis.emplace(copy);
                 basis->submit(copy,m.binding.get());
             }
             if (!lighting.enabled) flushScene();
+            return py::none();
         },py::arg("positions"),py::arg("rotations")=py::none(),
-           py::arg("scales")=py::none(),py::arg("colors")=py::none())
+           py::arg("scales")=py::none(),py::arg("colors")=py::none(),py::kw_only(),py::arg("collision")=false)
         .def("render",&Model::render)
         .def("unload",&Model::unload);
 
+    bindGroups(m);
     m.def("loadModel",&engineLoadModel,
           py::arg("obj").none()="",py::arg("texture").none()="",
           py::arg("pos").none()=std::make_tuple(0.0,0.0,0.0),

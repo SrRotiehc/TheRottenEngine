@@ -61,7 +61,7 @@ const char* FRAGMENT_SHADER_SRC=R"GLSL(#version 330 core
 in vec2 vUV;
 in vec3 vP, vN, vLight;
 uniform sampler2D uTex, uNormals, uDepth, uFlux, uFacing;
-uniform int uUseTex, uUseNormal, uPass, uFilter;
+uniform int uUseTex, uUseNormal, uPass, uFilter, uSamples;
 flat in vec3 vShade;
 uniform vec3 uSun, uSky, uGround;
 uniform float uSurfaceAlpha, uRadius, uBias, uStrength, uIndirect, uBounce;
@@ -148,10 +148,10 @@ vec3 bounceTap(vec3 q,vec3 n,vec2 axis,float r,float size) {
     return textureLod(uFlux,uv,0.0).rgb*incoming*outgoing*falloff*2.0*r/(d2+0.02*uBounce*uBounce);
 }
 
-vec3 bounce(vec3 q,vec3 n) {
+vec3 sampleBounce(vec3 q,vec3 n,int samples) {
     vec3 result=vec3(0);
     if (uIndirect<=0.0) return result;
-    const int samples=12;
+
     float size=float(textureSize(uDepth,0).x);
     vec2 axis=vec2(1,0);
     for (int i=0;i<samples;++i) {
@@ -160,6 +160,13 @@ vec3 bounce(vec3 q,vec3 n) {
         result+=bounceTap(q,n,axis,r,size);
     }
     return result*(uIndirect*uBounce*uBounce/float(samples));
+}
+
+vec3 bounce(vec3 q,vec3 n) {
+    // Keep fixed bounds on the default and low-bandwidth paths.
+    if (uSamples==12) return sampleBounce(q,n,12);
+    if (uSamples==4) return sampleBounce(q,n,4);
+    return sampleBounce(q,n,uSamples);
 }
 
 void main(){

@@ -25,6 +25,7 @@ def call(function, *args, **kwargs):
 
 def window():
     assert isinstance(call(e.setGPU), list)
+    assert isinstance(e.setGPU("discrete"),list)
     call(e.start, 320, 240, "TRE audit")
     assert call(e.running)
     call(e.setFPS, 0)
@@ -112,8 +113,59 @@ def body(item,other,dims):
     other.removePhysics()
 
 
+def groups():
+    base=e.loadModel("cube")
+    player=e.loadModel("cube")
+    player.addPhysics("static")
+    assert base.renderInstances([]) is None
+    one=base.renderInstances([(0,0,0),(4,0,0)],collision=True)
+    assert isinstance(one,e.ModelGroup) and len(one)==2
+    assert call(one.hits,player)==[0] and player.collidesWith(one)
+    assert call(one.collidesWith,player)
+    call(one.removePhysics)
+    assert not one[0].hasPhysics()
+    one[-1].addPhysics("static")
+    try:
+        one.addPhysics()
+    except RuntimeError:
+        assert not one[0].hasPhysics() and one[1].hasPhysics()
+    else:
+        raise AssertionError("group addPhysics must roll back")
+    call(one.unload)
+    line=call(base.instances,[(4,0,0),(0,0,0)],[(0,0,0),(0,90,0)],
+              [(2,1,1),(1,1,1)],[(5,10,20),(30,40,50)],collision=True)
+    assert line.hits(player)==[1] and line[0].scale()==(2,1,1)
+    assert line[1].color()==(30,40,50) and line[1].rotation()==(0,90,0)
+    line.unload()
+    clones=call(base.clone,count=4,step=(4,0,0))
+    assert [c.pos()[0] for c in clones]==[0,4,8,12]
+    call(clones.addPhysics,"kinematic",sensor=True)
+    call(clones.move,z=1)
+    call(clones.rotate,y=90)
+    call(clones.color,(12,34,56))
+    assert clones[1].color()==(12,34,56) and clones[2].rotation()[1]==90
+    clones.move(z=-1,local=False)
+    held=clones[0]
+    call(clones.rule,move=(0,0,.1),removeOn=player)
+    call(clones.render)
+    clones.render()
+    assert clones[1].pos()==(4,0,0)
+    e.flip()
+    assert len(clones)==3 and not held.hasPhysics()
+    assert abs(clones[0].pos()[2]-.1*e.deltaTime())<1e-9
+    assert clones[0].pos()[0]==4 and not player.collidesWith(clones)
+    clones.rule()
+    call(clones.remove,-1)
+    assert len(clones)==2
+    clones.unload()
+    assert not len(clones)
+    player.unload()
+    print("GROUPS_OK")
+
+
 def scene():
     call(e.setPhysicsAuto,False)
+    groups()
     call(e.setPhysicsAuto2D,False)
     call(e.setGravity,(0,-10,0))
     call(e.setGravity2D,(0,600))

@@ -24,7 +24,7 @@ struct StallTrace {
     static constexpr unsigned capacity=16;
     static constexpr double threshold=150;
     bool enabled=false;
-    Sample current{}, worst{};
+    Sample current{}, worst{}, last{};
     std::array<Sample,capacity> ring{};
     Clock::time_point started{}, previous{};
     double previousCpu=0, first=0, elapsedMs=0, simulationSeconds=0;
@@ -78,6 +78,7 @@ struct StallTrace {
             if (current.total>worst.total) worst=current;
             if (current.total>=threshold) ring[pauses++%capacity]=current;
         }
+        last=current;
         previous=now;
         previousCpu=cpu;
         current={};

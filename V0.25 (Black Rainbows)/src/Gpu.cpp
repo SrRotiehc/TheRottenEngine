@@ -6,6 +6,7 @@
 #include <nanobind/stl/string.h>
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -21,6 +22,7 @@ namespace fs = std::filesystem;
 struct Gpu {
     std::string slot, driver, name;
     bool boot;
+    int rank=0;
 };
 
 #ifdef _WIN32
@@ -40,7 +42,7 @@ std::vector<Gpu> listGpus() {
     }
     return result;
 }
-void selectGpu(const std::vector<Gpu>& gpus, int index, py::dict&) {
+void selectGpu(const std::vector<Gpu>& gpus, int index, py::dict&,bool=false) {
     // SDL2/WGL has no portable adapter selector. Do not label an ignored request as selected.
     if (index>=0 && gpus.size()>1)
         throw std::runtime_error("TRE setGPU(): choose the Python executable in Windows Settings > System > Display > Graphics, restart it and check tre.gpuName() after start().");
@@ -86,6 +88,20 @@ std::string gpuName(std::string vendor, std::string device) {
     return brand + " " + name;
 }
 
+// Do not assume that adapter 1 is discrete or that boot_vga means integrated.
+// Prefer hardware evidence over the PCI name, which may be absent.
+int discreteRank(const fs::path& dir,const std::string& driver,const std::string& name) {
+    if (driver=="nvidia" || driver=="nouveau") return 3;
+    if (driver=="amdgpu" || driver=="radeon") {
+        auto vram=readId(dir/"mem_info_vram_total");
+        if (!vram.empty() && std::strtoull(vram.c_str(),nullptr,10)>1073741824ULL) return 2;
+        if (name.find("Radeon RX")!=std::string::npos) return 2;
+    }
+    if ((driver=="i915" || driver=="xe") && dir.filename().string().find(":00:02.")==std::string::npos
+        && (name.find("Arc")!=std::string::npos || name.find("DG2")!=std::string::npos)) return 2;
+    return 0;
+}
+
 std::vector<Gpu> listGpus() {
     std::vector<Gpu> gpus;
     std::error_code ec;
@@ -95,8 +111,9 @@ std::vector<Gpu> listGpus() {
         std::error_code err;
         auto driver = fs::read_symlink(dir/"driver", err).filename().string();
         if (err || driver.empty() || driver == "vfio-pci" || driver == "pci-stub") continue;
-        gpus.push_back({dir.filename().string(), driver, gpuName(readId(dir/"vendor"), readId(dir/"device")),
-                        readId(dir/"boot_vga") == "1"});
+        auto name=gpuName(readId(dir/"vendor"),readId(dir/"device"));
+        gpus.push_back({dir.filename().string(),driver,name,readId(dir/"boot_vga")=="1",
+                        discreteRank(dir,driver,name)});
     }
     std::sort(gpus.begin(), gpus.end(), [](const Gpu& a, const Gpu& b) {
         return a.boot != b.boot ? a.boot : a.slot < b.slot;
@@ -106,7 +123,7 @@ std::vector<Gpu> listGpus() {
 
 // Keep os.environ and the driver's process environment in sync. Restore the
 // user's original values before changing selection, including unset variables.
-void selectGpu(const std::vector<Gpu>& gpus, int index, py::dict& backup) {
+void selectGpu(const std::vector<Gpu>& gpus, int index, py::dict& backup,bool prefer=false) {
     py::object env = py::module_::import_("os").attr("environ");
     for (auto [key, value] : backup) {
         if (value.is_none()) env.attr("pop")(key, py::none());
@@ -127,7 +144,8 @@ void selectGpu(const std::vector<Gpu>& gpus, int index, py::dict& backup) {
         set("__NV_PRIME_RENDER_OFFLOAD", "1");
         set("__GLX_VENDOR_LIBRARY_NAME", "nvidia");
         set("__VK_LAYER_NV_optimus", "NVIDIA_only");
-        egl("/usr/share/glvnd/egl_vendor.d/10_nvidia.json");
+        // Leave other EGL vendors available to the automatic path.
+        if (!prefer) egl("/usr/share/glvnd/egl_vendor.d/10_nvidia.json");
     } else {
         std::string slot = gpu.slot;
         for (char& c : slot) if (c == ':' || c == '.') c = '_';
@@ -153,7 +171,22 @@ std::string describe(py::list self) {
     }
     return out.str();
 }
+struct Selection {
+    int index=-1;
+    bool preferred=false;
+    py::dict backup;
+};
+std::weak_ptr<Selection> active;
 } // namespace
+
+bool fallbackGpu() {
+    auto state=active.lock();
+    if (!state || !state->preferred) return false;
+    state->preferred=false;
+    selectGpu({},-1,state->backup);
+    state->index=-1;
+    return true;
+}
 
 void bindGpu(nanobind::module_& module, const bool& contextActive) {
     // Preserve list indexing, iteration and the numbered V0.15 printout.
@@ -164,20 +197,24 @@ void bindGpu(nanobind::module_& module, const bool& contextActive) {
     methods["__repr__"] = methods["__str__"];
     py::object listType = builtins.attr("type")("_GPUList", py::make_tuple(builtins.attr("list")), methods);
     module.attr("_GPUList") = listType;
-    struct Selection {
-        int index = -1;
-        py::dict backup;
-    };
     auto state = std::make_shared<Selection>();
+    active=state;
     module.def("setGPU", [listType, &contextActive, state](py::object index) {
         auto gpus = listGpus();
         if (contextActive && !index.is_none())
             throw std::runtime_error("setGPU must be called before start()");
         if (!contextActive) {
             int next = -1;
-            if (!index.is_none()) {
+            bool prefer=py::isinstance<py::str>(index);
+            if (prefer) {
+                if (py::cast<std::string>(index)!="discrete")
+                    throw py::value_error("TRE setGPU() expects 'discrete', an adapter index or None.");
+                // WGL follows Windows per-application graphics preferences.
+                if (gpus.size()>1) for (int i=0;i<static_cast<int>(gpus.size());++i)
+                    if (gpus[i].rank>(next<0?0:gpus[next].rank)) next=i;
+            } else if (!index.is_none()) {
                 if (py::isinstance<py::bool_>(index) || !PyIndex_Check(index.ptr()))
-                    throw py::type_error("setGPU needs an integer GPU index or None");
+                    throw py::type_error("setGPU needs 'discrete', an integer GPU index or None");
                 auto number = py::steal<py::object>(PyNumber_Index(index.ptr()));
                 if (!number.is_valid()) throw py::python_error();
                 int overflow = 0;
@@ -186,7 +223,8 @@ void bindGpu(nanobind::module_& module, const bool& contextActive) {
                     throw py::value_error("GPU does not exist. Use print(setGPU()) to list devices.");
                 next = static_cast<int>(value);
             }
-            selectGpu(gpus, next, state->backup);
+            selectGpu(gpus,next,state->backup,prefer);
+            state->preferred=prefer && next>=0;
             state->index = next;
         }
         py::list result = py::cast<py::list>(listType());
@@ -195,7 +233,10 @@ void bindGpu(nanobind::module_& module, const bool& contextActive) {
             const auto& g = gpus[i];
             result.append(g.name + " (" + g.driver + ", " + g.slot + ")");
             std::string tag = g.boot ? "default" : "";
-            if (i == state->index) tag += tag.empty() ? "selected" : ", selected";
+            if (i == state->index) {
+                if (!tag.empty()) tag+=", ";
+                tag+=state->preferred?"preferred":"selected";
+            }
             tags.append(tag.empty() ? std::string() : "  [" + tag + "]");
         }
         result.attr("_tags") = tags;
