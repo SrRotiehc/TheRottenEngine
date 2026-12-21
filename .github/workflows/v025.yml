@@ -156,7 +156,7 @@ jobs:
             -I.build/audio-codecs tests/audio.cpp src/{Audio,AudioDecode}.cpp $(pkg-config --cflags --libs sdl2) -o "$RUNNER_TEMP/audio"
           SDL_AUDIODRIVER=dummy UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/audio" "$RUNNER_TEMP/tones"
           for v in 3.11 3.12 3.13 3.14 3.15; do
-            python$v -I -S -u -X faulthandler tests/audio.py "$RUNNER_TEMP/tones"
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python$v -I -S -u -X faulthandler tests/audio.py "$RUNNER_TEMP/tones"
           done
       - name: Render with isolated interpreters and no site packages
         env:

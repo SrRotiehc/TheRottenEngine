@@ -99,6 +99,84 @@ def check_levels(root):
     print("AUDIO_LEVELS_OK", levels)
 
 
+def check_spatial(root):
+    # The left-only recording must be folded to mono before it is panned.
+    sound = wav(root, "source.wav", struct.pack("<hh", 16384, 0) * 173)
+    path = output(root, "spatial")
+    be.start(160, 120)
+    be.setFPS(0)
+    be.camera.pos(0, 0, 0)
+    be.camera.yaw(0)
+    be.camera.pitch(0)
+    a = be.loadModel("cube", pos=(-2, 0, 0))
+    b = a.clone((2, 0, 0))
+    for low, high in [(-1, 2), (2, 2), (5, 3), (0, float("inf")), (float("nan"), 3)]:
+        expect(ValueError, lambda: a.playSound(sound, minDistance=low, maxDistance=high))
+    expect(TypeError, lambda: be.playSound(sound, source=(0, 0)))
+    expect(ValueError, lambda: be.playSound(sound, source=(0, 0, float("nan"))))
+    one = a.playSound(sound, loop=True, minDistance=2, maxDistance=10)
+    advance(path)  # Starts on the left, even before the first flip.
+    two = be.playSound(sound, .5, True, source=b, minDistance=2, maxDistance=10)
+    advance(path)
+    be.stopSound(two)
+    a.pos(2, 0, 0)
+    be.flip()
+    advance(path)
+    be.camera.yaw(180)
+    be.flip()
+    advance(path)
+    be.camera.pos(-4, 0, 0)
+    be.flip()
+    advance(path)
+    be.camera.pos(-8, 0, 0)
+    be.flip()
+    advance(path)
+    assert be.isSoundPlaying(one)
+    be.pauseSound(one)
+    be.setSoundSource(one, (-8, 1, 0), minDistance=2, maxDistance=10)
+    a.unload()
+    assert be.isSoundPaused(one)
+    be.resumeSound(one)
+    advance(path)
+    be.setSoundSource(one, None)
+    advance(path)
+    be.setSoundSource(one, b, minDistance=2, maxDistance=10)
+    be.camera.pos(0, 0, 0)
+    be.setSoundVolume(one, .5)
+    be.flip()
+    advance(path)
+    b.unload()
+    assert not be.isSoundPlaying(one)
+    expect(RuntimeError, be.setSoundSource, one, (1, 2, 3))
+    expect(RuntimeError, lambda: b.playSound(sound))
+    # A stale spatial handle must not change the next user of the same slot.
+    plain = be.playSound(sound, loop=True)
+    expect(RuntimeError, be.setSoundSource, one, (0, 0, 0))
+    be.flip()
+    advance(path)
+    be.stopSound(plain)
+    be.quit()
+    samples = array("f", path.read_bytes())
+    # Skip initial silence and short crossfades. Compare stable signal levels
+    # independently of device buffer timing and the platform's file cache.
+    steady = []
+    for pair, group in groupby(zip(samples[::2], samples[1::2])):
+        if sum(1 for _ in group) >= 1024 and (steady or pair != (0., 0.)):
+            steady.append(pair)
+    center = .25 / (2 ** .5)
+    expected = [(.25, 0), (.25, .125), (0, .25), (.25, 0), (.125, 0),
+                (0, 0), (center, center), (.5, 0), (.125, 0), (.5, 0)]
+    # Control calls may straddle a callback. Require each plateau in order.
+    pos = 0
+    for pair in steady:
+        if all(abs(x-y)<1e-6 for x,y in zip(pair,expected[pos])):
+            pos += 1
+            if pos == len(expected):
+                break
+    assert pos == len(expected), (pos, steady)
+    print("SPATIAL_AUDIO_OK", pos)
+
+
 def check_cursor(root):
     path = output(root, "cursor")
     sound = wav(root, "cursor.wav", struct.pack("<997h", *range(1, 998)), 1)
@@ -178,6 +256,7 @@ with TemporaryDirectory() as tmp:
         check_levels(root)
         check_cursor(root)
         check_controls(root)
+        check_spatial(root)
         if len(sys.argv) == 2:
             check_codecs(root, original / sys.argv[1])
     finally:

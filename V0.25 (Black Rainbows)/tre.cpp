@@ -1332,6 +1332,7 @@ std::unordered_set<anim::Player*> playingClips;
 
 #include "src/Attachment.h"
 #include "src/HudPhysics.h"
+namespace spatial { void release(Model* model); }
 std::unordered_set<Model*> linkedBodies;
 class Model:public std::enable_shared_from_this<Model>{
 public:
@@ -1578,6 +1579,7 @@ public:
     //Textures belong to the model. The final owner releases the shared buffers.
     //After this the model is not drawn anymore
     void unload(){
+        spatial::release(this);
         link.reset();
         removePhysics();
         if (player) playingClips.erase(player.get());
@@ -1589,6 +1591,7 @@ public:
         data.mesh.reset();
     }
 };
+#include "src/SpatialAudio.h"
 void syncLinkedBodies() {
     for (auto i=linkedBodies.begin();i!=linkedBodies.end();) {
         (*i)->follow();
@@ -1958,6 +1961,7 @@ void engineQuit(){
     for (auto& w: g_huds) if (auto h=w.lock()) h->unload();
     g_huds.clear();
     for (auto* item:canvases) item->unload();
+    spatial::active.reset();
     blue::audio::shutdown();
     hudPhysics::reset();
     g_hudsPruneAt=64;
@@ -2157,6 +2161,7 @@ void engineFlip(){
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Audio);
         blue::audio::collectFinished();
+        spatial::update();
         for (auto* source:media::videos) source->advance();
     }
     requireGL();
@@ -2550,13 +2555,17 @@ NB_MODULE(tre,m){
         return audio::loadSound(path);
     }, py::arg("path").none(),
           "Decode a mono or stereo WAV, AIFF, MP3, FLAC or Ogg Vorbis file.");
-    m.def("playSound", [](py::handle sound,py::handle volume,bool loop) {
-        if (!py::isinstance<audio::Sound>(sound))
-            throw py::type_error("TRE playSound() expects a Sound. Load the file with tre.loadSound(path) first.");
-        return audio::playSound(py::cast<const audio::Sound&>(sound),
-            argument<double>(volume,"playSound().volume","a number between 0 and 1"),loop);
+    m.def("playSound", [](py::handle sound,py::handle volume,bool loop,py::handle source,
+                          double minDistance,double maxDistance) {
+        return spatial::play(sound,volume,loop,spatial::source(nullptr,source,minDistance,maxDistance));
     }, py::arg("sound").none(), py::arg("volume").none()=1.0, py::arg("loop")=false,
-          "Start a new playback. Volume ranges from 0.0 to 1.0.");
+       py::kw_only(), py::arg("source").none()=py::none(),
+       py::arg("minDistance")=1.0, py::arg("maxDistance")=50.0,
+       "Play normally, at a world point or on a model. Volume ranges from 0.0 to 1.0.");
+    m.def("setSoundSource",&spatial::setSource,py::arg("playback"),
+          py::arg("source").none()=py::none(),py::kw_only(),
+          py::arg("minDistance")=1.0,py::arg("maxDistance")=50.0,
+          "Retarget one playing or paused sound. None restores normal stereo.");
     bindSoundControls<audio::Sound>(m);
     bindSoundControls<audio::Playback>(m);
     m.def("stopAllSounds", &audio::stopAllSounds);
@@ -2774,6 +2783,12 @@ NB_MODULE(tre,m){
 
     //Models
     py::class_<Model>(m,"Model")
+        .def("playSound",[](Model& model,py::handle sound,py::handle volume,bool loop,
+                            double minDistance,double maxDistance) {
+            return spatial::play(sound,volume,loop,spatial::source(&model,py::none(),minDistance,maxDistance));
+        },py::arg("sound").none(),py::arg("volume").none()=1.0,py::arg("loop")=false,
+          py::kw_only(),py::arg("minDistance")=1.0,py::arg("maxDistance")=50.0,
+          "Follow this model with a positional sound until it ends or the model unloads.")
         .def("clone",&cloneModel,py::arg("pos")=py::none(),py::kw_only(),
              py::arg("rotation")=py::none(),py::arg("scale").none()=py::none(),py::arg("color")=py::none())
         .def("repeat",&repeatModel,py::arg("count"),py::arg("step")=py::none(),py::kw_only(),

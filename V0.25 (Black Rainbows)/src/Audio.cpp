@@ -8,13 +8,13 @@
 namespace blue::audio {
 namespace {
 constexpr unsigned outputRate = 48000;
-constexpr unsigned maxVoices = 64;
 struct Voice {
     Samples clip;
     std::uint64_t id = 0;
     std::uint64_t cursor = 0; // input frames in units of 1 / outputRate
     float gain = 1;
     bool loop = false, paused = false;
+    Balance current{}, target{};
 
     bool matches(Target t) const {
         return id && (id == t.id || clip.get() == t.clip);
@@ -65,7 +65,9 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
         const auto frames = c.frames();
         const auto end = std::uint64_t(frames) * outputRate;
         const float gain = static_cast<float>(master * v.gain);
-        if (gain==0) {
+        const Balance from=v.current, to=v.target;
+        v.current=to;
+        if (gain==0 || (from.silent() && to.silent())) {
             // A muted voice still advances and finishes on the same frame.
             v.cursor+=(count/2)*c.rate;
             if (v.cursor>=end) {
@@ -78,6 +80,23 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
             }
             continue;
         }
+        // Interpolate changes over one buffer, including transitions between
+        // a world source and ordinary stereo. Do not reset the playback cursor.
+        const bool direct=from.direct==1 && to.direct==1;
+        const bool steady=from.direct==to.direct && from.left==to.left && from.right==to.right;
+        const float step=steady ? 0.f : 2.f/static_cast<float>(count);
+        auto spatial=[&](float* dst, std::size_t frame, float l, float r) {
+            const float mono=0.5f*(l+r);
+            if (steady) {
+                dst[0]+=gain*to.left*mono;
+                dst[1]+=gain*to.right*mono;
+                return;
+            }
+            const float t=static_cast<float>(frame+1)*step;
+            const float stereo=from.direct+t*(to.direct-from.direct);
+            dst[0]+=gain*(stereo*l+mono*(from.left+t*(to.left-from.left)));
+            dst[1]+=gain*(stereo*r+mono*(from.right+t*(to.right-from.right)));
+        };
         if (c.rate==outputRate) {
             // No resampling. Work on contiguous spans up to the loop boundary.
             std::size_t pos=v.cursor/outputRate;
@@ -85,7 +104,10 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
                 auto n=std::min(frames-pos,count/2-i);
                 auto* dst=out+2*i;
                 const auto* src=c.samples.data()+pos*c.channels;
-                if (c.channels==2) {
+                if (!direct) {
+                    for (std::size_t j=0;j<n;++j,src+=c.channels)
+                        spatial(dst+2*j,i+j,src[0],src[c.channels-1]);
+                } else if (c.channels==2) {
                     for (std::size_t j=0;j<2*n;++j) dst[j]+=gain*src[j];
                 } else {
                     for (std::size_t j=0;j<n;++j) {
@@ -115,8 +137,11 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
             const float* a = &c.samples[frame * c.channels];
             const float* b = &c.samples[next * c.channels];
             const auto right = c.channels - 1; // duplicate mono to both outputs
-            out[i]     += gain * (a[0] + t * (b[0] - a[0]));
-            out[i + 1] += gain * (a[right] + t * (b[right] - a[right]));
+            const float l=a[0]+t*(b[0]-a[0]), r=a[right]+t*(b[right]-a[right]);
+            if (direct) {
+                out[i]+=gain*l;
+                out[i+1]+=gain*r;
+            } else spatial(out+i,i/2,l,r);
             v.cursor += c.rate;
             if (v.cursor >= end) {
                 if (v.loop) v.cursor %= end;
@@ -188,7 +213,18 @@ void collectFinished() {
     pending.store(false, std::memory_order_relaxed);
 }
 
-Playback playSound(const Sound& sound, double volume, bool loop) {
+void applyBalances(BalanceUpdate* changes, std::size_t count) {
+    Lock lock;
+    for (std::size_t i=0;i<count;++i) {
+        auto& change=changes[i];
+        const auto slot=change.play.slot;
+        if (slot>=voices.size() || !change.play.id || voices[slot].id!=change.play.id)
+            change.play.id=0;
+        else voices[slot].target=change.target;
+    }
+}
+
+Playback playSound(const Sound& sound, double volume, bool loop, Balance initial) {
     const float gain = static_cast<float>(checked(volume));
     if (!sound.clip) throw std::runtime_error("Cannot play an unloaded sound");
     openDevice();
@@ -198,8 +234,8 @@ Playback playSound(const Sound& sound, double volume, bool loop) {
         if (v.id) continue;
         retired = std::move(v.clip);
         if (++serial == 0) ++serial;
-        v = {sound.clip, serial, 0, gain, loop, false};
-        return {v.id};
+        v = {sound.clip, serial, 0, gain, loop, false, initial, initial};
+        return {v.id, static_cast<unsigned>(&v-voices.data())};
     }
     throw std::runtime_error("All 64 audio channels are in use");
 }

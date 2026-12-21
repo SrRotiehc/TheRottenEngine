@@ -200,6 +200,12 @@ def media(folder):
         file.writeframes(bytes(16000))
     sound=call(e.loadSound,str(path))
     assert call(sound.duration)==1
+    emitter=e.loadModel("cube")
+    voice=call(emitter.playSound,sound,.3,True,minDistance=1,maxDistance=10)
+    call(e.setSoundSource,voice,(1,2,3))
+    emitter.unload()
+    assert e.isSoundPlaying(voice)
+    e.stopSound(voice)
     player=call(e.playSound,sound,loop=True)
     call(e.setSoundVolume,player,.3)
     call(e.setMasterVolume,.6)

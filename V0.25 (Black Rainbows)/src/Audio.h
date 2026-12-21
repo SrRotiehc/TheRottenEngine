@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <atomic>
 #include <memory>
@@ -31,9 +32,24 @@ struct Sound {
     double duration() const;
     void unload();
 };
+constexpr unsigned maxVoices = 64;
 struct Playback {
     std::uint64_t id;
+    unsigned slot;
 };
+
+// Each channel receives a direct stereo component and a panned mono component.
+// The default is an unmodified stereo signal, including for existing callers.
+struct Balance {
+    float direct=1, left=0, right=0;
+    bool silent() const { return direct==0 && left==0 && right==0; }
+};
+struct BalanceUpdate {
+    Playback play;
+    Balance target;
+};
+// Invalidates stale IDs in-place to retire finished emitters on the game thread.
+void applyBalances(BalanceUpdate* changes, std::size_t count);
 
 // A sound addresses every play of that asset. A playback addresses just one.
 struct Target {
@@ -44,7 +60,7 @@ struct Target {
 };
 
 Sound loadSound(const std::string& path);
-Playback playSound(const Sound& sound, double volume, bool loop);
+Playback playSound(const Sound& sound, double volume, bool loop, Balance initial = {});
 void pauseSound(Target target);
 void resumeSound(Target target);
 void stopSound(Target target);
