@@ -297,8 +297,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-FreeType 2.14.3
+FreeType 2.15.0
 Portions of this software are copyright © 2026 The FreeType Project
 (www.freetype.org). All rights reserved.
 Distributed under the FreeType Project License.
-https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/docs/FTL.TXT
+https://github.com/freetype/freetype/blob/37515cf56ba3349656049edbed89ffc6f6466f2d/docs/FTL.TXT

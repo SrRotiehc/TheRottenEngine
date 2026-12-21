@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="$ROOT_DIR"
+ENGINE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+CHECKS="$ENGINE_DIR/cmake/BuildChecks.py"
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    echo "Usage: ./Build.sh [python3.11 [python3.12]]"
+    echo "Build TRE V0.25 into Compilations/ with CMake 3.26+ and nanobind==3.1.0."
+    exit 0
+fi
+[[ $# -le 2 ]] || { echo "[TRE] Expected at most two Python executables." >&2; exit 2; }
 OUTPUT_DIR="$ENGINE_DIR/Compilations"
 BUILD_ROOT="$ENGINE_DIR/.build"
 
@@ -29,12 +35,7 @@ check_python() {
     local expected="$2"
     command -v "$interpreter" >/dev/null 2>&1 || die "$interpreter not found."
 
-    local actual
-    actual="$("$interpreter" -c 'import sys; print(f"{sys.implementation.name} {sys.version_info.major}.{sys.version_info.minor}")')" ||
-        die "Could not query $interpreter."
-
-    [ "$actual" = "cpython $expected" ] ||
-        die "$interpreter is $actual; CPython $expected is required."
+    "$interpreter" -ISB "$CHECKS" python "$expected"
 }
 
 check_python "$PY311" "3.11"
@@ -45,14 +46,9 @@ NB_IMPL="$("$NB_PYTHON" -c 'import sys; print(sys.implementation.name)' 2>/dev/n
     die "Could not query NANOBIND_PYTHON=$NB_PYTHON."
 [ "$NB_IMPL" = "cpython" ] || die "NANOBIND_PYTHON must be CPython."
 
-pkg-config --exists sdl2 || die "SDL2 development files were not found by pkg-config."
-
-NB_VERSION="$("$NB_PYTHON" -c 'import nanobind; print(nanobind.__version__)' 2>/dev/null)" ||
-    die "nanobind is not installed for $NB_PYTHON. Install it with: $NB_PYTHON -m pip install 'nanobind>=3.0'"
-
-NB_MAJOR="${NB_VERSION%%.*}"
-[[ "$NB_MAJOR" =~ ^[0-9]+$ ]] || die "Could not parse nanobind version: $NB_VERSION"
-[ "$NB_MAJOR" -ge 3 ] || die "nanobind >= 3.0.0 is required (found $NB_VERSION)."
+pkg-config --exists 'sdl2 >= 2.0.16' || die "SDL2 2.0.16+ development files were not found by pkg-config."
+NB_VERSION="$("$NB_PYTHON" -c 'import nanobind; print(nanobind.__version__)' 2>/dev/null)" || NB_VERSION=missing
+[[ "$NB_VERSION" == 3.1.0 ]] || die "TRE needs nanobind==3.1.0 (found $NB_VERSION). Run $NB_PYTHON -m pip install nanobind==3.1.0"
 
 NB_CMAKE_DIR="$("$NB_PYTHON" -m nanobind --cmake_dir)" ||
     die "Could not locate nanobind's CMake package."
@@ -65,7 +61,7 @@ build_target() {
     local build_dir="$BUILD_ROOT/python-$target"
     local python_path
 
-    python_path="$(command -v "$python")"
+    python_path="$("$python" -ISB -c 'import sys; print(sys.executable)')"
 
     echo
     echo "[configure] CPython $target using $python"
@@ -103,24 +99,7 @@ echo "[test] Checking the selected interpreters and other installed CPython vers
 check_extension() {
     local interpreter="$1"
     local expected="$2"
-    "$interpreter" -I -S - "$OUTPUT_DIR" "$expected" <<'PYTEST'
-from pathlib import Path
-import sys
-
-directory = Path(sys.argv[1]).resolve()
-sys.path.insert(0, str(directory))
-import tre
-import tre as be
-
-if tre is not be or tre.__name__ != "tre" or tre.__version__ != "0.25":
-    raise SystemExit("Expected TheRottenEngine V0.25 with a shared module state")
-
-actual = Path(tre.__file__).resolve()
-expected = directory / sys.argv[2]
-if actual != expected:
-    raise SystemExit(f"Expected {expected}, loaded {actual}")
-print("  OK:", sys.version.split()[0], actual)
-PYTEST
+    "$interpreter" -ISB "$CHECKS" module "$OUTPUT_DIR" "$expected"
 }
 
 suffix="$("$PY311" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')"
@@ -140,5 +119,4 @@ sys.exit(sys.implementation.name != "cpython" or bool(sysconfig.get_config_var("
     fi
 done
 
-# Keep the manifest in sync when a developer rebuilds the bundled modules.
-(cd "$OUTPUT_DIR" && sha256sum tre.abi3.so "tre$suffix" > SHA256SUMS)
+"$PY312" -ISB "$CHECKS" manifest "$OUTPUT_DIR"

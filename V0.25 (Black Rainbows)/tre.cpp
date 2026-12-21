@@ -308,11 +308,11 @@ double checkTurn(double degrees,const std::string& what){
 }
 
 //Rotation of a model: the three angles are checked before any of them is changed
-void setModelRotation(Model_set& d,double x,double y,double z){
+void setModelRotation(phys::Transform& d,double x,double y,double z){
     const double v[3]={checkAngle(x,"rotation x"),checkAngle(y,"rotation y"),checkAngle(z,"rotation z")};
     for (int i=0; i<3; i++) d.rot[i]=(float)v[i];
 }
-void addModelRotation(Model_set& d,double x,double y,double z){
+void addModelRotation(phys::Transform& d,double x,double y,double z){
     const double v[3]={checkTurn(x,"rotate x"),checkTurn(y,"rotate y"),checkTurn(z,"rotate z")};
     for (int i=0; i<3; i++) d.rot[i]=(float)wrapAngle(d.rot[i]+wrapAngle(v[i])); //the turn is reduced first, so a huge value is still exact
 }
@@ -1349,8 +1349,30 @@ public:
             pose=parent->data;
         }
         data.pos=offsetPoint(pose,link->distance,link->yaw,link->pitch);
-        if (link->mode==Attachment::Copy) data.rot=pose.rot;
-        if (link->mode==Attachment::Face) Attachment::face(data,pose.pos);
+        if (link->mode==Attachment::Copy) data.rot=Attachment::compose(pose.rot,link->local);
+        if (link->mode==Attachment::Face) {
+            phys::Transform frame;
+            frame.pos=data.pos;
+            frame.rot=link->lastFace;
+            Attachment::face(frame,pose.pos);
+            link->lastFace=frame.rot;
+            data.rot=Attachment::compose(frame.rot,link->local);
+        }
+    }
+    void orient(double x,double y,double z,bool relative=false) {
+        auto apply=relative?addModelRotation:setModelRotation;
+        if (!link) { apply(data,x,y,z); return; }
+        follow();
+        if (!link || link->mode==Attachment::Keep) {
+            apply(data,x,y,z);
+            if (link) link->local=data.rot;
+            return;
+        }
+        phys::Transform local;
+        local.rot=link->local;
+        apply(local,x,y,z);
+        link->local=local.rot;
+        follow();
     }
     void attach(py::handle target,double d,double yaw,double pitch,const std::string& mode) {
         if (!data.mesh) throw std::runtime_error("TRE cannot attach an unloaded model.");
@@ -1358,6 +1380,7 @@ public:
             throw py::value_error("TRE use a kinematic or static body for an attached model.");
         Attachment next;
         next.mode=Attachment::parse(mode);
+        next.local=link?link->local:data.rot;
         next.distance=d; next.yaw=yaw; next.pitch=pitch;
         if (py::isinstance<Camera>(target)) next.camera=true;
         else if (py::isinstance<Model>(target)) {
@@ -1371,7 +1394,10 @@ public:
         } else throw py::type_error("TRE attachTo() needs a model or tre.camera.");
         auto old=link;
         link=next;
-        try { follow(); } catch (...) { link=old; throw; }
+        try {
+            follow();
+            if (next.mode==Attachment::Keep) data.rot=next.local;
+        } catch (...) { link=old; throw; }
         if (body) linkedBodies.insert(this);
     }
     float autoAspect=0;
@@ -1402,7 +1428,12 @@ public:
         if (!data.mesh || !g_glAlive) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
         if (!player) {
             auto source=readGeometry(*data.mesh);
-            player=std::make_unique<anim::Player>(std::move(source),rig?std::move(*rig):anim::Rig{});
+            anim::Rig skeleton;
+            if (rig) {
+                if (rig.unique()) skeleton=std::move(*rig);
+                else skeleton=*rig;
+            }
+            player=std::make_unique<anim::Player>(std::move(source),std::move(skeleton));
             player->upload=false;
             rig.reset();
         }
@@ -2292,6 +2323,68 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
     return md;
 }
 
+// Independent transforms and animation clocks. Static geometry and textures
+// stay shared. syncPose() already makes vertex buffers private on first edit.
+std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state) {
+    auto copy=std::make_shared<Model>();
+    copy->data=state;
+    copy->sphereMesh=original.sphereMesh;
+    copy->autoAspect=original.autoAspect;
+    copy->rig=original.rig;
+    if (original.player) {
+        copy->player=std::make_unique<anim::Player>(*original.player);
+        auto& clip=*copy->player;
+        copy->data.skin.reset();
+        clip.upload=clip.topology=true;
+        clip.manualStep=false;
+        if (clip.isPlaying()) playingClips.insert(&clip);
+    }
+    forgetReleasedModels();
+    g_models.push_back(copy);
+    return copy;
+}
+
+void requireCopySource(Model& model) {
+    requireGL();
+    if (!model.data.mesh) throw std::runtime_error("TRE cannot copy an unloaded model.");
+    model.follow();
+    if (model.data.material->source) model.data.material->source->check();
+}
+
+std::shared_ptr<Model> cloneModel(Model& model,std::optional<phys::Vec> pos,
+           std::optional<phys::Vec> rotation,py::object scale,std::optional<Color> color) {
+    requireCopySource(model);
+    auto state=model.data;
+    if (pos) state.pos=finiteValues(*pos,"model.clone().pos");
+    if (rotation) setModelRotation(state,(*rotation)[0],(*rotation)[1],(*rotation)[2]);
+    if (!scale.is_none()) setScaleFrom(state,scale,"model.clone().scale");
+    if (color) state.color=checkColor(*color);
+    return copyModel(model,state);
+}
+
+std::vector<std::shared_ptr<Model>> repeatModel(Model& model,int count,
+        std::optional<phys::Vec> step,bool local,std::optional<phys::Vec> start) {
+    requireCopySource(model);
+    if (count<0) throw py::value_error("TRE model.repeat() needs a non-negative count.");
+    auto state=model.data;
+    phys::Vec delta{};
+    if (step) delta=finiteValues(*step,"model.repeat().step");
+    else {
+        delta[0]=model.bounds().size[0]*state.scale[0];
+        if (!(delta[0]>0)) throw py::value_error("TRE model.repeat() needs an explicit step for a zero-width mesh.");
+    }
+    if (local) delta=state.toWorld(delta);
+    const auto origin=start?finiteValues(*start,"model.repeat().start"):state.pos;
+    std::vector<std::shared_ptr<Model>> copies;
+    for (int i=0;i<count;++i) {
+        const double n=double(i)+(start?0:1);
+        for (int j=0;j<3;++j) state.pos[j]=origin[j]+n*delta[j];
+        finiteValues(state.pos,"model.repeat().position");
+        copies.push_back(copyModel(model,state));
+    }
+    return copies;
+}
+
 // Validate both parameters before committing either one.
 void setHudRotation(blue::HudGeometry& h, double degrees, const std::optional<blue::Pixel>& pivot) {
     double value = checkAngle(degrees, "rotation");
@@ -2681,8 +2774,12 @@ NB_MODULE(tre,m){
 
     //Models
     py::class_<Model>(m,"Model")
+        .def("clone",&cloneModel,py::arg("pos")=py::none(),py::kw_only(),
+             py::arg("rotation")=py::none(),py::arg("scale").none()=py::none(),py::arg("color")=py::none())
+        .def("repeat",&repeatModel,py::arg("count"),py::arg("step")=py::none(),py::kw_only(),
+             py::arg("local")=true,py::arg("start")=py::none())
         .def("attachTo",&Model::attach,py::arg("target"),py::arg("distance")=0.,
-             py::arg("yaw")=0.,py::arg("pitch")=0.,py::arg("rotation")="keep")
+             py::arg("yaw")=0.,py::arg("pitch")=0.,py::arg("rotation")="copy")
         .def("detach",[](Model& m){ m.follow(); m.link.reset(); linkedBodies.erase(&m); })
         .def("isAttached",[](Model& m){ m.follow(); return bool(m.link); })
         .def("attachmentRotation",[](Model& m,const std::string& mode){
@@ -2704,11 +2801,11 @@ NB_MODULE(tre,m){
         .def("scale",[](Model& md,const py::object& o){ setScaleFrom(md.data,o); },py::arg("value").none()) //one number or (x,y,z)
         .def("rotation",[](Model& md){ md.follow(); return std::make_tuple(md.data.rot[0],md.data.rot[1],md.data.rot[2]); })
         //rotation angles go from 0 to 360 degrees (anything else is an error)
-        .def("rotation",[](Model& md,double x,double y,double z){ setModelRotation(md.data,x,y,z); },
+        .def("rotation",[](Model& md,double x,double y,double z){ md.orient(x,y,z); },
              py::arg("x"),py::arg("y"),py::arg("z"))
         .def("rotation",[](Model& md,py::handle xyz){
             const auto v=argument<phys::Vec>(xyz,"model.rotation()","three angles (x, y, z) in degrees");
-            setModelRotation(md.data,v[0],v[1],v[2]);
+            md.orient(v[0],v[1],v[2]);
         },py::arg("xyz").none())
         .def("point",[](Model& md,py::handle distance,py::handle yaw,py::handle pitch){
             md.follow();
@@ -2727,7 +2824,7 @@ NB_MODULE(tre,m){
              py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0,py::kw_only(),
              py::arg("local")=true,py::arg("perSecond")=false)
         //turns the model by these amounts (how much to turn, not angles: negative and bigger than 360 are fine); the rotation read stays from 0 to 360
-        .def("rotate",[](Model& md,double x,double y,double z){ addModelRotation(md.data,x,y,z); },
+        .def("rotate",[](Model& md,double x,double y,double z){ md.orient(x,y,z,true); },
              py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0)
         .def("smooth",[](const Model& item){ return item.data.smooth.value_or(smoothing); })
         .def("smooth",[](Model& item,std::optional<bool> on){ item.data.smooth=on; },py::arg("on").none())

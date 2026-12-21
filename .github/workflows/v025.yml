@@ -133,7 +133,9 @@ jobs:
         run: |
           # Build from source even when the checkout includes prebuilt modules.
           rm -f Compilations/tre.abi3.so Compilations/tre.cpython-311-x86_64-linux-gnu.so
-          bash Build.sh
+          ./Build.sh --help
+          ./Build.sh
+          (cd Compilations && sha256sum -c SHA256SUMS)
           grep 'Py_LIMITED_API=0x030[Cc]0000' .build/python-3.12/CMakeFiles/tre.dir/flags.make
           cd Compilations
           test "$(find . -name '*.so' | wc -l)" -eq 2
@@ -260,6 +262,11 @@ jobs:
         run: |
           python -m pip install nanobind==3.1.0
           ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -Python311 '${{ steps.py311.outputs.python-path }}' -Python312 '${{ steps.py312.outputs.python-path }}'
+          if ((Get-Content Compilations/SHA256SUMS).Count -ne 5) { throw 'Missing platform hashes' }
+          # Artifacts contain only the current platform. The checkout includes both.
+          $files = 'tre.cp311-win_amd64.pyd','tre.pyd','SDL2.dll','SDL2-LICENSE.txt','THIRD_PARTY_NOTICES.txt'
+          $files | ForEach-Object { (Get-FileHash "Compilations/$_").Hash.ToLower() + '  ' + $_ } |
+            Set-Content Compilations/SHA256SUMS -Encoding ascii
           Get-Content Compilations/SHA256SUMS
       - name: Check imports on Windows and exercise OpenGL with test-only Mesa
         run: |

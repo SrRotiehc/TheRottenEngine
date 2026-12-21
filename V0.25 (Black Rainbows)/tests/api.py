@@ -138,6 +138,8 @@ def scene():
     for f in (a.lighting,a.receiveShadow,a.castShadow):
         call(f,True)
     call(a.scale,1)
+    variant=call(a.clone, color=(5,10,15))
+    assert len(call(variant.repeat,2))==2 and variant.color()==(5,10,15)
     assert len(call(a.axes))==3 and call(a.point,2)==(0,0,-2)
     call(b.attachTo,a,1,rotation="copy")
     assert call(b.isAttached)
