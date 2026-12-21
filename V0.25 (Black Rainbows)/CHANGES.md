@@ -40,6 +40,8 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 
 ## Performance
 
+- Batch compatible nearest-filtered [cutout sprites](README.md#skinning-instancing-and-hud-batching) and skip their empty blended pass. Keep fractional transparency and filtered edges on the ordered path.
+- Specialize the default 3×3 shadow filter and skip indirect samples outside the bounce radius before reading their normal and color. Keep all 12 sample directions and the default lighting settings.
 - Skip HUD transform updates in static-only worlds. Reuse the initial center during motion updates and skip trigonometry for unrotated sprites.
 - Build native code for speed. Keep camera-relative coordinates in double precision and store the final GPU matrices in floats. Each queued model uses 128 fewer bytes for its model and normal matrices.
 - Reuse the camera setup within an instance batch. When only positions or tints vary, compute the projected axes once and update only the translation column.
