@@ -43,7 +43,7 @@ tre.quit()
 
 ### Moving from V0.20
 
-Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 199 entries including 50 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
+Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 201 entries including 52 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
 
 ### Moving from BlueEngine V0.15
 
@@ -64,6 +64,7 @@ Run the demos from the V0.25 folder. For a local checkout on Linux, run `PYTHONP
 | Example | Controls |
 | --- | --- |
 | [Animation and model editing](V0.25%20%28Black%20Rainbows%29/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
+| [Independent copies and attachments](V0.25%20%28Black%20Rainbows%29/copies_demo.py) | A and D select a block, W and S move it and Space flips the marker. |
 | [Lighting and shadows](V0.25%20%28Black%20Rainbows%29/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.25%20%28Black%20Rainbows%29/lighting.txt). |
 | [Lighting on one model](V0.25%20%28Black%20Rainbows%29/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
 | [Physics](V0.25%20%28Black%20Rainbows%29/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
@@ -75,7 +76,7 @@ Run the demos from the V0.25 folder. For a local checkout on Linux, run `PYTHONP
 | --- | --- |
 | 2D | [HUD instances](V0.25%20%28Black%20Rainbows%29/README.md#hud-instances) · [2D physics](V0.25%20%28Black%20Rainbows%29/README.md#2d-physics) |
 | Media | [Video and animated images](V0.25%20%28Black%20Rainbows%29/README.md#video-and-animated-images) · [Editable text](V0.25%20%28Black%20Rainbows%29/README.md#editable-text) |
-| Placement | [Points along a direction](V0.25%20%28Black%20Rainbows%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.25%20%28Black%20Rainbows%29/README.md#attach-a-model-to-an-angle) |
+| Placement | [Points along a direction](V0.25%20%28Black%20Rainbows%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.25%20%28Black%20Rainbows%29/README.md#attach-a-model-to-an-angle) · [Independent copies](V0.25%20%28Black%20Rainbows%29/README.md#independent-model-copies) |
 | Assets | [3D files and textures](V0.25%20%28Black%20Rainbows%29/README.md#load-models-and-textures) · [Built-in shapes](V0.25%20%28Black%20Rainbows%29/README.md#built-in-shapes) · [HUD and pivots](V0.25%20%28Black%20Rainbows%29/README.md#hud-shapes) · [Pixel art](V0.25%20%28Black%20Rainbows%29/README.md#pixel-art-and-image-filtering) |
 | Motion | [Animations and mesh editing](V0.25%20%28Black%20Rainbows%29/README.md#model-animation-and-editing) · [Physics](V0.25%20%28Black%20Rainbows%29/README.md#3d-physics) |
 | Graphics | [Lights, normals and shadows](V0.25%20%28Black%20Rainbows%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.25%20%28Black%20Rainbows%29/README.md#skinning-instancing-and-hud-batching) |
@@ -121,6 +122,8 @@ bash Build.sh
 python3.12 -ISB smoke.py --events
 ```
 
+Both scripts validate the Python interpreters and nanobind, test the compiled modules and refresh `SHA256SUMS` for all binaries present in the version directory.
+
 The [V0.25 workflow](.github/workflows/v025.yml) checks the packaged modules and builds from source on Windows and Linux. It exercises CPython 3.11 through 3.15. See the [benchmark](V0.25%20%28Black%20Rainbows%29/README.md#benchmark) and [API checks](V0.25%20%28Black%20Rainbows%29/README.md#api-checks-and-diagnostics) for details.
 
 ### TheRottenEngine V0.20
@@ -153,7 +156,7 @@ The loader in `main.py` is embedded in both modules. Only the build needs nanobi
 
 #### Build both files from source
 
-Use the `Build.sh` inside the selected version directory. The repository root script is for releases before V0.15. Use a C++17 compiler, CMake 3.26 or newer, pkg-config, SDL2 and OpenGL development files, and both CPython 3.11 and 3.12 with their headers. Package names and interpreter availability vary by distribution.
+Use the `Build.sh` inside the selected version directory. Use a C++17 compiler, CMake 3.26 or newer, pkg-config, SDL2 and OpenGL development files, and both CPython 3.11 and 3.12 with their headers. Package names and interpreter availability vary by distribution.
 
 - Debian/Ubuntu — `sudo apt install build-essential cmake pkg-config libsdl2-dev libgl-dev python3.11-dev python3.12-dev`
 - Fedora — `sudo dnf install gcc-c++ cmake pkgconf-pkg-config SDL2-devel mesa-libGL-devel python3.11-devel python3.12-devel`
@@ -177,7 +180,7 @@ For a rendering check, run `python smoke.py` from the version directory with a g
 
 ### BlueEngine V0.05 and V0.10
 
-Use a separate extension for each Python version. Install the C++ compiler, SDL2, OpenGL and Python development packages for your distribution. Copy the repository root `Build.sh` into the old version folder alongside `BlueEngine.cpp` and `main.py`. Run the following commands there for each required interpreter.
+Use a separate extension for each Python version. Install the C++ compiler, SDL2, OpenGL and Python development packages for your distribution. Copy the [archived Build.sh](https://github.com/SrRotiehc/TheRottenEngine/blob/728f8f437dc937a3d3255684d886ffd70c4b16a8/Build.sh) into the old version folder alongside `BlueEngine.cpp` and `main.py`. Run the following commands there for each required interpreter.
 
 ```bash
 python3.12 -m pip install pybind11 numpy pillow

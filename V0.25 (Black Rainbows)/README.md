@@ -172,22 +172,46 @@ be.quit()
 ## Attach a model to an angle
 
 ```python
-marker = be.loadModel("plane", texture="marker.png", transparent=True)
-marker.attachTo(be.camera, 3, yaw=15, pitch=-5, rotation="face")
-marker.attachmentRotation("copy")
-marker.attachmentRotation("keep")
-marker.detach()
+pointer = be.loadModel("pointer.glb", rotation=(0, 180, 0))
+pointer.attachTo(be.camera, 1, yaw=40, pitch=0)
 ```
 
-`model.attachTo(target, distance=0, yaw=0, pitch=0, rotation="keep")` follows `target.point(distance, yaw, pitch)`. Use a model or `be.camera` as the target. Offsets use degrees and world units. Repeating the call changes the target or offsets.
+`attachTo(target, distance=0, yaw=0, pitch=0, rotation="copy")` follows `target.point(distance, yaw, pitch)`. The yaw and pitch place the object. In this example 40° places it to one side. The 180° local turn reverses a mesh whose front points along +Z so it follows the camera's forward direction. Use the angle that matches your asset.
+
+Set the correction at load time or call `pointer.rotation(0, 180, 0)` after attaching. Use `pointer.rotate(y=5)` to add five degrees. In `"copy"` and `"face"` modes these edits change the local correction. The engine applies it after orienting the attachment, including when the target pitches or rolls. Calling `pointer.rotation()` reads the resulting world angles. `pointer.axes()` returns the three world-space axis vectors.
 
 | Rotation | Behavior |
 | --- | --- |
-| `"keep"` | Follow the position while keeping the model's own orientation. |
-| `"copy"` | Match the target's world rotation, including a model's roll or the inverse camera view rotation. |
-| `"face"` | Turn local +Z toward the target. This keeps the front of a text or image plane facing the viewer. At zero distance, retain the last rotation. |
+| `"copy"` (default) | Follow the camera or parent model, including roll, and apply the local correction. |
+| `"face"` | Aim +Z at the target before applying the correction. At zero distance keep the last facing frame. |
+| `"keep"` | Follow position only. Use this for the previous default behavior. Edits set the world rotation. |
 
-Use `isAttached()` to query a link. `detach()` preserves the last world pose. Keep the parent in a variable. Links are weak and stop following an unloaded or released model. A linked object can use a static or kinematic body. Detach it before adding dynamic physics. Cycles are rejected.
+Change the mode with `pointer.attachmentRotation("face")` or call `attachTo()` again to change offsets. Use `isAttached()` to query a link. `detach()` preserves the last world pose. Keep the parent in a variable. Links are weak and stop following an unloaded or released model. A linked object can use a static or kinematic body. Detach it before adding dynamic physics. Cycles are rejected.
+
+## Independent model copies
+
+Try [copies_demo.py](copies_demo.py) to select one block with A and D, move it with W and S and flip its marker with Space.
+
+```python
+block = be.loadModel("cube", pos=(-3, 0, -6))
+row = block.repeat(6)
+row[1].color((255, 110, 30))
+row[3].scale((1, 2, 1))
+tip = block.clone((0, 2, -6), scale=0.75, color=(40, 180, 255))
+tip.setVertex(0, (0, 1, 0))
+
+while be.running() and not be.keyPressed("escape"):
+    tip.rotate(y=60 * be.deltaTime())
+    block.render()
+    for part in row:
+        part.render()
+    tip.render()
+    be.flip()
+```
+
+`repeat(count, step=None, *, local=True, start=None)` returns a Python list of new models. The original stays separate. By default the first copy starts one scaled mesh width along local X, so adjacent cubes touch. For a custom row use `block.repeat(5, (0, 0, -2), local=False, start=(0, 1, -4))`. The first copy starts at the given world position. The step uses world axes when `local=False`. A flat mesh with zero width needs an explicit step.
+
+`clone(pos=None, *, rotation=None, scale=None, color=None)` starts from the current world pose. Each copy has its own transform, tint, mesh edits and animation state. For example, call `twin = actor.clone((2, 0, -4))` and `twin.playAnimation("Wave")` if the asset includes that clip. Existing geometry and textures can be shared until a mesh edit requires private buffers. Copies start detached and without a physics body. Add physics or a new attachment to each copy as needed. For many identical objects sharing one pose, use `renderInstances()` to submit them together.
 
 ## Troubleshooting
 
@@ -825,6 +849,8 @@ CI exercises CPython 3.11 through 3.15 on Windows and Linux x64. Automated Windo
 
 ## Build
 
+Run `Build.sh` or `Build.ps1` inside `V0.25 (Black Rainbows)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.
+
 ### Windows x64
 
 Use Visual Studio 2022 with Desktop development with C++, a Windows SDK, CMake 3.26+, Git, PowerShell 7, NASM and x64 CPython 3.11 and 3.12 including their development headers. Put NASM on PATH for JPEG SIMD acceleration. From the version directory, run
@@ -847,7 +873,7 @@ Use a compiler with C++17 floating-point `std::from_chars`, CMake 3.26+, pkg-con
 - Fedora — `sudo dnf install gcc-c++ cmake pkgconf-pkg-config SDL2-devel mesa-libGL-devel zlib-ng-compat-devel turbojpeg-devel assimp-devel libwebp-devel`
 - Debian or Ubuntu — `sudo apt install build-essential cmake pkg-config libsdl2-dev libgl-dev zlib1g-dev libturbojpeg0-dev libassimp-dev libwebp-dev`
 
-The first configure downloads the four pinned [dr_libs](https://github.com/mackron/dr_libs) and [stb_vorbis](https://github.com/nothings/stb) source files to `.build/audio-codecs/`. CMake verifies their SHA-256 checksums. To build offline, place the files listed in `cmake/AudioCodecs.cmake` in that directory first. Both Python modules include the audio decoders. Games require no additional audio libraries beyond SDL2.
+The first configure downloads the four pinned [dr_libs](https://github.com/mackron/dr_libs) and [stb_vorbis](https://github.com/nothings/stb) source files to `.build/audio-codecs/`. CMake verifies their SHA-256 checksums. For an offline build, cache those files in that directory and pass an existing FreeType source tree to CMake with `FETCHCONTENT_SOURCE_DIR_TRE_FREETYPE`. Both Python modules include the audio decoders. Games require no additional audio libraries beyond SDL2.
 
 From the V0.25 directory, run the following with both Python interpreters available.
 

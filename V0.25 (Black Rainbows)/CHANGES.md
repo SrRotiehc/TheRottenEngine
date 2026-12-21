@@ -4,12 +4,18 @@ Changes since [V0.20](../V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%B
 
 ## Upgrading
 
-Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 199 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
+Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 201 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
 
 - `windowTitle()` now reads the selected window title. The existing positional setter still works.
 - `loadHud(image=...)` and `loadModel(texture=...)` accept editable text and video sources. For models, `transparent=None` selects alpha for live sources and opaque rendering for ordinary textures. An explicit boolean takes precedence.
 - Install FFmpeg and ffprobe on PATH for video files or external animation soundtracks. Silent image sequences, text and ordinary sounds do not require FFmpeg.
 - Call `flip()` once after drawing all views. Windows share assets and simulation, with separate cameras, render resolutions, background colors and per-frame input.
+
+### V0.25 maintenance update
+
+- `attachTo()` now defaults to `rotation="copy"` and preserves a local orientation offset. Set it with `rotation()` or `rotate()` before or after attaching. Use `rotation="keep"` for position-only following.
+- [Clone a model or build a row](README.md#independent-model-copies) with independent transforms, colors, mesh edits and animation clocks. Add physics or attachments to the new objects explicitly.
+- The [version-specific builders](README.md#build) check interpreter and nanobind versions, verify imports and retain checksums for both platforms. The Windows builder also detects incomplete dependency caches. Both platforms use FreeType 2.15.0.
 
 ## New features
 
@@ -53,14 +59,14 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 - Give recovery steps for missing model files, unsupported formats, missing physics bodies, unloaded models, invalid animation names and window or driver errors.
 - Test exception categories, failed-call recovery and paths containing spaces, accented letters and Japanese characters in [tests/diagnostics.py](tests/diagnostics.py).
 
-## All 50 new public entries
+## All 52 new public entries
 
 | Owner | Added calls |
 | --- | --- |
 | `Camera` (1) | [`point()`](../API.md#camera-point) |
 | `Font` (1) | [`size()`](../API.md#font-size) |
 | `Hud` (11) | [`addPhysics()`](../API.md#hud-addphysics) · [`applyImpulse()`](../API.md#hud-applyimpulse) · [`collidesWith()`](../API.md#hud-collideswith) · [`collision()`](../API.md#hud-collision) · [`force()`](../API.md#hud-force) · [`gravity()`](../API.md#hud-gravity) · [`hasPhysics()`](../API.md#hud-hasphysics) · [`isGrounded()`](../API.md#hud-isgrounded) · [`removePhysics()`](../API.md#hud-removephysics) · [`renderInstances()`](../API.md#hud-renderinstances) · [`velocity()`](../API.md#hud-velocity) |
-| `Model` (5) | [`attachmentRotation()`](../API.md#model-attachmentrotation) · [`attachTo()`](../API.md#model-attachto) · [`detach()`](../API.md#model-detach) · [`isAttached()`](../API.md#model-isattached) · [`point()`](../API.md#model-point) |
+| `Model` (7) | [`attachmentRotation()`](../API.md#model-attachmentrotation) · [`attachTo()`](../API.md#model-attachto) · [`clone()`](../API.md#model-clone) · [`detach()`](../API.md#model-detach) · [`isAttached()`](../API.md#model-isattached) · [`point()`](../API.md#model-point) · [`repeat()`](../API.md#model-repeat) |
 | `Text` (2) | [`font()`](../API.md#text-font) · [`text()`](../API.md#text-text) |
 | `TextureSource` (2) | [`size()`](../API.md#source-size) · [`unload()`](../API.md#source-unload) |
 | `tre` (15) | [`closeWindow()`](../API.md#tre-closewindow) · [`createWindow()`](../API.md#tre-createwindow) · [`currentWindow()`](../API.md#tre-currentwindow) · [`getGravity2D()`](../API.md#tre-getgravity2d) · [`loadAnimation()`](../API.md#tre-loadanimation) · [`loadFont()`](../API.md#tre-loadfont) · [`loadText()`](../API.md#tre-loadtext) · [`loadVideo()`](../API.md#tre-loadvideo) · [`setGravity2D()`](../API.md#tre-setgravity2d) · [`setPhysicsAuto2D()`](../API.md#tre-setphysicsauto2d) · [`stepPhysics2D()`](../API.md#tre-stepphysics2d) · [`useWindow()`](../API.md#tre-usewindow) · [`windowFocused()`](../API.md#tre-windowfocused) · [`windowOpen()`](../API.md#tre-windowopen) · [`windows()`](../API.md#tre-windows) |
