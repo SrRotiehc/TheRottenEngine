@@ -828,6 +828,42 @@ The SDL2 output opens on the first play. Loading and playback also work without 
 
 Files are decoded into memory at their original sample rate. The limits per sound are 128 MiB encoded and 256 MiB of float PCM. For example, a stereo track at 48 kHz uses about 22 MiB per minute. The mixer converts to 48 kHz stereo and clips the sum to the output range. Source audio at 48 kHz skips interpolation. Muted sounds still advance and finish on schedule. Lower the master volume when layering many loud sounds. Ogg Opus, AAC and streaming are outside this build.
 
+### Spatial audio
+
+Attach a sound to an individual model, including a copy created with `clone()` or `repeat()`. The camera is the listener. Start each sound once. The engine updates its direction and level at `flip()`, including while the model is off screen or follows another model.
+
+```python
+import tre as be
+
+be.start(960, 540)
+speaker = be.loadModel("sphere")
+tone = be.loadSound("spatial_demo.wav")
+voice = speaker.playSound(tone, 0.65, loop=True, minDistance=2, maxDistance=15)
+
+while be.running() and not be.keyPressed("escape"):
+    direction = be.keyDown("d") - be.keyDown("a")
+    speaker.move(x=direction * 3, perSecond=True)
+    speaker.render()
+    be.flip()
+
+be.quit()
+```
+
+For the full example, run [spatial_audio_demo.py](spatial_audio_demo.py) with [spatial_demo.wav](spatial_demo.wav) in the same directory. Use W and S to change distance, A and D to turn, Space to pause or resume and R to reset. Headphones make the left and right channels easy to compare.
+
+| Call | Effect |
+| --- | --- |
+| `be.playSound(tone, source=speaker)` | Plays once on the model. Equivalent to `speaker.playSound(tone)`. Each call returns an independent `Playback`. |
+| `be.playSound(tone, source=(4, 1, -3))` | Plays at a fixed world position. |
+| `be.setSoundSource(voice, speaker, minDistance=2, maxDistance=15)` | Moves an existing playback to the model without seeking or resuming it. |
+| `be.setSoundSource(voice, speaker.pos())` | Leaves it at the model's current XYZ point with the default distance range. |
+| `be.setSoundSource(voice, None)` | Restores ordinary stereo for this playback. |
+
+- `minDistance` defaults to 1 world unit and `maxDistance` to 50. Each play or retarget sets its own range. Use finite values with `0 <= minDistance < maxDistance`. The distance multiplier stays at 1 inside the inner radius and decreases linearly to 0 at the outer radius. At and beyond that radius, the playback continues silently and still occupies a mixer slot. Volume and master volume remain independent multipliers.
+- The engine uses the full XYZ distance and the listener's right axis for equal-power stereo panning. A sound directly ahead, behind, above, below or at the camera is centered. Spatial stereo clips mix down to a mono point source before panning. The mixer smooths direction and distance changes over one output buffer. This mode does not simulate occlusion or headphone HRTFs.
+- Keep the source model alive. Unloading or releasing it stops its attached playbacks, including paused loops. Copies start without sounds. Changing a source affects just one live `Playback`. Reassigning a stopped or finished playback raises `RuntimeError`.
+- With multiple windows, select the listener window with `useWindow()` before `flip()`. All windows share one stereo output. With no source, music, interface sounds and existing video audio retain their normal stereo playback.
+
 ## Benchmark
 
 Run the same script twice from this directory, with identical hardware, driver, power profile and Python version. The optional argument selects a different folder of binaries. Run each command in a fresh process.
@@ -895,7 +931,7 @@ python3.12 -I -S tests/media.py
 
 You can also pass two interpreter paths to `bash Build.sh /path/to/python3.11 /path/to/python3.12`. The builder checks which file each available interpreter loads with Python site packages disabled. Use a graphical session for the rendering test, or run `xvfb-run -a python3.12 -I -S smoke.py --events` with Mesa and Xvfb for the automated input checks.
 
-The audio test captures SDL output to a temporary file and checks levels, pause continuity, channel reuse and cleanup. CI also generates five short tone fixtures with FFmpeg for the decoder tests. Standalone sounds use the embedded decoders. Streamed video also requires FFmpeg and ffprobe at runtime.
+The audio test opens a small window and captures SDL output to a temporary file. It checks spatial direction, distance, independent emitters, pause continuity, channel reuse and cleanup. Use a display or Xvfb on Linux. CI also generates five short tone fixtures with FFmpeg for the decoder tests. Standalone sounds use the embedded decoders. Streamed video also requires FFmpeg and ffprobe at runtime.
 
 Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v025.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 

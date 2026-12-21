@@ -43,7 +43,7 @@ tre.quit()
 
 ### Moving from V0.20
 
-Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 201 entries including 52 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
+Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 203 entries including 54 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
 
 ### Moving from BlueEngine V0.15
 
@@ -68,6 +68,7 @@ Run the demos from the V0.25 folder. For a local checkout on Linux, run `PYTHONP
 | [Lighting and shadows](V0.25%20%28Black%20Rainbows%29/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.25%20%28Black%20Rainbows%29/lighting.txt). |
 | [Lighting on one model](V0.25%20%28Black%20Rainbows%29/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
 | [Physics](V0.25%20%28Black%20Rainbows%29/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
+| [Positional audio](V0.25%20%28Black%20Rainbows%29/spatial_audio_demo.py) | W and S change distance, A and D turn the camera, Space pauses or resumes, and R resets the view. Keep [spatial_demo.wav](V0.25%20%28Black%20Rainbows%29/spatial_demo.wav) alongside the example. |
 | [Rendering](V0.25%20%28Black%20Rainbows%29/rendering_demo.py) | 1, 2 and 3 toggle GPU skinning, instancing and HUD batching. S prints frame statistics. |
 
 ## API guide
@@ -81,7 +82,7 @@ Run the demos from the V0.25 folder. For a local checkout on Linux, run `PYTHONP
 | Motion | [Animations and mesh editing](V0.25%20%28Black%20Rainbows%29/README.md#model-animation-and-editing) · [Physics](V0.25%20%28Black%20Rainbows%29/README.md#3d-physics) |
 | Graphics | [Lights, normals and shadows](V0.25%20%28Black%20Rainbows%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.25%20%28Black%20Rainbows%29/README.md#skinning-instancing-and-hud-batching) |
 | Display | [Multiple windows](V0.25%20%28Black%20Rainbows%29/README.md#multiple-windows) · [Windows and monitors](V0.25%20%28Black%20Rainbows%29/README.md#window-controls) · [Internal resolution](V0.25%20%28Black%20Rainbows%29/README.md#internal-resolution) |
-| Audio | [Loading and controlling sounds](V0.25%20%28Black%20Rainbows%29/README.md#play-sounds) |
+| Audio | [Loading and controlling sounds](V0.25%20%28Black%20Rainbows%29/README.md#play-sounds) · [Spatial audio](V0.25%20%28Black%20Rainbows%29/README.md#spatial-audio) |
 
 ### Game loop and input
 
