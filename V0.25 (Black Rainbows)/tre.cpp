@@ -360,14 +360,80 @@ struct Camera{
     void setYaw(double y) {
         auto v=controls(); v[0]=float(wrapAngle(y)); setControls(v);
     }
+    using Angles=std::array<float,3>;
+    using Basis=std::array<phys::Vec,3>;
+    // Camera-to-world basis: Ry(-yaw) Rx(-pitch) Rz(-roll).
+    // Compose in double precision so incremental turns stay valid even at the poles.
+    static Basis basis(Angles v) {
+        const double y=v[0]*pi_val/180.,p=v[1]*pi_val/180.,r=v[2]*pi_val/180.;
+        const double cy=std::cos(y),sy=std::sin(y),cp=std::cos(p),sp=std::sin(p),
+                     cr=std::cos(r),sr=std::sin(r);
+        const phys::Vec right{cy,0,sy},up{sy*sp,cp,-cy*sp};
+        Basis a{right,up,phys::Vec{-sy*cp,sp,cy*cp}};
+        for (int i=0;i<3;++i) {
+            a[0][i]=cr*right[i]-sr*up[i];
+            a[1][i]=sr*right[i]+cr*up[i];
+        }
+        return a;
+    }
+    static Angles orientation(const Basis& a,Angles hint) {
+        const double h=std::hypot(a[2][0],a[2][2]);
+        const auto deg=[](double v){return float(wrapAngle(v*180/pi_val));};
+        Angles v{};
+        v[1]=deg(std::atan2(a[2][1],h));
+        // At a pole yaw and roll are coupled; retain the reference heading
+        // and solve roll instead of dropping it or losing a degree of freedom.
+        if (h<1e-10) {
+            v[0]=hint[0];
+            const double y=v[0]*pi_val/180.,cy=std::cos(y),sy=std::sin(y);
+            const double x=cy*a[0][0]+sy*a[0][2];
+            const double z=-sy*a[0][0]+cy*a[0][2];
+            v[2]=deg(std::atan2(a[2][1]*z,x));
+            return v;
+        }
+        v[0]=deg(-std::atan2(a[2][0],a[2][2]));
+        v[2]=deg(-std::atan2(a[0][1],a[1][1]));
+        // Both Euler triples encode the same orientation. Choose the one
+        // closest to the accumulated angles to keep full pitch turns readable.
+        Angles other{float(wrapAngle(v[0]+180.)),float(wrapAngle(180.-v[1])),
+                     float(wrapAngle(v[2]+180.))};
+        auto cost=[&](Angles x){
+            double sum=0;
+            for (int i=0;i<3;++i) {
+                double d=std::remainder(double(x[i])-hint[i],360.);
+                sum+=d*d;
+            }
+            return sum;
+        };
+        return cost(other)<cost(v)?other:v;
+    }
     void rotate(double dyaw,double dpitch,double droll,bool free) {
         if (!free && droll!=0) throw py::value_error("TRE camera.rotate() roll requires free=True.");
         auto v=controls();
-        if (!free && freeRotation && v[1]>180) v[1]-=360;
-        v[0]=float(wrapAngle(v[0]+wrapAngle(dyaw)));
-        v[1]=free?float(wrapAngle(v[1]+wrapAngle(dpitch))):
-            limitedPitch(v[1]+std::max(-360.,std::min(360.,dpitch)));
-        v[2]=free?float(wrapAngle(v[2]+wrapAngle(droll))):0;
+        if (free) {
+            const Angles delta{float(wrapAngle(dyaw)),float(wrapAngle(dpitch)),float(wrapAngle(droll))};
+            Angles hint{};
+            for (int i=0;i<3;++i) hint[i]=float(wrapAngle(v[i]+double(delta[i])));
+            // For simple turns the Euler addition is already the exact
+            // local composition; keep this common case inexpensive.
+            if ((delta[0]==0 && delta[1]==0) ||
+                (v[2]==0 && (delta[0]==0 || v[1]==0))) v=hint;
+            else {
+                const auto frame=basis(v);
+                auto a=basis(delta);
+                for (auto& axis:a) {
+                    const auto local=axis;
+                    for (int i=0;i<3;++i)
+                        axis[i]=frame[0][i]*local[0]+frame[1][i]*local[1]+frame[2][i]*local[2];
+                }
+                v=orientation(a,hint);
+            }
+        } else {
+            if (freeRotation && v[1]>180) v[1]-=360;
+            v[0]=float(wrapAngle(v[0]+wrapAngle(dyaw)));
+            v[1]=limitedPitch(v[1]+std::max(-360.,std::min(360.,dpitch)));
+            v[2]=0;
+        }
         freeRotation=free;
         setControls(v);
     }

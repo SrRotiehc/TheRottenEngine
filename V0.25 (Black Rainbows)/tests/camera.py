@@ -30,9 +30,56 @@ cam.pitch(0)
 cam.rotate(0,120,90,free=True)
 assert cam.pitch()==120 and cam.roll()==90
 near(cam.point(2),(0,-math.sqrt(3),6))
-cam.rotate(0,-120,0,free=True)
+# Reset through normal mode, then test the axes with 90 and 180 degrees of roll.
+def reset_orientation():
+    cam.rotate(0,0,free=False)
+    cam.yaw(0)
+    cam.pitch(0)
+
+reset_orientation()
+cam.rotate(roll=90,free=True)
 near(cam.point(2,yaw=90),(0,-2,5))
 near(cam.point(2,pitch=-90),(2,0,5))
+cam.rotate(yaw=90,free=True)
+near(cam.point(2),(0,-2,5))
+cam.rotate(yaw=-90,free=True)
+near(cam.point(2),(0,0,3))
+cam.rotate(pitch=90,free=True)
+near(cam.point(2),(-2,0,5))
+cam.rotate(pitch=-90,free=True)
+near(cam.point(2),(0,0,3))
+reset_orientation()
+cam.rotate(roll=180,free=True)
+cam.rotate(yaw=90,free=True)
+near(cam.point(2),(-2,0,5))
+reset_orientation()
+cam.rotate(roll=180,free=True)
+cam.rotate(pitch=90,free=True)
+near(cam.point(2),(0,2,5))
+
+# Each incremental free turn is local, even after crossing a vertical pole.
+# Compare all three axes against an independent rotation of the previous frame.
+def axis(yaw=0,pitch=0):
+    return tuple(v-p for v,p in zip(cam.point(1,yaw,pitch),cam.pos()))
+def basis():
+    return (axis(90,0),axis(0,-90),axis(180,0))
+def local_turn(dy,dp,dr):
+    old=basis()
+    y,p,r=map(math.radians,(dy,dp,dr))
+    def expected(v):
+        x,z=v[0]*math.cos(r)+v[1]*math.sin(r),v[2]
+        u=-v[0]*math.sin(r)+v[1]*math.cos(r)
+        u,z=u*math.cos(p)+z*math.sin(p),-u*math.sin(p)+z*math.cos(p)
+        x,z=x*math.cos(y)-z*math.sin(y),x*math.sin(y)+z*math.cos(y)
+        return tuple(old[0][i]*x+old[1][i]*u+old[2][i]*z for i in range(3))
+    cam.rotate(dy,dp,dr,free=True)
+    for i,v in enumerate(basis()):
+        near(v,expected(tuple(float(j==i) for j in range(3))),7e-5)
+
+reset_orientation()
+for turn in [(0,90,0),(0,0,37),(20,0,0),(0,-110,0),(70,120,55),
+             (-30,11,8),(0,90,0),(180,0,0),(0,0,180)]*5:
+    local_turn(*turn)
 old=(cam.yaw(),cam.pitch(),cam.roll())
 fails(cam.rotate,0,0,float("nan"),free=True)
 assert (cam.yaw(),cam.pitch(),cam.roll())==old
@@ -77,6 +124,9 @@ anchor.rotation(27,89,132)
 cam.attachTo(anchor,0,rotation="copy")
 for yaw,pitch in [(0,0),(90,0),(0,-90),(25,30)]:
     near(cam.point(2,yaw,pitch),anchor.point(2,yaw,pitch))
+local_turn(0,0,90)
+local_turn(35,0,0)
+local_turn(0,-40,0)
 held=be.loadModel("cube")
 held.attachTo(cam,2,rotation="copy")
 near(held.pos(),cam.point(2))

@@ -13,7 +13,7 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 
 ### V0.25 camera update
 
-- Camera rotation now accepts yaw, pitch and roll with `free=True` for full cyclic rotation. The existing two-axis mode remains the default.
+- Camera rotation now accepts yaw, pitch and roll with `free=True` for full cyclic rotation. Yaw and pitch follow the local camera axes, including roll and inverted orientations. The existing two-axis mode remains the default.
 - Cameras can follow a model with `camera.attachTo()`, `camera.detach()` and `camera.isAttached()`. Position-only following is the default; copy and face apply orientation corrections. Camera cycles are rejected.
 
 ### V0.25 maintenance update

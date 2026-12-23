@@ -199,7 +199,7 @@ be.camera.rotate(yaw=10, pitch=120, roll=15, free=True)
 be.camera.rotate(0, 0, free=False)  # back to standard controls
 ```
 
-Free mode accepts signed deltas and wraps angles through 360 degrees. Roll rotates around the view axis. `camera.roll()` reports the current angle. Returning to normal mode clears roll and clamps pitch. The default two-axis call remains backward compatible.
+Free mode accepts signed deltas and wraps angles through 360 degrees. Yaw, pitch and roll turn about the camera’s local up, right and view axes, in that order. With a 90-degree roll, yaw looks vertically and pitch looks horizontally; the controls follow the screen even upside down. `camera.roll()` reports the current angle. Returning to normal mode clears roll and clamps pitch. The default two-axis call remains backward compatible.
 
 ```python
 be.camera.attachTo(player, distance=-4, pitch=15, rotation="keep")

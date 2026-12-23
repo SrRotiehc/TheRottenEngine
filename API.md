@@ -86,7 +86,7 @@ Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking alo
 | <a name="camera-point"></a>`tre.camera.point(distance, yaw=0.0, pitch=0.0)` | Returns a world XYZ tuple at the given distance along the view direction. Offsets are in degrees. Positive yaw looks right and positive pitch looks down. A negative distance goes behind the camera. |
 | <a name="camera-pos"></a>`tre.camera.pos()`<br>`tre.camera.pos(x, y, z)`<br>`tre.camera.pos(xyz)` | Returns the camera’s world position as an XYZ tuple or sets it from three coordinates or one triple. |
 | <a name="camera-roll"></a>`tre.camera.roll()` | Returns the current roll angle in degrees. |
-| <a name="camera-rotate"></a>`tre.camera.rotate(yaw=0.0, pitch=0.0, roll=0.0, free=False)` | Adds signed heading and tilt changes. Positive yaw turns right and positive pitch looks down. Pass free=True for unlimited cyclic pitch/yaw and local roll; normal mode clears roll and clamps pitch. With copied or facing attachments, edits adjust the local orientation. |
+| <a name="camera-rotate"></a>`tre.camera.rotate(yaw=0.0, pitch=0.0, roll=0.0, free=False)` | Adds signed heading and tilt changes. Positive yaw turns right and positive pitch looks down. Pass free=True for unlimited rotation about the camera’s local up, right and view axes (yaw and pitch follow roll). Combined turns apply yaw, pitch then roll; normal mode clears roll and clamps pitch. With copied or facing attachments, edits adjust the local orientation. |
 | <a name="camera-yaw"></a>`tre.camera.yaw()`<br>`tre.camera.yaw(degrees)` | Reads or sets the horizontal heading. `90` looks right and `270` looks left relative to the initial view. |
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
