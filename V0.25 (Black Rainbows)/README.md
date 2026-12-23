@@ -190,6 +190,25 @@ Set the correction at load time or call `pointer.rotation(0, 180, 0)` after atta
 
 Change the mode with `pointer.attachmentRotation("face")` or call `attachTo()` again to change offsets. Use `isAttached()` to query a link. `detach()` preserves the last world pose. Keep the parent in a variable. Links are weak and stop following an unloaded or released model. A linked object can use a static or kinematic body. Detach it before adding dynamic physics. Cycles are rejected.
 
+## Free camera and model attachment
+
+The old `camera.rotate(yaw, pitch)` stays in normal mouse-look mode: yaw wraps, pitch stops at ±89° and roll is zero. To rotate around three axes without the pitch limit:
+
+```python
+be.camera.rotate(yaw=10, pitch=120, roll=15, free=True)
+be.camera.rotate(0, 0, free=False)  # back to standard controls
+```
+
+Free mode accepts signed deltas and wraps angles through 360 degrees. Roll rotates around the view axis. `camera.roll()` reports the current angle. Returning to normal mode clears roll and clamps pitch. The default two-axis call remains backward compatible.
+
+```python
+be.camera.attachTo(player, distance=-4, pitch=15, rotation="keep")
+be.camera.isAttached()
+be.camera.detach()
+```
+
+The camera follows the model's local point; `rotation="keep"` preserves independent camera aiming, `"copy"` follows the object's world orientation with a local correction and `"face"` looks toward it with a local correction. Use yaw/pitch/rotate to adjust orientation. The target is weakly held; unloading the model releases the camera link. An attached camera cannot follow a chain that itself follows a camera. Each window keeps independent camera state and attachment.
+
 ## Independent model copies
 
 Try [copies_demo.py](../Demos/V0.25/copies_demo.py) to select one block with A and D, move it with W and S and flip its marker with Space.

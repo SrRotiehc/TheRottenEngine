@@ -4,12 +4,17 @@ Changes since [V0.20](../V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%B
 
 ## Upgrading
 
-Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 215 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
+Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 219 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
 
 - `windowTitle()` now reads the selected window title. The existing positional setter still works.
 - `loadHud(image=...)` and `loadModel(texture=...)` accept editable text and video sources. For models, `transparent=None` selects alpha for live sources and opaque rendering for ordinary textures. An explicit boolean takes precedence.
 - Install FFmpeg and ffprobe on PATH for video files or external animation soundtracks. Silent image sequences, text and ordinary sounds do not require FFmpeg.
 - Call `flip()` once after drawing all views. Windows share assets and simulation, with separate cameras, render resolutions, background colors and per-frame input.
+
+### V0.25 camera update
+
+- Camera rotation now accepts yaw, pitch and roll with `free=True` for full cyclic rotation. The existing two-axis mode remains the default.
+- Cameras can follow a model with `camera.attachTo()`, `camera.detach()` and `camera.isAttached()`. Position-only following is the default; copy and face apply orientation corrections. Camera cycles are rejected.
 
 ### V0.25 maintenance update
 
@@ -66,11 +71,11 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 - Give recovery steps for missing model files, unsupported formats, missing physics bodies, unloaded models, invalid animation names and window or driver errors.
 - Test exception categories, failed-call recovery and paths containing spaces, accented letters and Japanese characters in [tests/diagnostics.py](tests/diagnostics.py).
 
-## All 66 new public entries
+## All 70 new public entries
 
 | Owner | Added calls |
 | --- | --- |
-| `Camera` (1) | [`point()`](../API.md#camera-point) |
+| `Camera` (5) | [`point()`](../API.md#camera-point) · [`attachTo()`](../API.md#camera-attachto) · [`detach()`](../API.md#camera-detach) · [`isAttached()`](../API.md#camera-isattached) · [`roll()`](../API.md#camera-roll) |
 | `Font` (1) | [`size()`](../API.md#font-size) |
 | `Hud` (11) | [`addPhysics()`](../API.md#hud-addphysics) · [`applyImpulse()`](../API.md#hud-applyimpulse) · [`collidesWith()`](../API.md#hud-collideswith) · [`collision()`](../API.md#hud-collision) · [`force()`](../API.md#hud-force) · [`gravity()`](../API.md#hud-gravity) · [`hasPhysics()`](../API.md#hud-hasphysics) · [`isGrounded()`](../API.md#hud-isgrounded) · [`removePhysics()`](../API.md#hud-removephysics) · [`renderInstances()`](../API.md#hud-renderinstances) · [`velocity()`](../API.md#hud-velocity) |
 | `Model` (9) | [`attachmentRotation()`](../API.md#model-attachmentrotation) · [`attachTo()`](../API.md#model-attachto) · [`clone()`](../API.md#model-clone) · [`detach()`](../API.md#model-detach) · [`instances()`](../API.md#model-instances) · [`isAttached()`](../API.md#model-isattached) · [`playSound()`](../API.md#model-playsound) · [`point()`](../API.md#model-point) · [`repeat()`](../API.md#model-repeat) |
