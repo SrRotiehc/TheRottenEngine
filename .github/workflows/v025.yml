@@ -1,7 +1,7 @@
 name: Test TheRottenEngine V0.25
 on:
   push:
-    branches: [dev/v0.25, main, dev/v0.25-local-camera]
+    branches: [dev/v0.25, main]
     paths:
       - 'V0.25 (Black Rainbows)/**'
       - '.github/workflows/v025.yml'
