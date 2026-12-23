@@ -94,6 +94,20 @@ def window():
     call(c.fov,60)
     call(c.rotate,0,0)
     assert call(c.point,5)==(0,0,0)
+    call(c.rotate,0,120,30,free=True)
+    assert call(c.roll)==30 and c.pitch()==120
+    call(c.rotate,0,0,free=False)
+    assert c.roll()==0 and c.pitch()==89
+    call(c.pitch,0)
+    anchor=call(e.loadModel,"cube",pos=(2,3,4))
+    call(c.attachTo,anchor,2)
+    assert call(c.isAttached) and c.pos()==(2,3,2)
+    call(anchor.pos,3,4,5)
+    assert c.pos()==(3,4,3)
+    call(c.detach)
+    assert not c.isAttached()
+    call(anchor.unload)
+    call(c.pos,0,0,5)
 
 
 def body(item,other,dims):

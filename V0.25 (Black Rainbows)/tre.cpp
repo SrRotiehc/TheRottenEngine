@@ -318,16 +318,59 @@ void addModelRotation(phys::Transform& d,double x,double y,double z){
     for (int i=0; i<3; i++) d.rot[i]=(float)wrapAngle(d.rot[i]+wrapAngle(v[i])); //the turn is reduced first, so a huge value is still exact
 }
 
-//Camera that the python script moves
+//Camera that the python script moves. Each window stores its own link and
+//Euler view state. Model targets are weak so closing a view never owns models.
+class Model;
+struct CameraLink {
+    enum Mode { Keep, Copy, Face };
+    std::weak_ptr<Model> target;
+    Mode mode=Keep;
+    double distance=0,yaw=0,pitch=0;
+    std::array<float,3> control{};
+};
 struct Camera{
     std::array<double,3> pos={0.0,0.0,5.0}; //x, y, z (starts away from the origin)
     float yaw=0.0f;    //horizontal rotation (degrees)
     float pitch=0.0f;  //vertical rotation (degrees)
+    float roll=0.0f;   //roll about the camera's local view axis
+    bool freeRotation=false;
+    std::optional<CameraLink> link;
     float fov=60.0f;
     bool dirty=true;   //the projection must be rebuilt (fov changed)
 
-    void setPitch(float p){ pitch=p>89.0f?89.0f:(p<-89.0f?-89.0f:p); }
-    void rotate(float dyaw,float dpitch){ yaw=(float)wrapAngle(yaw+dyaw); setPitch(pitch+dpitch); }
+    void follow();
+    void attach(py::handle target,double distance,double y,double p,const std::string& mode);
+    std::array<float,3> controls() const {
+        if (link && link->mode!=CameraLink::Keep) return link->control;
+        return {yaw,pitch,roll};
+    }
+    void setControls(std::array<float,3> v) {
+        if (link && link->mode!=CameraLink::Keep) link->control=v;
+        else { yaw=v[0]; pitch=v[1]; roll=v[2]; }
+        follow();
+    }
+    static float limitedPitch(double p) {
+        return float(std::max(-89.,std::min(89.,p)));
+    }
+    void setPitch(double p) {
+        auto v=controls();
+        v[1]=freeRotation?float(wrapAngle(p)):limitedPitch(p);
+        setControls(v);
+    }
+    void setYaw(double y) {
+        auto v=controls(); v[0]=float(wrapAngle(y)); setControls(v);
+    }
+    void rotate(double dyaw,double dpitch,double droll,bool free) {
+        if (!free && droll!=0) throw py::value_error("TRE camera.rotate() roll requires free=True.");
+        auto v=controls();
+        if (!free && freeRotation && v[1]>180) v[1]-=360;
+        v[0]=float(wrapAngle(v[0]+wrapAngle(dyaw)));
+        v[1]=free?float(wrapAngle(v[1]+wrapAngle(dpitch))):
+            limitedPitch(v[1]+std::max(-360.,std::min(360.,dpitch)));
+        v[2]=free?float(wrapAngle(v[2]+wrapAngle(droll))):0;
+        freeRotation=free;
+        setControls(v);
+    }
 };
 Camera g_camera;
 
@@ -379,6 +422,7 @@ struct Mat4{
 Mat4 matScale(double x,double y,double z){ Mat4 r; r.m[0]=x; r.m[5]=y; r.m[10]=z; return r; }
 Mat4 matRotX(double deg){ double a=deg*pi_val/180.0, c=cos(a), s=sin(a); Mat4 r; r.m[5]=c; r.m[9]=-s; r.m[6]=s; r.m[10]=c; return r; }
 Mat4 matRotY(double deg){ double a=deg*pi_val/180.0, c=cos(a), s=sin(a); Mat4 r; r.m[0]=c; r.m[8]=s; r.m[2]=-s; r.m[10]=c; return r; }
+Mat4 matRotZView(double deg){ double a=deg*pi_val/180.0,c=cos(a),s=sin(a); Mat4 r; r.m[0]=c;r.m[4]=-s;r.m[1]=s;r.m[5]=c;return r; }
 Mat4 g_proj; //perspective projection (rebuilt by applyProjection when the fov changes)
 
 //Copies a mesh to the GPU: VBO + EBO, and a VAO that describes how to read them. Needs the OpenGL context
@@ -1127,14 +1171,17 @@ bool prepareView(const Model_set& m) {
     // logic edits the camera between their render() calls. renderScene()
     // explicitly starts a new view. An empty (fully culled) batch can change.
     if (view.active && !scene.empty() && lighting.needsMap()) return true;
+    g_camera.follow();
     if (g_camera.dirty) applyProjection();
     const auto& c=view.camera;
-    if (view.active && (c.pos!=g_camera.pos || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch ||
+    if (view.active && (c.pos!=g_camera.pos || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch || c.roll!=g_camera.roll ||
         c.fov!=g_camera.fov || view.projection.m[0]!=g_proj.m[0])) flushScene();
     if (!view.active) {
         view.camera=g_camera;
         view.projection=g_proj;
-        view.vp=g_proj*matRotX(c.pitch)*matRotY(c.yaw);
+        // Roll is applied in eye space. Keep the legacy two-axis path exact.
+        view.vp=c.roll==0 ? g_proj*matRotX(c.pitch)*matRotY(c.yaw) :
+            g_proj*matRotZView(c.roll)*matRotX(c.pitch)*matRotY(c.yaw);
         if (lighting.enabled) view.light=lightBasis(c,view.window);
         if (lighting.needsMap()) {
             double s=1./lighting.distance;
@@ -1356,6 +1403,7 @@ std::unordered_set<anim::Player*> playingClips;
 #include "src/HudPhysics.h"
 namespace spatial { void release(Model* model); }
 std::unordered_set<Model*> linkedBodies;
+void verifyCameraLinks();
 class Model:public std::enable_shared_from_this<Model>{
 public:
     Model_set data;
@@ -1364,7 +1412,10 @@ public:
         if (!link) return;
         if (depth>=64) throw py::value_error("TRE attachment chain exceeds 64 models.");
         phys::Transform pose;
-        if (link->camera) pose=Attachment::cameraPose(camera?*camera:g_camera);
+        if (link->camera) {
+            if (!camera) g_camera.follow();
+            pose=Attachment::cameraPose(camera?*camera:g_camera);
+        }
         else {
             auto parent=link->target.lock();
             if (!parent || !parent->data.mesh) { link.reset(); return; }
@@ -1418,6 +1469,7 @@ public:
         auto old=link;
         link=next;
         try {
+            verifyCameraLinks();
             follow();
             if (next.mode==Attachment::Keep) data.rot=next.local;
         } catch (...) { link=old; throw; }
@@ -1613,6 +1665,76 @@ public:
         data.mesh.reset();
     }
 };
+// A camera may follow a model chain, but a chain feeding that camera cannot
+// itself depend on a camera. Models can follow the selected view, so validate
+// all window links even when the destination view is inactive.
+void validateCameraTarget(std::shared_ptr<Model> model) {
+    for (unsigned depth=0; model; ++depth) {
+        if (depth>=64 || (model->link && model->link->camera))
+            throw py::value_error("TRE camera attachment would create a cycle or exceed 64 models.");
+        if (!model->link) return;
+        model=model->link->target.lock();
+    }
+}
+void Camera::follow() {
+    if (!link) return;
+    auto parent=link->target.lock();
+    if (!parent || !parent->data.mesh) { link.reset(); return; }
+    validateCameraTarget(parent);
+    parent->follow();
+    const auto next=offsetPoint(parent->data,link->distance,link->yaw,link->pitch);
+    if (link->mode==CameraLink::Keep) { pos=next; return; }
+    phys::Transform base=parent->data;
+    if (link->mode==CameraLink::Face) {
+        const double dx=base.pos[0]-next[0],dy=base.pos[1]-next[1],dz=base.pos[2]-next[2];
+        const double h=std::hypot(dx,dz);
+        if (h==0 && dy==0) { pos=next; return; }
+        Camera eye;
+        eye.yaw=h?float(std::atan2(dx,-dz)*180/pi_val):yaw;
+        eye.pitch=float(-std::atan2(dy,h)*180/pi_val);
+        base=Attachment::cameraPose(eye);
+    }
+    Camera correction;
+    correction.yaw=link->control[0];
+    correction.pitch=link->control[1];
+    correction.roll=link->control[2];
+    const auto local=Attachment::cameraPose(correction);
+    phys::Transform combined;
+    combined.rot=Attachment::compose(base.rot,local.rot);
+    const auto a=combined.axes(); // columns of world Ry(-yaw) Rx(-pitch) Rz(-roll)
+    const double h=std::hypot(a[2][0],a[2][2]);
+    const auto deg=[](double y,double x){ return float(-std::atan2(y,x)*180/pi_val); };
+    pitch=deg(-a[2][1],h);
+    if (h>1e-7) {
+        yaw=deg(a[2][0],a[2][2]);
+        roll=deg(a[0][1],a[1][1]);
+    } else {
+        yaw=deg(-a[0][2],a[0][0]);
+        roll=0;
+    }
+    yaw=float(wrapAngle(yaw));
+    roll=float(wrapAngle(roll));
+    pos=next;
+}
+void Camera::attach(py::handle target,double distance,double y,double p,const std::string& mode) {
+    if (!py::isinstance<Model>(target)) throw py::type_error("TRE camera.attachTo() needs a model.");
+    auto parent=py::cast<Model*>(target)->shared_from_this();
+    if (!parent->data.mesh) throw std::runtime_error("TRE camera.attachTo() target was unloaded.");
+    validateCameraTarget(parent);
+    // Validate before changing the link or pose.
+    auto nextMode=Attachment::parse(mode);
+    (void)offsetPoint(parent->data,distance,y,p);
+    Camera saved=*this;
+    follow();
+    CameraLink next;
+    next.mode=nextMode==Attachment::Copy?CameraLink::Copy:
+        nextMode==Attachment::Face?CameraLink::Face:CameraLink::Keep;
+    next.target=parent;
+    next.distance=distance; next.yaw=y; next.pitch=p;
+    next.control=controls();
+    link=next;
+    try { follow(); } catch (...) { *this=saved; throw; }
+}
 #include "src/SpatialAudio.h"
 void syncLinkedBodies() {
     for (auto i=linkedBodies.begin();i!=linkedBodies.end();) {
@@ -1883,6 +2005,12 @@ FrameState frame;
 void engineQuit();
 void resetGroups();
 #include "src/WindowManager.h"
+void verifyCameraLinks() {
+    if (g_camera.link) validateCameraTarget(g_camera.link->target.lock());
+    for (auto& entry:windows::all)
+        if (entry.first!=windows::current && entry.second.camera.link)
+            validateCameraTarget(entry.second.camera.link->target.lock());
+}
 
 void openVideo(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
@@ -1971,6 +2099,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 void engineQuit(){
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
     windows::shutdown();
+    g_camera.link.reset();
     scene.clear();
     hudItems.clear();
     instanceData.clear();
@@ -2195,6 +2324,7 @@ void engineWindowColor(std::array<double,3> color){
 
 //Shows what was drawn
 void engineFlip(){
+    g_camera.follow();
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Audio);
         blue::audio::collectFinished();
@@ -2799,28 +2929,23 @@ NB_MODULE(tre,m){
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
     py::class_<Camera>(m,"Camera")
-        .def("point",[](const Camera& c,py::handle distance,py::handle yaw,py::handle pitch){
-            // Invert the view rotation Rx(pitch) * Ry(yaw).
-            phys::Transform transform;
-            transform.pos=c.pos;
-            transform.rot={-c.pitch,-c.yaw,0};
-            return pointAt(transform,distance,yaw,pitch);
+        .def("point",[](Camera& c,py::handle distance,py::handle yaw,py::handle pitch){
+            c.follow();
+            return pointAt(Attachment::cameraPose(c),distance,yaw,pitch);
         },py::arg("distance").none(),py::arg("yaw").none()=0.,py::arg("pitch").none()=0.,
            "Return (x, y, z) along the view, with optional local yaw and pitch offsets in degrees.")
-        .def("pos",[](const Camera& c){ return std::make_tuple(c.pos[0],c.pos[1],c.pos[2]); })
+        .def("pos",[](Camera& c){ c.follow(); return std::make_tuple(c.pos[0],c.pos[1],c.pos[2]); })
         .def("pos",[](Camera& c,double x,double y,double z){ c.pos=finiteValues<3>({x,y,z},"camera.pos()"); },py::arg("x"),py::arg("y"),py::arg("z"))
         .def("pos",[](Camera& c,py::handle xyz){
             c.pos=finiteValues(argument<phys::Vec>(xyz,"camera.pos()","three numbers (x, y, z)"),"camera.pos()");
         },py::arg("xyz").none())
-        //Angles go from 0 to 360 (anything else is an error). yaw: 90 = turned to the right, 270 = to the left
-        .def("yaw",[](const Camera& c){ return (float)wrapAngle(c.yaw); })
-        .def("yaw",[](Camera& c,double degrees){ c.yaw=(float)checkAngle(degrees,"yaw"); },py::arg("degrees"))
-        //pitch: 1 to 89 = looking down, 271 to 359 = looking up (the camera stops at those limits: 90 to 180 becomes 89, 181 to 270 becomes 271)
-        .def("pitch",[](const Camera& c){ return (float)wrapAngle(c.pitch); })
+        .def("yaw",[](Camera& c){ c.follow(); return (float)wrapAngle(c.yaw); })
+        .def("yaw",[](Camera& c,double degrees){ c.setYaw(checkAngle(degrees,"yaw")); },py::arg("degrees"))
+        .def("pitch",[](Camera& c){ c.follow(); return (float)wrapAngle(c.pitch); })
         .def("pitch",[](Camera& c,double degrees){
                  double d=checkAngle(degrees,"pitch");
-                 c.setPitch((float)(d>180.0?d-360.0:d)); },py::arg("degrees"))
-        //fov: the opening of the view, greater than 0 and less than 180
+                 c.setPitch(d>180.0?d-360.0:d); },py::arg("degrees"))
+        .def("roll",[](Camera& c){ c.follow(); return (float)wrapAngle(c.roll); })
         .def("fov",[](const Camera& c){ return c.fov; })
         .def("fov",[](Camera& c,double degrees){
                  if (!(float(degrees)>0.f && float(degrees)<180.f && std::isfinite(1.f/float(degrees)))){
@@ -2829,11 +2954,14 @@ NB_MODULE(tre,m){
                      throw py::value_error(msg.str().c_str());
                  }
                  c.fov=(float)degrees; c.dirty=true; },py::arg("degrees"))
-        //Turns the camera by these amounts (they are not angles but how much to turn, so they can be negative and any size;
-        //both are checked before anything changes). yaw: positive = to the right. pitch: positive = down (it stops at the limits)
-        .def("rotate",[](Camera& c,double dyaw,double dpitch){
-                 double y=checkTurn(dyaw,"yaw"), p=checkTurn(dpitch,"pitch");
-                 c.rotate((float)wrapAngle(y),(float)std::max(-360.0,std::min(360.0,p))); },py::arg("yaw")=0.0,py::arg("pitch")=0.0);
+        .def("rotate",[](Camera& c,double dyaw,double dpitch,double droll,bool free){
+                 double y=checkTurn(dyaw,"yaw"), p=checkTurn(dpitch,"pitch"), r=checkTurn(droll,"roll");
+                 c.rotate(y,p,r,free); },py::arg("yaw")=0.0,py::arg("pitch")=0.0,
+                 py::arg("roll")=0.0,py::arg("free")=false)
+        .def("attachTo",&Camera::attach,py::arg("target"),py::arg("distance")=0.,
+             py::arg("yaw")=0.,py::arg("pitch")=0.,py::arg("rotation")="keep")
+        .def("detach",[](Camera& c){ c.follow(); c.link.reset(); })
+        .def("isAttached",[](Camera& c){ c.follow(); return bool(c.link); });
     m.attr("camera")=py::cast(&g_camera,py::rv_policy::reference);
 
     //Models

@@ -1,7 +1,7 @@
 name: Test TheRottenEngine V0.25
 on:
   push:
-    branches: [dev/v0.25, main]
+    branches: [dev/v0.25, main, dev/v0.25-camera]
     paths:
       - 'V0.25 (Black Rainbows)/**'
       - '.github/workflows/v025.yml'
@@ -169,6 +169,7 @@ jobs:
             xvfb-run -a python$v -I -S -u -X faulthandler tests/primitives.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/diagnostics.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/api.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/camera.py
           done
           cd Compilations
           sha256sum -c SHA256SUMS
@@ -281,7 +282,7 @@ jobs:
           foreach ($python in $pythons) {
             & $python -ISB -c "import sys; sys.path.insert(0,'Compilations'); import tre; print(sys.version,tre.__file__,tre.setGPU())"
             if ($LASTEXITCODE) { throw "Import failed on $python" }
-            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py') {
+            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py') {
               & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
               if ($LASTEXITCODE) { throw "$test failed on $python" }
             }

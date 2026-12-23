@@ -44,6 +44,7 @@ struct Attachment {
         phys::Transform result;
         result.pos=c.pos;
         result.rot={float(wrapAngle(-c.pitch)),float(wrapAngle(-c.yaw)),0};
+        if (c.roll!=0) result.rot=compose(result.rot,{0,0,float(wrapAngle(-c.roll))});
         return result;
     }
     // The image plane's front is +Z. Keep text upright, including near the poles.
