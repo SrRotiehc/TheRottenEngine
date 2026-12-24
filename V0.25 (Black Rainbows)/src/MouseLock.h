@@ -42,10 +42,17 @@ class MouseLock {
         SDL_GetWindowSize(target,&w,&h);
         if (w<=0 || h<=0 || (!force && w==width && h==height)) return true;
         const SDL_Rect rect{w/2,h/2,1,1};
+        // X11 refuses a warp when a pointer barrier is active. Drop the
+        // previous confinement before centering, then apply the new one.
+        // This is needed on the initial lock as well as after resizing.
+        if (focused()) {
+            SDL_SetWindowMouseGrab(target,SDL_FALSE);
+            if (setRect(target,nullptr)<0) return false;
+            SDL_WarpMouseInWindow(target,rect.x,rect.y);
+        }
         if (setRect(target,&rect)<0) return false;
         width=w; height=h;
         SDL_SetWindowMouseGrab(target,SDL_TRUE);
-        if (focused()) SDL_WarpMouseInWindow(target,rect.x,rect.y);
         return true;
     }
 public:
