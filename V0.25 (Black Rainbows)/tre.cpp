@@ -2413,10 +2413,10 @@ void engineSetMouseGrab(bool on) {
     if (engineMouseCaptured()) blue::Window::check(SDL_SetRelativeMouseMode(SDL_FALSE));
     SDL_SetWindowMouseGrab(g_window,on?SDL_TRUE:SDL_FALSE);
 }
-void engineSetMouseLock(bool on) {
+void engineSetMouseLock(bool on,std::optional<bool> restore) {
     requireGL();
     if (on) centerLock.enable(g_window);
-    else centerLock.release();
+    else centerLock.release(restore);
 }
 
 //Sets the color of the window background (0-255 each). The screen is cleared automatically with it at the start of every frame.
@@ -3029,8 +3029,8 @@ NB_MODULE(tre,m){
     m.def("setMouseCap",&engineSetMouseCapture,py::arg("on"));
     m.def("mouseCap",&engineMouseCaptured);
     m.def("setMouseGrab",&engineSetMouseGrab,py::arg("on"));
-    m.def("setMouseLock",&engineSetMouseLock,py::arg("on"),
-          "Confine the mouse to the current window center until released.");
+    m.def("setMouseLock",&engineSetMouseLock,py::arg("on"),py::arg("restore").none()=py::none(),
+          "Confine the mouse to the current window center. On release, restore=True returns to the saved position; restore=False leaves the cursor at the center, both free where supported.");
     m.def("mouseLock",[](){ requireGL(); return centerLock.owns(g_window); });
     m.def("mouseGrab",[](){ requireGL(); return SDL_GetWindowMouseGrab(g_window)==SDL_TRUE; });
 

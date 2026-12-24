@@ -1,6 +1,8 @@
 #pragma once
 #include <SDL2/SDL.h>
+#include <algorithm>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -15,6 +17,8 @@ class MouseLock {
     SetRect setRect=nullptr;
     bool wasGrabbed=false, wasRelative=false, fallback=false;
     int width=0,height=0;
+    int previousX=0,previousY=0;
+    bool previousValid=false;
 
     bool focused() const {
         return SDL_GetKeyboardFocus()==target || SDL_GetMouseFocus()==target;
@@ -57,15 +61,32 @@ class MouseLock {
     }
 public:
     bool owns(SDL_Window* w) const { return target && target==w; }
-    void release() {
+    // No option keeps the original release semantics, including an
+    // explicitly requested relative mode or existing window grab.
+    // An explicit option instead leaves the cursor completely free.
+    void release(std::optional<bool> restore=std::nullopt) {
         if (!target) return;
         if (setRect) setRect(target,nullptr);
-        if (fallback && !wasRelative && SDL_GetRelativeMouseMode())
+        if ((restore.has_value() || (fallback && !wasRelative)) && SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(SDL_FALSE);
-        SDL_SetWindowMouseGrab(target,wasGrabbed?SDL_TRUE:SDL_FALSE);
+        SDL_SetWindowMouseGrab(target,!restore.has_value() && wasGrabbed?SDL_TRUE:SDL_FALSE);
+        if (restore.has_value() && focused()) {
+            const char* driver=SDL_GetCurrentVideoDriver();
+            // On Wayland the compositor owns the absolute cursor position.
+            if (driver && std::strcmp(driver,"wayland")!=0) {
+                int w=0,h=0;
+                SDL_GetWindowSize(target,&w,&h);
+                if (w>0 && h>0) {
+                    const int x=*restore && previousValid?std::clamp(previousX,0,w-1):w/2;
+                    const int y=*restore && previousValid?std::clamp(previousY,0,h-1):h/2;
+                    SDL_WarpMouseInWindow(target,x,y);
+                }
+            }
+        }
         unloadRect();
         target=nullptr;
-        fallback=wasRelative=wasGrabbed=false;
+        fallback=wasRelative=wasGrabbed=previousValid=false;
+        previousX=previousY=0;
         width=height=0;
     }
     void close(SDL_Window* w) { if (owns(w)) release(); }
@@ -75,6 +96,12 @@ public:
         target=w;
         wasGrabbed=SDL_GetWindowMouseGrab(w)==SDL_TRUE;
         wasRelative=SDL_GetRelativeMouseMode()==SDL_TRUE;
+        // Capture the actual window-local position before any centering.
+        // Repeated enable calls must not overwrite this saved position.
+        if (SDL_GetMouseFocus()==w) {
+            SDL_GetMouseState(&previousX,&previousY);
+            previousValid=true;
+        }
         resolveRect();
         if (setRect && center(true)) return;
         // Unsupported visible confinement: use compositor-managed relative

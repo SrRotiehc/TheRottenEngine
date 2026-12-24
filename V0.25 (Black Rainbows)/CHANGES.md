@@ -13,7 +13,7 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 
 ### V0.25 mouse center update
 
-- `setMouseLock(on)` confines the cursor to the window center where supported; `mouseLock()` reads the lock state. Existing free, grab and relative modes remain available. Wayland and unsupported backends use focused relative capture with centered absolute coordinates.
+- `setMouseLock(on, restore=None)` confines the cursor to the window center where supported; `mouseLock()` reads the lock state. On unlock, use `restore=True` to release at the saved cursor position or `restore=False` to release at the center (explicit placement requires OS support); omit the argument for the previous mode-preserving behavior. Existing free, grab and relative modes remain available. Wayland and unsupported backends use focused relative capture with centered absolute coordinates.
 
 ### V0.25 render distance update
 

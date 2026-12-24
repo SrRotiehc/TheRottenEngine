@@ -201,7 +201,7 @@ Read input inside the main loop. A press is an event for one frame, while a held
 | <a name="tre-mousescroll"></a>`tre.mouseScroll()` | Returns accumulated horizontal and vertical wheel motion as `(dx, dy)` for this frame. |
 | <a name="tre-setmousecap"></a>`tre.setMouseCap(on)` | Pass `True` for hidden relative mouse look or `False` for a free, visible cursor. Pass False to clear a center lock too; True retains an active center lock in this window. Unsupported changes to relative mode can raise `RuntimeError`. |
 | <a name="tre-setmousegrab"></a>`tre.setMouseGrab(on)` | Leaves relative mode and clears the center lock. Pass `True` to confine the visible pointer to the focused window or `False` to release it. |
-| <a name="tre-setmouselock"></a>`tre.setMouseLock(on)` | True confines the cursor to the center of the selected window; False releases the center restriction. Windows/X11 support native confinement with SDL 2.0.18+. Wayland and unsupported backends use focused relative capture with a fixed logical center. Combine with setMouseCap(True) for continuous look deltas. |
+| <a name="tre-setmouselock"></a>`tre.setMouseLock(on, restore=None)` | True confines the cursor to the center of the selected window. On release, `restore=True` frees the cursor at its saved position before locking; `restore=False` frees it at the center. With None/omitted the previous grab and relative-mode behavior is preserved. Explicit position requires a focused window and OS support. Windows/X11 support native confinement with SDL 2.0.18+. Wayland and unsupported backends use focused relative capture with a fixed logical center. Combine with setMouseCap(True) for continuous look deltas. |
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
 
