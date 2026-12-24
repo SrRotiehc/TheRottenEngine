@@ -74,6 +74,10 @@ def window():
     assert call(e.resolution)==(192,128)
     call(e.setMouseCap,False)
     call(e.setMouseGrab,False)
+    call(e.setMouseLock,True)
+    assert call(e.mouseLock) and e.mousePosXY()==(96,64)
+    call(e.setMouseLock,False)
+    assert not call(e.mouseLock)
     assert not call(e.mouseCap) and not call(e.mouseGrab)
     for f in (e.mousePos,e.mousePosXY,e.mouseScroll):
         assert len(call(f))==2

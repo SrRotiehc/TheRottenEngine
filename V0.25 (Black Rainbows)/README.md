@@ -328,6 +328,9 @@ tre.quit()
 | Free and visible, the default | `tre.setMouseCap(False)` or `tre.setMouseGrab(False)` |
 | Visible and confined to the focused window | `tre.setMouseGrab(True)` |
 | Hidden with relative motion for mouse look | `tre.setMouseCap(True)` |
+| Confined to the center of the window | `tre.setMouseLock(True)` |
+
+Use `tre.setMouseLock(True)` after startup to confine the cursor to the physical center of the focused window (Windows/X11 with SDL 2.0.18+). It follows window resizing and reports the center in render pixels from `mousePosXY()`. `mouseLock()` reads the selected window's lock state; `setMouseLock(False)` releases the center restriction and restores the previous grab. Only one window owns the lock; it is released on close or quit. A visible cursor confined to one pixel has no look deltas; call `setMouseCap(True)` as well for continuous relative mouse look. `setMouseCap(False)` or `setMouseGrab(...)` clears the center lock. Native SDL2 Wayland cannot warp a visible cursor; it and older/unsupported SDL backends use hidden relative capture while focused with a fixed logical center instead. Support for physical confinement is compositor-dependent.
 
 Buttons, the wheel, `mousePos()` deltas and `mousePosXY()` coordinates are available with a free cursor while the window receives mouse events. Once the pointer leaves the window, the desktop controls event delivery. In relative mode use deltas for turning. Call `mouseCap()` to check relative mode and `mouseGrab()` for the window grab. Support depends on the SDL video driver and compositor.
 

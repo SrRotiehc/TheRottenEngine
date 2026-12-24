@@ -99,6 +99,7 @@ void close(Id id) {
     auto& state=get(id);
     if (all.size()==1) { frame.stopped=true; engineQuit(); return; }
     if (id==current) select(order.front()==id?order[1]:order.front());
+    centerLock.close(state.properties.handle);
     state.target.destroy();
     SDL_DestroyWindow(state.properties.handle);
     all.erase(id);

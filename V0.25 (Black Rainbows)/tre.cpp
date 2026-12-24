@@ -9,6 +9,7 @@
 #include <unordered_set>
 #include "src/Audio.h"
 #include "src/Window.h"
+#include "src/MouseLock.h"
 #include "src/Lighting.h"
 #include "src/Gpu.h"
 #include "TreIcon.h"
@@ -2007,6 +2008,7 @@ void destroyWindow(){
 }
 
 //Reads the real size of the window (it changes when the player resizes it or goes fullscreen) and adapts the drawing to it
+blue::MouseLock centerLock;
 void updateWindowSize(){
     flushHud();
     int w=0,h=0;
@@ -2015,6 +2017,7 @@ void updateWindowSize(){
     if (w>0 && h>0){ w_x=w; w_y=h; }   //a minimized window can report 0
     glViewport(0,0,w_x,w_y);
     g_camera.dirty=true;               //the projection depends on the proportion of the window
+    centerLock.resize(g_window);
 }
 
 void setResolution(int width,int height) {
@@ -2180,6 +2183,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 //Frees the models and closes the window. Safe to call more than once
 void engineQuit(){
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
+    centerLock.release();
     windows::shutdown();
     g_camera.link.reset();
     scene.clear();
@@ -2274,13 +2278,19 @@ void pollEvents(FrameInput* input, py::list* raw) {
             case SDL_WINDOWEVENT:
                 if (g_window && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                     if (active) { win.resized(); updateWindowSize(); }
-                    else state.resized=true;
+                    else { state.resized=true; centerLock.resize(state.properties.handle); }
                 }
+                if (event.window.event==SDL_WINDOWEVENT_FOCUS_GAINED ||
+                    event.window.event==SDL_WINDOWEVENT_FOCUS_LOST)
+                    centerLock.focus(active?g_window:state.properties.handle,event.window.event==SDL_WINDOWEVENT_FOCUS_GAINED);
                 if (event.window.event==SDL_WINDOWEVENT_CLOSE) state.closing=true;
                 break;
             case SDL_MOUSEMOTION:
                 state.mouseX=event.motion.x;
                 state.mouseY=event.motion.y;
+                // Position changes caused by visible center confinement are
+                // not look input. Relative capture still reports raw motion.
+                if (centerLock.owns(active?g_window:state.properties.handle) && !SDL_GetRelativeMouseMode()) break;
                 if (dest) { dest->x += event.motion.xrel; dest->y += event.motion.yrel; }
                 emit("mouse", event.motion.xrel, event.motion.yrel);
                 break;
@@ -2371,6 +2381,7 @@ bool engineMouseHeld(int button){
 
 std::tuple<int,int> engineMousePosXY(){
     requireGL();
+    if (centerLock.owns(g_window)) return std::make_tuple(w_x/2,w_y/2);
     int x=0,y=0;
     if (windows::all.size()>1 && SDL_GetMouseFocus()!=g_window) {
         auto& state=windows::get(windows::current);
@@ -2388,14 +2399,24 @@ std::tuple<int,int> engineMousePosXY(){
 
 bool engineMouseCaptured(){ requireGL(); return SDL_GetRelativeMouseMode()==SDL_TRUE; }
 void engineSetMouseCapture(bool on) {
+    requireGL();
+    if (!on || !centerLock.owns(g_window)) centerLock.release();
     if (engineMouseCaptured()!=on)
         blue::Window::check(SDL_SetRelativeMouseMode(on?SDL_TRUE:SDL_FALSE));
+    if (on && centerLock.owns(g_window)) { centerLock.keepRelative(g_window); return; }
     // A previous visible grab must not keep the mouse locked after release.
     if (SDL_GetWindowMouseGrab(g_window)) SDL_SetWindowMouseGrab(g_window,SDL_FALSE);
 }
 void engineSetMouseGrab(bool on) {
+    requireGL();
+    centerLock.release();
     if (engineMouseCaptured()) blue::Window::check(SDL_SetRelativeMouseMode(SDL_FALSE));
     SDL_SetWindowMouseGrab(g_window,on?SDL_TRUE:SDL_FALSE);
+}
+void engineSetMouseLock(bool on) {
+    requireGL();
+    if (on) centerLock.enable(g_window);
+    else centerLock.release();
 }
 
 //Sets the color of the window background (0-255 each). The screen is cleared automatically with it at the start of every frame.
@@ -3008,6 +3029,9 @@ NB_MODULE(tre,m){
     m.def("setMouseCap",&engineSetMouseCapture,py::arg("on"));
     m.def("mouseCap",&engineMouseCaptured);
     m.def("setMouseGrab",&engineSetMouseGrab,py::arg("on"));
+    m.def("setMouseLock",&engineSetMouseLock,py::arg("on"),
+          "Confine the mouse to the current window center until released.");
+    m.def("mouseLock",[](){ requireGL(); return centerLock.owns(g_window); });
     m.def("mouseGrab",[](){ requireGL(); return SDL_GetWindowMouseGrab(g_window)==SDL_TRUE; });
 
     //Camera
