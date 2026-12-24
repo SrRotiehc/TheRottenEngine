@@ -68,6 +68,8 @@ def window():
     assert call(e.windowOpen,secondary) and e.currentWindow()==secondary
     call(e.closeWindow,secondary)
     assert call(e.windows)==[primary] and e.currentWindow()==primary
+    call(e.setRenderDepth,10000)
+    call(e.setRenderDepth)
     call(e.setResolution,192,128)
     assert call(e.resolution)==(192,128)
     call(e.setMouseCap,False)

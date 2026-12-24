@@ -50,6 +50,10 @@ expect(ValueError, ["windowSize", "16384"], tre.windowSize, 0, 1)
 expect(ValueError, ["windowOpacity", "0..1"], tre.windowOpacity, 1.1)
 expect(ValueError, ["setMasterVolume", "1.0"], tre.setMasterVolume, 2.)
 expect(ValueError, ["setFPS"], tre.setFPS, float("nan"))
+for value in (0, -1, 0.1, float("nan"), float("inf"), -float("inf")):
+    expect(ValueError, ["setRenderDepth", "0.1"], tre.setRenderDepth, value)
+for value in (True, "10000", (1,2)):
+    expect(TypeError, ["setRenderDepth", "real number"], tre.setRenderDepth, value)
 expect(ValueError, ["stepPhysics2D"], tre.stepPhysics2D, -1)
 expect(ValueError, ["stepPhysics"], tre.stepPhysics, float("nan"))
 expect(ValueError, ["renderInstances"], m.renderInstances, [(0,0,0)], rotations=[])

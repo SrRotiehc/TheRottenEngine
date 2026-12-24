@@ -11,6 +11,10 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 - Install FFmpeg and ffprobe on PATH for video files or external animation soundtracks. Silent image sequences, text and ordinary sounds do not require FFmpeg.
 - Call `flip()` once after drawing all views. Windows share assets and simulation, with separate cameras, render resolutions, background colors and per-frame input.
 
+### V0.25 render distance update
+
+- `setRenderDepth(depth=5000)` sets the selected camera's far clip plane without changing the near plane or shadow range. Call before rendering.
+
 ### V0.25 camera update
 
 - Camera rotation now accepts yaw, pitch and roll with `free=True` for full cyclic rotation. Yaw and pitch follow the local camera axes, including roll and inverted orientations. The existing two-axis mode remains the default.

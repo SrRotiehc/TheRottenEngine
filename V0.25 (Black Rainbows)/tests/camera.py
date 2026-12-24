@@ -16,6 +16,7 @@ def fails(f,*args,**kwargs):
     else:
         raise AssertionError(f)
 
+be.setRenderDepth(12000)  # setting is legal before start()
 be.start(160,120)
 be.setFPS(0)
 be.setLighting(False)
@@ -161,5 +162,55 @@ be.closeWindow(secondary)
 assert be.currentWindow()==primary and cam.isAttached()
 anchor.unload()
 assert not cam.isAttached()
+# Test far plane using real pixels, not just a Python value. The camera
+# points down -Z and a cube beyond the former 5000-unit clip is clearly visible.
+reset_orientation()
+cam.pos(0,0,5)
+far=be.loadModel("cube",pos=(0,0,-7995),scale=300,color=(255,25,15),lit=False)
+close=be.loadModel("cube",pos=(0,0,2),color=(255,25,15),lit=False)
+def pixel(model,instances=False):
+    if instances: model.renderInstances([model.pos()])
+    else: model.render()
+    be.renderScene()
+    gl.glReadPixels(80,60,1,1,0x1908,0x1401,rgba)
+    red=rgba[0]
+    assert gl.glGetError()==0
+    be.flip()
+    return red
+
+assert pixel(far)>200  # the pre-start setting survived creation and window switches
+be.setRenderDepth()
+assert pixel(far)==0
+be.setRenderDepth(12000)
+assert pixel(far)>200 and pixel(far,True)>200
+assert pixel(close)>200
+# Far plane is saved independently with each window, and new windows default
+# to 5000 even when the main window uses a larger distance.
+depth_window=be.createWindow(160,120,"Depth")
+be.useWindow(depth_window)
+assert pixel(far)==0
+be.setRenderDepth(16000)
+assert pixel(far)>200
+be.useWindow(primary)
+assert pixel(far)>200
+be.closeWindow(depth_window)
+be.setRenderDepth(1000)
+assert pixel(far)==0 and pixel(close)>200
+# Changing depth after a draw would mix incompatible depth mappings.
+close.render()
+fails(be.setRenderDepth,12000)
+be.setRenderDepth(1000)  # identical settings can safely be repeated
+be.flip()
+be.setRenderDepth(12000)
+assert pixel(far)>200
+# Changing the FOV, resolution and camera direction still uses the new plane.
+cam.fov(70)
+be.setResolution(160,120)
+cam.rotate(90,0,free=True)
+far.pos(cam.point(8000))
+assert pixel(far)>200
+be.setRenderDepth()
+assert pixel(far)==0
 be.quit()
 print("CAMERA_FREE_ATTACH_OK")
+print("RENDER_DEPTH_OK")

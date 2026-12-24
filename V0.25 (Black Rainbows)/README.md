@@ -190,6 +190,17 @@ Set the correction at load time or call `pointer.rotation(0, 180, 0)` after atta
 
 Change the mode with `pointer.attachmentRotation("face")` or call `attachTo()` again to change offsets. Use `isAttached()` to query a link. `detach()` preserves the last world pose. Keep the parent in a variable. Links are weak and stop following an unloaded or released model. A linked object can use a static or kinematic body. Detach it before adding dynamic physics. Cycles are rejected.
 
+## Render distance
+
+The 3D camera's far clipping plane defaults to 5000 world units. Increase or reduce the distance with:
+
+```python
+be.setRenderDepth(20000)
+be.setRenderDepth()  # restore 5000
+```
+
+Call before drawing the frame (or before `start()`). Each window has its own setting. Pass a finite distance greater than 0.1; the near plane remains at 0.1. This does not change physics, HUD rendering or the lighting file's separate shadow distance. Very large distances reduce depth-buffer precision, so use only as much range as your scene needs.
+
 ## Free camera and model attachment
 
 The old `camera.rotate(yaw, pitch)` stays in normal mouse-look mode: yaw wraps, pitch stops at ±89° and roll is zero. To rotate around three axes without the pitch limit:

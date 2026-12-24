@@ -329,6 +329,7 @@ struct CameraLink {
     std::array<float,3> control{};
 };
 struct Camera{
+    static constexpr double nearPlane=0.1,defaultRenderDepth=5000.0;
     std::array<double,3> pos={0.0,0.0,5.0}; //x, y, z (starts away from the origin)
     float yaw=0.0f;    //horizontal rotation (degrees)
     float pitch=0.0f;  //vertical rotation (degrees)
@@ -336,7 +337,8 @@ struct Camera{
     bool freeRotation=false;
     std::optional<CameraLink> link;
     float fov=60.0f;
-    bool dirty=true;   //the projection must be rebuilt (fov changed)
+    double renderDepth=defaultRenderDepth;
+    bool dirty=true;   //the projection must be rebuilt (fov, depth or size changed)
 
     void follow();
     void attach(py::handle target,double distance,double y,double p,const std::string& mode);
@@ -1960,14 +1962,14 @@ void requireGL(){
 
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
 void applyProjection(){
-    double aspect=(double)w_x/w_y, nearP=0.1, farP=5000.0;
+    double aspect=(double)w_x/w_y, nearP=Camera::nearPlane, farP=g_camera.renderDepth;
     double top=nearP*tan(g_camera.fov*pi_val/360.0);
     double right=top*aspect;
     Mat4 p;
     p.m[0]=nearP/right;
     p.m[5]=nearP/top;
     p.m[10]=-(farP+nearP)/(farP-nearP);
-    p.m[14]=-2.0*farP*nearP/(farP-nearP);
+    p.m[14]=-2.0*nearP*(farP/(farP-nearP));
     p.m[11]=-1.0;
     p.m[15]=0.0;
     g_proj=p;
@@ -2023,6 +2025,20 @@ void setResolution(int width,int height) {
     updateWindowSize();
     bindScene();
     g_frameStage=FrameStage::Pending;
+}
+// Change the camera's far clip plane, not the shadow radius, HUD or physics.
+void setRenderDepth(py::handle value) {
+    if (py::isinstance<py::bool_>(value) || !PyNumber_Check(value.ptr()))
+        throw py::type_error("TRE setRenderDepth() needs a real number in world units.");
+    const double depth=argument<double>(value,"setRenderDepth()","a real number");
+    if (!std::isfinite(depth) || depth<=Camera::nearPlane)
+        throw py::value_error("TRE setRenderDepth() needs a finite distance greater than 0.1.");
+    if (depth==g_camera.renderDepth) return;
+    // All draws in a frame must use the same depth mapping for occlusion.
+    if (g_glAlive && g_frameStage==FrameStage::Drawing)
+        throw std::runtime_error("TRE setRenderDepth() must be called before drawing the frame.");
+    g_camera.renderDepth=depth;
+    g_camera.dirty=true;
 }
 void configureLighting(const blue::Lighting& config) {
     requireGL();
@@ -2829,6 +2845,8 @@ NB_MODULE(tre,m){
         config.enabled=on;
         configureLighting(config);
     },py::arg("on"));
+    m.def("setRenderDepth",&setRenderDepth,py::arg("depth").none()=Camera::defaultRenderDepth,
+          "Set the current window camera far plane in world units. Call before drawing; default 5000.");
     m.def("renderScene",[](){ requireGL(); flushScene(); flushHud(); });
     m.def("setInstancing",[](bool on){
         requireGL();
