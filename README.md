@@ -43,7 +43,7 @@ tre.quit()
 
 ### Moving from V0.20
 
-Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 219 entries including 70 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
+Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 220 entries including 71 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
 
 ### Moving from BlueEngine V0.15
 
@@ -94,6 +94,7 @@ Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script
 
 ### Camera and objects
 
+- Use `setRenderDepth(20000)` to extend the camera's far clipping plane beyond the default 5000 world units. Call before drawing.
 - The camera starts at `(0, 0, 5)` with a 60-degree field of view. Use `camera.pos()`, `camera.yaw()`, `camera.pitch()` and `camera.fov()` as getters or pass a value to set them. `camera.rotate(yaw, pitch)` adds a relative turn. Positive pitch looks down and vertical movement stops at 89 degrees in either direction.
 - Absolute angles use degrees from 0 to 360, with 360 wrapping to zero. Relative rotation accepts signed values. A model supports `pos()`, `move()`, `rotation()`, `rotate()`, `scale()`, `transparent()` and `color()`. Positive model scales multiply, negative values divide by their magnitude and zero uses the original size.
 - A model’s `move()` follows its rotated axes. Use `player.move(z=-4, perSecond=True)` once per frame for four units per second along local −Z. Use `local=False` for the previous world axes. The position returned by `player.pos()` is always in world space.

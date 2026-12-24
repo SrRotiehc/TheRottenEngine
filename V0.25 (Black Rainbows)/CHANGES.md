@@ -4,7 +4,7 @@ Changes since [V0.20](../V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%B
 
 ## Upgrading
 
-Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 219 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
+Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 220 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
 
 - `windowTitle()` now reads the selected window title. The existing positional setter still works.
 - `loadHud(image=...)` and `loadModel(texture=...)` accept editable text and video sources. For models, `transparent=None` selects alpha for live sources and opaque rendering for ordinary textures. An explicit boolean takes precedence.
