@@ -14,7 +14,7 @@ layout(location=15) in vec4 iShade;
 uniform mat4 uMVP, uModel, uNormal, uLightView;
 uniform bool uInstanced, uSkinned, uStatic;
 uniform vec2 uUVBase,uUVScale;
-#ifndef TRE_WEB_CPU_SKIN
+#if !defined(TRE_WEB_CPU_SKIN) && !defined(TRE_CPU_SKINNING_ONLY)
 uniform samplerBuffer uPalette;
 #endif
 uniform vec3 uShade;
@@ -26,7 +26,7 @@ flat out float vOpacity;
 uniform vec3 uDepthRange;
 #endif
 
-#ifndef TRE_WEB_CPU_SKIN
+#if !defined(TRE_WEB_CPU_SKIN) && !defined(TRE_CPU_SKINNING_ONLY)
 vec3 transformRows(int row,vec4 v) {
     return vec3(dot(texelFetch(uPalette,row),v),
                 dot(texelFetch(uPalette,row+1),v),
@@ -36,7 +36,7 @@ vec3 transformRows(int row,vec4 v) {
 void main(){
     vec4 p=vec4(aPos,1);
     vec3 n=aNormal;
-#ifndef TRE_WEB_CPU_SKIN
+#if !defined(TRE_WEB_CPU_SKIN) && !defined(TRE_CPU_SKINNING_ONLY)
     if (uSkinned) {
         vec3 position=vec3(0);
         n=vec3(0);

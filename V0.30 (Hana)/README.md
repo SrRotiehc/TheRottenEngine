@@ -1332,6 +1332,27 @@ canvas.composite([background, objects, overlay],
 
 Each layer is a reusable texture source stretched to the target dimensions. Ordered bottom-to-top straight-alpha composition is handled on the GPU, with optional per-layer mask/inversion. This is an actual 2D layer compositor; transparent capture of arbitrary 3D geometry is not implied.
 
+## Extract and inspect .tre projects
+
+```python
+be.extractProject("MyGame.tre", "ExtractedGame")
+print(be.projectInfo("MyGame.tre")["files"])
+```
+
+Inspect without running the project using the local tool:
+
+```sh
+python3 -I tools/project_tool.py inspect MyGame.tre
+python3 -I tools/project_tool.py preview MyGame.tre assets/logo.png
+python3 -I tools/project_tool.py extract MyGame.tre ExtractedGame
+python3 -I tools/project_tool.py gui MyGame.tre
+```
+
+The extracted directory must be new; files are verified before the final
+atomic publish. The GUI needs Tk and a graphical display; previews are bounded
+and never execute scripts. See [project format and inspector](tools/PROJECT_FORMAT.md).
+Explicitly run trusted entries only with the separate project runner.
+
 ## Independent cameras, HUD shaders and GPU texture formats
 
 ```python
@@ -1412,6 +1433,28 @@ finally:
 
 The engine opens paused and does not save/upload anything automatically. Device support and OS permissions vary; CI uses the synthetic SDL dummy driver, not a physical microphone. The bounded buffer drops new frames rather than overwriting older queued data; inspect `dropped()` and drain promptly.
 
+## Batched ray queries
+
+```python
+rays = [((0,5,z), (0,-1,0), 10) for z in range(20)]
+hits = be.raycastBatch(rays)
+```
+
+The results match individual raycast calls: each is None or
+(model,distance,hitPosition). The batch validates all rays first and refreshes
+the world snapshot once, avoiding repeated broadphase preparation. Specify a
+default mask or a fourth value per ray. Use the
+[matched benchmark](tools/comparison/tre_raycast_batch.py) to measure the
+actual public API on your machine.
+
+## Combine captured video and audio
+
+Use `be.muxMedia("silent.mp4", "capture.wav", "gameplay.mp4")` to replace
+the first video's sound track with an explicitly selected audio file. Default
+`fit="video"` preserves video duration, padding or trimming audio; use
+`fit="shortest"` to stop at the shorter track. Local FFmpeg/FFprobe are required.
+No automatic microphone or camera recording is performed.
+
 ## Explicit local camera frames
 
 ```python
@@ -1455,6 +1498,21 @@ tests rendered 3D/HUD/PNG assets and accepted SDL keyboard movement. It is an
 experimental subset, not full desktop feature parity: unsupported importers,
 native media/audio, GPU texture buffers and other platform-specific operations
 are gated. No public website is deployed automatically.
+
+## Experimental Android APK export
+
+The guarded [Android backend and local APK exporter](tools/android/RENDERER_PROBE.md)
+are separate from desktop compilation. The x86_64 Android API24 emulator
+ran the real TRE Python module/SDL Activity, validated exact cube/HUD pixel
+colors and keyboard/touch/mouse-source input; the ARM64 module and debug APK
+also build, but physical ARM64 device execution has not been tested. GLES3.0 is
+an explicitly limited proof variant, while the main experimental target is
+GLES3.2. The local APK tool consumes the caller's trusted project folder or
+verified .tre and local target toolchain/runtimes, and does not publish an app
+or distribute private signing keys. Native Android media codecs and context
+loss, advanced graphics, ARM64 device tests and release signing remain separate
+compatibility work. Do not treat a debug proof APK as a complete production
+release.
 
 ## Optional future-version proofs
 

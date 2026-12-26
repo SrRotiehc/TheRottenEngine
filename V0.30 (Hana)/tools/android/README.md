@@ -1,4 +1,6 @@
-# Android port prerequisites (Hana roadmap item 15)
+# Android port prerequisites (initial Hana roadmap audit)
+
+**Later work:** [CROSS_SMOKE.md](CROSS_SMOKE.md) and [RENDERER_PROBE.md](RENDERER_PROBE.md) document the verified experimental native cross-build, emulator rendering and APK/export proofs. The original status below is historical; production Android release gates remain open.
 
 **Status: investigate / blocked before native build.** No Android module, wheel or APK was produced.
 This guide records the missing platform work and a reproducible graphics-language probe.

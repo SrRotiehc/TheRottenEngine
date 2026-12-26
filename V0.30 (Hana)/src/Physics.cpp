@@ -506,8 +506,32 @@ void World::refreshRayTree(){
     if(!rayStatic.empty())buildRayNode(0,rayStatic.size());
     rayTopologyDirty=false;
 }
-std::pair<Body*,double> World::raycast(Vec origin,Vec direction,double distance,std::uint32_t mask){
+RayResult World::raycast(Vec origin,Vec direction,double distance,std::uint32_t mask){
     refreshRayTree();
+    return raycastPrepared(origin,direction,distance,mask);
+}
+std::vector<RayResult> World::raycastBatch(const std::vector<RayQuery>& rays){
+    if(rays.size()>maxRayBatch)throw std::invalid_argument("Too many rays in one batch");
+    if(rays.empty())return {};
+    // The binding validates and normalizes every input before this call.
+    // Native callbacks cannot intervene here, so one linked-world snapshot
+    // and one BVH validation suffice. Moving shapes are also sampled once;
+    // do not construct a disabled or mask-excluded moving shape.
+    refreshRayTree();
+    std::uint32_t combinedMask=0;
+    for(const auto& ray:rays)combinedMask|=ray.mask;
+    std::vector<Shape> moving;
+    moving.reserve(rayMoving.size());
+    for(auto* b:rayMoving)
+        if(b->collision && (combinedMask&b->layer))moving.emplace_back(*b);
+    std::vector<RayResult> results;
+    results.reserve(rays.size());
+    for(const auto& ray:rays)
+        results.push_back(raycastPrepared(ray.origin,ray.direction,ray.distance,ray.mask,&moving));
+    return results;
+}
+RayResult World::raycastPrepared(Vec origin,Vec direction,double distance,std::uint32_t mask,
+                                 const std::vector<Shape>* moving){
     Body* hit=nullptr;
     auto test=[&](const Shape& shape){
         Body* b=shape.body;
@@ -521,8 +545,12 @@ std::pair<Body*,double> World::raycast(Vec origin,Vec direction,double distance,
             hit=b;distance=d;
         }
     };
-    for(auto* b:rayMoving)
-        if(b->collision && (mask&b->layer))test(Shape(*b));
+    if(moving){
+        for(const auto& shape:*moving)test(shape);
+    }else{
+        for(auto* b:rayMoving)
+            if(b->collision && (mask&b->layer))test(Shape(*b));
+    }
     // Fixed depth stack: median splitting means depth <= number of bits
     // in size_t; pending nodes never exceed that depth.
     std::array<std::size_t,std::numeric_limits<std::size_t>::digits+1> stack{};

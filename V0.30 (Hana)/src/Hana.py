@@ -880,6 +880,9 @@ def _media_dims(value, name, count):
 
 
 def _media_tool(name):
+    import sys
+    if sys.platform == "android":
+        raise RuntimeError("TRE Android does not yet have a native video decoder/encoder backend.")
     import shutil
     exe = shutil.which(name)
     if exe is None:
@@ -1781,6 +1784,66 @@ def openProject(path):
     return Project(path)
 
 
+def _publish_project_directory(staging, destination):
+    # Both paths are siblings, so a successful directory rename publishes
+    # all verified files together. Never use POSIX rename/replace here: it
+    # can overwrite an existing empty directory during a race.
+    import os
+    import sys
+    if os.name == "nt":
+        os.rename(staging, destination)  # Windows refuses existing targets
+    elif sys.platform.startswith("linux"):
+        import errno
+        try:
+            import ctypes
+        except ImportError as error:
+            raise OSError(errno.ENOSYS, "Atomic extraction requires the standard ctypes module") from error
+        library = ctypes.CDLL(None, use_errno=True)
+        rename = getattr(library, "renameat2", None)
+        if rename is None:
+            raise OSError(errno.ENOSYS, "Atomic no-overwrite directory rename is unavailable")
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                           ctypes.c_char_p, ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        # Linux RENAME_NOREPLACE, absolute paths, AT_FDCWD.
+        if rename(-100, os.fsencode(staging), -100, os.fsencode(destination), 1):
+            code = ctypes.get_errno()
+            message = ("Destination filesystem does not support atomic no-overwrite directory rename"
+                       if code in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP) else os.strerror(code))
+            raise OSError(code, message, str(destination))
+    else:
+        raise OSError("Atomic no-overwrite extraction is not available on this platform")
+
+
+def extractProject(path, destination):
+    """Verify and persist a .tre project in a new directory; never run its code."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+    path = _project_path(path, archive=True)
+    target = _project_path(destination)
+    staging = None
+    try:
+        target = target.parent.resolve(strict=True) / target.name
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(str(target))
+        # Private sibling temporary directory: no files become visible at
+        # the requested destination until every streamed digest is verified.
+        staging = Path(tempfile.mkdtemp(prefix=".tre-extract-", dir=target.parent))
+        try:
+            _project_read(path, staging)
+            _publish_project_directory(staging, target)
+            staging = None  # do not delete a renamed/committed directory
+        finally:
+            if staging is not None:
+                shutil.rmtree(staging)
+        return str(target)
+    except OSError as error:
+        if getattr(error, "tre_code", None) is not None:
+            raise
+        raise _tre_error(error, "TRE-E011")
+
+
 def _camera_device(device):
     import re
     import sys
@@ -2276,3 +2339,99 @@ def _close_camera_inputs():
 
 import atexit as _camera_atexit
 _camera_atexit.register(_close_camera_inputs)
+
+
+def muxMedia(video, audio, destination, *, fit="video", overwrite=False, timeout=120):
+    """Combine first visual and first audio tracks from two local media files.
+
+    fit="video" keeps the visual timeline, trimming excess sound or padding
+    shorter sound with silence. fit="shortest" stops at the earlier track end.
+    Both timelines align their first decoded sample/frame at time zero.
+    Video and audio are re-encoded for the destination container.
+    """
+    import os
+    import tempfile
+    video,audio,destination=map(_media_path,(video,audio,destination))
+    if not isinstance(fit,str) or fit not in ("video","shortest"):
+        raise _tre_error(ValueError("TRE mux fit must be 'video' or 'shortest'"),"TRE-E002")
+    if type(overwrite) is not bool:
+        raise _tre_error(TypeError("TRE overwrite must be a bool"),"TRE-E001")
+    timeout=_media_number(timeout,"timeout",1,600)
+    video_format=_media_inputs.get(video.suffix.lower())
+    audio_format=_media_inputs.get(audio.suffix.lower())
+    output=_media_outputs.get(destination.suffix.lower())
+    if video_format is None or audio_format is None or output is None or output[1] is None:
+        raise _tre_error(ValueError("TRE mux requires supported local sources and an MP4/MOV/MKV/WebM destination"),
+                         "TRE-E002")
+    muxer,video_codec,audio_codec=output
+    try:
+        if destination.is_symlink():
+            raise ValueError("TRE destination cannot be a symlink")
+        for source in (video,audio):
+            if not source.is_file():
+                raise FileNotFoundError(str(source))
+            if source==destination or (destination.exists() and source.samefile(destination)):
+                raise ValueError("TRE cannot overwrite an input media file")
+        if destination.exists() and not overwrite:
+            raise FileExistsError(str(destination))
+        if destination.exists() and not destination.is_file():
+            raise ValueError("TRE destination must be a regular file")
+    except OSError as error:
+        raise _tre_error(error,"TRE-E011")
+    except ValueError as error:
+        raise _tre_error(error,"TRE-E002")
+
+    _,visual,_=_media_probe(video,video_format,timeout)
+    _,_,sound=_media_probe(audio,audio_format,timeout)
+    if visual is None or sound is None:
+        raise _tre_error(ValueError("TRE mux requires a visual track in video and an audio track in audio"),"TRE-E002")
+    width,height=visual.get("width",0),visual.get("height",0)
+    if any(v<2 or v>8192 or v%2 for v in (width,height)):
+        raise _tre_error(ValueError("TRE mux video dimensions must be even and in 2..8192"),"TRE-E002")
+    temporary=None
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".tre-mux-",suffix=destination.suffix,
+                                         dir=destination.parent,delete=False) as stream:
+            temporary=stream.name
+        args=[_media_tool("ffmpeg"),"-nostdin","-v","error","-xerror","-y",
+              "-filter_threads","1","-threads","2"]
+        # Input options must be repeated for each source. The path and forced
+        # demuxer were validated; MOV external data references stay disabled.
+        def add_input(path,demuxer,visual_input):
+            args.extend(["-protocol_whitelist","file,pipe","-f",demuxer])
+            if demuxer=="mov":
+                args.extend(["-enable_drefs","0","-use_absolute_path","0"])
+            if visual_input:
+                args.append("-noautorotate")
+            args.extend(["-i",str(path)])
+        add_input(video,video_format,True)
+        add_input(audio,audio_format,False)
+        args += ["-map",f"0:{visual['index']}","-map",f"1:{sound['index']}",
+                 "-map_metadata","-1","-map_chapters","-1",
+                 "-vf","setpts=PTS-STARTPTS","-af","asetpts=PTS-STARTPTS"+(",apad" if fit=="video" else ""),
+                 "-c:v",video_codec,"-pix_fmt","yuv420p","-threads:v","2",
+                 "-c:a",audio_codec,"-ar","48000","-shortest","-t","86400","-sn","-dn"]
+        if video_codec=="mpeg4":
+            args += ["-q:v","3"]
+        args += ["-f",muxer,temporary]
+        _media_command(args,timeout)
+        _,result_video,result_audio=_media_probe(temporary,_media_inputs[destination.suffix.lower()],timeout)
+        if (result_video is None or result_audio is None or
+                (result_video.get("width"),result_video.get("height"))!=(width,height)):
+            raise _tre_error(RuntimeError("TRE mux output did not contain the expected visual and audio tracks"),
+                             "TRE-E003")
+        if overwrite:
+            os.replace(temporary,destination)
+        else:
+            os.link(temporary,destination)
+            os.unlink(temporary)
+        temporary=None
+        return str(destination)
+    except OSError as error:
+        raise _tre_error(error,"TRE-E011")
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass

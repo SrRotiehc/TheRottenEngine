@@ -99,3 +99,10 @@ The native solver tests cover capsule contacts, rays, cones, masks, steps and ce
 
 - Guarded WebGL2 native C++ build and local trusted directory/.tre exporter; actual Chromium image, 3D/HUD and keyboard tests passed for the M5 experimental subset.
 - Optional loopback authoritative networking, native scene editor proof, and offline documentation site source; intentionally not production services or IDE.
+
+- Local muxMedia joins explicitly provided video and audio tracks, with fit/padding, verified output and safe atomic publication.
+- Optional Vulkan advanced feature probe and actual spatial scaling pixel proof; no ray-tracing/temporal/frame-generation support declared.
+- Native raycastBatch reuses one world snapshot for multiple exact ray queries.
+- Explicit trusted .tre runner and desktop packaging directly from verified project archive.
+- Verified persistent .tre extraction and local project inspector (tree, manifest, text and bounded PNG previews, optional Tk GUI).
+- Guarded experimental Android native GLES backend with local debug APK export for trusted project directory/.tre, real x86_64 emulator Activity rendering and input proof plus ARM64 full native build.

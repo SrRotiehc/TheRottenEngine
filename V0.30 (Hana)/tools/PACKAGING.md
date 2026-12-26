@@ -86,6 +86,39 @@ already installed CPython; that fixture is not distributed or a clean-PC
 compatibility guarantee. Android APK/XAPK and browser exports remain separate
 work.
 
+## Package an existing .tre project
+
+Instead of listing separate files, provide a verified `.tre` project archive:
+
+```sh
+python -I tools/package_game.py --project MyGame.tre --engine Compilations   --platform linux --python-version 3.12 --output MyGame.run
+```
+
+Use the analogous Windows arguments (`--platform windows`, trusted
+`--runtime`, optional launcher and `.zip` output). The tool uses the existing
+Hana `openProject()` verifier; no separate ZIP reader or project execution
+is introduced during packaging. `--project` is mutually exclusive with
+`--entry` and does not accept `--asset`, because the archive is already a
+selected project. All its regular files and relative paths, including nested
+entry scripts, are transferred to the bundle. The entry must be Python
+`.py`. Existing package restrictions still apply. A project containing an
+engine binary/module or SDL2 runtime at its root is rejected rather than
+silently replacing it; choose the target engine with `--engine`.
+
+The verifier runs with the host Python and host architecture even when the
+bundle targets a different OS or Python version. If `--engine` contains only
+the target's binaries, specify a separate trusted host Hana compilation
+directory with `--verifier-engine /path/to/host/Compilations`. A current
+Hana verifier that supports the project format is required.
+
+On launch, packaged archive entries use the same behavior as
+[run_project.py](run_project.py), including ordinary desktop scripts or an
+initialization-only cooperative `frame()` loop. The original directory
+packaging mode is unchanged. Running a package deliberately executes code;
+checksums are not a sandbox, signature or authenticity guarantee. Local
+persistent extraction behaves as before; direct archive runner extraction
+is temporary.
+
 ## Integrity and restrictions
 
 - The selected binary must have matching ELF/PE x86-64 architecture and the

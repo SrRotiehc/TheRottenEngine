@@ -10,6 +10,9 @@ constexpr int flags=0;
 #endif
 using Args=std::vector<std::string>;
 std::string executable(const char* name) {
+#ifdef __ANDROID__
+    throw std::runtime_error("TRE Android does not yet have a native video decoder/encoder backend.");
+#endif
     auto path=py::module_::import_("shutil").attr("which")(name);
     if (path.is_none()) throw std::runtime_error(std::string("TRE could not find ")+name+
         ". Install FFmpeg with ffprobe and add its bin folder to PATH.");

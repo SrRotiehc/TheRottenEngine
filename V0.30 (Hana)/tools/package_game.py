@@ -295,11 +295,46 @@ def compile_windows_launcher(directory):
     return executable
 
 
+def project_launcher():
+    # Embed the same small, trusted runtime as tools/run_project.py, not
+    # project code. The desktop app directory contains the selected engine.
+    helper=(Path(__file__).resolve().parent/"project_entry.py").read_text(encoding="utf-8")
+    return (RUNTIME_CHECK+"\n"+helper+r'''
+import json
+root = Path(__file__).resolve().parent
+manifest = json.loads((root/"manifest.json").read_text(encoding="utf-8"))
+check_runtime(manifest["platform"],manifest["python"])
+app = root/"app"
+entry = app/manifest["entry"]
+sys.path.insert(0,str(app))
+import tre
+run_entry(tre,entry,app,sys.argv[1:])
+''').encode("utf-8")
+
+
 def build(args):
+    if args.project is not None:
+        if args.asset:
+            fail("--project already contains its selected assets; do not pass --asset.")
+        # The verifier runs on this host, not necessarily the package target.
+        # It uses the engine's own bounded, verified .tre reader.
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        from run_project import load_engine
+        verifier=load_engine(args.verifier_engine or args.engine)
+        archive=strict_path(args.project)
+        with verifier.openProject(archive) as project:
+            entry=strict_path(project.entry)
+            game_root=strict_path(project.root)
+            return build_files(args,entry,game_root,from_project=True)
+    if args.verifier_engine is not None:
+        fail("--verifier-engine is only needed with --project.")
     entry=strict_path(args.entry)
-    if not entry.is_file() or entry.suffix.lower()!=".py":
-        fail("Entry must be a regular Python .py script.")
-    game_root=entry.parent
+    return build_files(args,entry,entry.parent)
+
+
+def build_files(args,entry,game_root,from_project=False):
+    if not entry.is_file() or entry.suffix.lower()!=".py" or not entry.is_relative_to(game_root):
+        fail("Entry must be an included regular Python .py script.")
     output=Path(args.output).absolute()
     if output.exists() or output.is_symlink():
         fail(f"Output already exists: {output}")
@@ -312,26 +347,39 @@ def build(args):
     if args.build_launcher and os.name!="nt":
         fail("--build-launcher requires Windows; use --windows-launcher for cross-staging a trusted EXE.")
     payload=Payload()
-    payload.add("app/"+entry.name,entry)
-    for asset in args.asset:
-        selected=Path(asset)
-        if not selected.is_absolute():
-            selected=game_root/selected
-        selected=strict_path(selected)
-        if selected==game_root:
-            fail("List individual asset files or subdirectories, not the entire game root.")
-        if not selected.is_relative_to(game_root):
-            fail(f"Assets must be inside the entry script directory: {selected}")
-        if selected.is_dir():
-            if output.is_relative_to(selected):
-                fail("Output may not be inside a selected asset directory.")
-            sources=chosen_files(selected)
-        elif selected.is_file():
-            sources=(selected,)
-        else:
-            fail(f"Asset is not a regular file or directory: {selected}")
-        for source in sources:
+    entry_name=entry.relative_to(game_root).as_posix()
+    payload.add("app/"+entry_name,entry)
+    if from_project:
+        # Prevent a project-bundled engine or Python package from shadowing
+        # the explicitly selected target native module at the app root.
+        for child in game_root.iterdir():
+            folded=child.name.casefold()
+            if (folded in ("tre","tre.py","tre.pyc","sdl2.dll") or
+                (folded.startswith("tre.") and folded.endswith((".so",".pyd")))):
+                fail("Project contains a TRE import/runtime file at its root. "
+                     "Remove the bundled engine and select --engine instead: "+child.name)
+        for source in chosen_files(game_root):
             payload.add("app/"+source.relative_to(game_root).as_posix(),source)
+    else:
+        for asset in args.asset:
+            selected=Path(asset)
+            if not selected.is_absolute():
+                selected=game_root/selected
+            selected=strict_path(selected)
+            if selected==game_root:
+                fail("List individual asset files or subdirectories, not the entire game root.")
+            if not selected.is_relative_to(game_root):
+                fail(f"Assets must be inside the entry script directory: {selected}")
+            if selected.is_dir():
+                if output.is_relative_to(selected):
+                    fail("Output may not be inside a selected asset directory.")
+                sources=chosen_files(selected)
+            elif selected.is_file():
+                sources=(selected,)
+            else:
+                fail(f"Asset is not a regular file or directory: {selected}")
+            for source in sources:
+                payload.add("app/"+source.relative_to(game_root).as_posix(),source)
     engine=strict_path(args.engine)
     if not engine.is_dir():
         fail("Engine must be a directory containing the matching TRE compilation.")
@@ -346,12 +394,13 @@ def build(args):
         native_file(source,args.platform)
         payload.add("app/"+name,source)
     original_hashes(engine,names)
-    for name in LICENSES:
+    licenses=LICENSES if args.platform=="windows" or (engine/"SDL2-LICENSE.txt").is_file() else LICENSES[:2]
+    for name in licenses:
         source=strict_path(engine/name)
         if not source.is_file():
             fail(f"Missing engine redistribution notice: {name}")
         payload.add("licenses/"+name,source)
-    payload.add("launch.py",LAUNCHER.encode("utf-8"))
+    payload.add("launch.py",project_launcher() if from_project else LAUNCHER.encode("utf-8"))
     if args.platform=="linux":
         if args.runtime:
             fail("Linux .run bundles use system CPython; --runtime is only for Windows.")
@@ -389,7 +438,7 @@ def build(args):
                 fail("--windows-launcher must identify a trusted x86-64 launcher EXE.")
             native_file(launcher,"windows")
             payload.add("Game.exe",launcher)
-    metadata={"format":1,"platform":args.platform,"python":args.python_version,"entry":entry.name}
+    metadata={"format":1,"platform":args.platform,"python":args.python_version,"entry":entry_name}
     # Create an output only after validation; a failed write leaves no partial.
     with tempfile.TemporaryDirectory(prefix=".tre-package-",dir=output.parent) as temporary:
         if args.build_launcher:
@@ -417,7 +466,10 @@ def build(args):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--entry",required=True,type=Path)
+    source=parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--entry",type=Path)
+    source.add_argument("--project",type=Path,help="Verified TRE .tre project archive; includes all its files")
+    parser.add_argument("--verifier-engine",type=Path,help="Trusted host Compilations for .tre verification when different from --engine")
     parser.add_argument("--asset",action="append",default=[],help="Explicit file or subdirectory relative to the entry script (repeatable)")
     parser.add_argument("--engine",required=True,type=Path,help="Matching TRE Compilations directory")
     parser.add_argument("--platform",choices=("linux","windows"),required=True)
@@ -432,7 +484,7 @@ def main():
         if args.python_version not in VERSIONS:
             fail("Select a supported --python-version (3.11 through 3.15).")
         output=build(args)
-    except (OSError,ValueError,zipfile.BadZipFile) as exc:
+    except (OSError,ValueError,ImportError,RuntimeError,zipfile.BadZipFile) as exc:
         parser.exit(1,f"TRE packaging: {exc}\n")
     print(output)
 

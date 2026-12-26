@@ -59,6 +59,13 @@ struct Shape {
 double rayHit(const Shape&,Vec origin,Vec direction,double limit);
 bool coneHit(const Shape&,Vec origin,Vec direction,double angle,double distance);
 inline std::uint64_t collisionChecks=0;
+inline constexpr std::size_t maxRayBatch=65536;
+struct RayQuery {
+    Vec origin,direction; // normalized direction, as in raycast()
+    double distance;
+    std::uint32_t mask=~0u;
+};
+using RayResult=std::pair<Body*,double>;
 class World {
     struct Cached { Transform pose; Bounds local; Shape shape; };
     std::unordered_map<Body*,Cached> fixed;
@@ -82,6 +89,8 @@ class World {
     std::vector<RayNode> rayNodes;
     std::size_t buildRayNode(std::size_t begin,std::size_t end);
     void refreshRayTree();
+    RayResult raycastPrepared(Vec origin,Vec direction,double distance,std::uint32_t mask,
+                              const std::vector<Shape>* moving=nullptr);
     std::vector<Shape> shapes;
     std::vector<Shape*> candidates;
     std::vector<std::size_t> nextDynamic;
@@ -102,7 +111,8 @@ public:
     Vec wind() const { return windVelocity; }
     Vec gravity() const { return acceleration; }
     bool grounded(Body& body) const;
-    std::pair<Body*,double> raycast(Vec origin,Vec direction,double distance,std::uint32_t mask);
+    RayResult raycast(Vec origin,Vec direction,double distance,std::uint32_t mask);
+    std::vector<RayResult> raycastBatch(const std::vector<RayQuery>& rays);
     void step(double seconds);
     bool tryStep(Body&,Vec motion,double height);
     bool resizeCharacter(Body&,double height);

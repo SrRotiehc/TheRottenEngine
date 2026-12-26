@@ -56,7 +56,7 @@ py::tuple captureFrame(){
     glGetIntegerv(GL_PACK_SKIP_PIXELS,&skipPixels);
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
     glGetIntegerv(GL_READ_BUFFER,&oldReadBuffer);
-#ifdef TRE_WEB_EXPERIMENT
+#if defined(TRE_WEB_EXPERIMENT) || defined(TRE_GLES_BACKEND)
     glReadBuffer(framebuffer?GL_COLOR_ATTACHMENT0:GL_BACK);
 #else
     GLint doubleBuffered=GL_FALSE;

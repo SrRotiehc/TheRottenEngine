@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.tre.input">
+ <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="24"/>
+ <application android:label="TRE local input instrumentation"/>
+ <instrumentation android:name="org.tre.input.MouseTest" android:targetPackage="org.tre.probe.project" android:functionalTest="true"/>
+</manifest>

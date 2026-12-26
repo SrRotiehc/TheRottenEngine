@@ -3,10 +3,20 @@
 #include <filesystem>
 #include <thread>
 #include <atomic>
+#include <cstdint>
 
 namespace resources {
 std::atomic<uint64_t> hits{0},misses{0};
 std::thread::id graphics;
+template<class T> std::string stampKey(T stamp){
+    // libc++ may use a 128-bit file clock; std::to_string has no such
+    // overload. Preserve all timestamp bits instead of rounding to ms.
+    if constexpr(sizeof(T)>8)
+        return std::to_string(static_cast<std::int64_t>(stamp>>64))+"."+
+               std::to_string(static_cast<std::uint64_t>(stamp));
+    else
+        return std::to_string(static_cast<std::int64_t>(stamp));
+}
 std::string key(const std::string& path,int variant){
     namespace fs=std::filesystem;
     auto file=fs::absolute(fs::u8path(path));
@@ -17,7 +27,7 @@ std::string key(const std::string& path,int variant){
 #else
     auto stamp=time.count();
 #endif
-    return file.lexically_normal().u8string()+"\n"+std::to_string(stamp)+"\n"+std::to_string(variant);
+    return file.lexically_normal().u8string()+"\n"+stampKey(stamp)+"\n"+std::to_string(variant);
 }
 // Only immutable CPU data crosses threads. Decoders run outside the lock.
 template<class T> struct Cache {
