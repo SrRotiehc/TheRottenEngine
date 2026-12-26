@@ -184,6 +184,21 @@ Native TRE failures keep the usual exception class and original message. The eng
 
 Do not rely on the code for finer-grained causes; retain the exception message. Annotation is best effort for severe failures.
 
+## Local game saves and input devices
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-savegame"></a>`tre.saveGame(path, data)` | Save JSON-serializable data to .json or exact UTF-8 text to .txt. Writes a sibling temporary file and atomically replaces the target. Does not create missing parent directories. |
+| <a name="tre-loadgame"></a>`tre.loadGame(path)` | Read JSON data or exact UTF-8 text from a .txt file. Invalid JSON, nonfinite values, unsupported extensions and missing files produce TRE error codes. |
+| <a name="tre-controllers"></a>`tre.controllers()` | List connected SDL game controllers as (instance ID, name) pairs. IDs remain valid until disconnect; initialize after start(). |
+| <a name="tre-controlleraxis"></a>`tre.controllerAxis(id, axis)` | Read normalized named SDL controller axis. Sticks range -1 to 1 and triggers 0 to 1. Use leftx, lefty, rightx, righty, lefttrigger or righttrigger. |
+| <a name="tre-controllerdown"></a>`tre.controllerDown(id, button)` | Read a held SDL game controller button, such as a, b, x, y, start, leftshoulder or dpup. |
+| <a name="tre-controllerpressed"></a>`tre.controllerPressed(id, button)` | Return the press edge collected during the latest flip, cleared on the next input poll. |
+| <a name="tre-controllerrumble"></a>`tre.controllerRumble(id, low, high, duration_ms)` | Request vibration at low/high intensity from 0 to 1 for milliseconds; returns bool for device support/success. |
+| <a name="tre-touchpoints"></a>`tre.touchPoints()` | Return active touch points for the selected window as (touch ID, finger ID, normalized x, normalized y, pressure). Convert to render pixels using the actual viewport if required. |
+
+The controller subsystem is initialized lazily; keyboard-only games need not open controllers. SDL touch coordinates are window-normalized, not letterbox-aware. Controller bindings are SDL names rather than device-specific button labels. Native touch/rumble device hardware and Android remain separately validated targets.
+
 ## Alphabetical index
 
 - [AssetTask.ready](#assettask-ready)
@@ -277,11 +292,17 @@ Do not rely on the code for finer-grained causes; retain the exception message. 
 - [tre.atlas](#tre-atlas)
 - [tre.cacheStats](#tre-cachestats)
 - [tre.clearCache](#tre-clearcache)
+- [tre.controllerAxis](#tre-controlleraxis)
+- [tre.controllerDown](#tre-controllerdown)
+- [tre.controllerPressed](#tre-controllerpressed)
+- [tre.controllerRumble](#tre-controllerrumble)
+- [tre.controllers](#tre-controllers)
 - [tre.createParticles](#tre-createparticles)
 - [tre.hudGroup](#tre-hudgroup)
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
 - [tre.loadAsync](#tre-loadasync)
+- [tre.loadGame](#tre-loadgame)
 - [tre.loadSphere](#tre-loadsphere)
 - [tre.loadText3D](#tre-loadtext3d)
 - [tre.loadTexture](#tre-loadtexture)
@@ -293,8 +314,10 @@ Do not rely on the code for finer-grained causes; retain the exception message. 
 - [tre.raycast](#tre-raycast)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
 - [tre.restartScene](#tre-restartscene)
+- [tre.saveGame](#tre-savegame)
 - [tre.setMaterialSorting](#tre-setmaterialsorting)
 - [tre.setScene](#tre-setscene)
 - [tre.spriteSheet](#tre-spritesheet)
 - [tre.timer](#tre-timer)
 - [tre.timeScale](#tre-timescale)
+- [tre.touchPoints](#tre-touchpoints)

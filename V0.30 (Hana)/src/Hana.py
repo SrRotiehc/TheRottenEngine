@@ -390,3 +390,83 @@ class SpriteSheet:
 
 def spriteSheet(image, columns, rows, margin=0, spacing=0):
     return SpriteSheet(image, columns, rows, margin, spacing)
+
+
+def _game_path(path):
+    import os
+    import pathlib
+    try:
+        path = os.fspath(path)
+    except TypeError as error:
+        raise _tre_error(TypeError("TRE saveGame/loadGame needs a text file path"), "TRE-E001") from error
+    if not isinstance(path, str):
+        raise _tre_error(TypeError("TRE saveGame/loadGame needs a text file path"), "TRE-E001")
+    path = pathlib.Path(path)
+    if path.suffix.lower() not in (".json", ".txt"):
+        raise _tre_error(ValueError("TRE saveGame/loadGame supports .json and .txt"), "TRE-E002")
+    return path
+
+
+def saveGame(path, data):
+    """Atomically save JSON-serializable game data or UTF-8 text at path."""
+    import json
+    import os
+    import tempfile
+    path = _game_path(path)
+    if path.suffix.lower() == ".json":
+        try:
+            text = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
+        except TypeError as error:
+            raise _tre_error(error, "TRE-E001")
+        except (ValueError, OverflowError) as error:
+            raise _tre_error(error, "TRE-E002" if isinstance(error, ValueError) else "TRE-E005")
+    else:
+        if not isinstance(data, str):
+            raise _tre_error(TypeError("TRE .txt save data must be a string"), "TRE-E001")
+        text = data
+
+    # Serialize and write completely before touching an existing save.
+    # A sibling temporary file makes replacement atomic on ordinary local
+    # filesystems. No implicit directory creation or second copy is needed.
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                                         dir=path.parent, prefix=".tre-save-",
+                                         suffix=".tmp", delete=False) as stream:
+            temporary = stream.name
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        temporary = None
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+    except UnicodeError as error:
+        raise _tre_error(error, "TRE-E002")
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                # Retain the original write/replace failure.
+                pass
+
+
+def loadGame(path):
+    """Read a JSON game save or return the exact UTF-8 text of a TXT save."""
+    import json
+    path = _game_path(path)
+    try:
+        with path.open("r", encoding="utf-8", newline="") as stream:
+            if path.suffix.lower() == ".txt":
+                return stream.read()
+            def invalid_constant(value):
+                raise ValueError("TRE non-finite JSON value: " + value)
+            def finite_float(value):
+                number = float(value)
+                return number if _math.isfinite(number) else invalid_constant(value)
+            return json.load(stream, parse_constant=invalid_constant, parse_float=finite_float)
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+    except (ValueError, UnicodeError) as error:
+        raise _tre_error(error, "TRE-E002")

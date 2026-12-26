@@ -23,6 +23,10 @@ Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download
 
 Compare your downloads with [SHA256SUMS](V0.30%20%28Hana%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. Hana's original engine code is available under the [MIT License](V0.30%20%28Hana%29/LICENSE): use, modify and redistribute it, including in commercial games, with the copyright and license notice retained. Your game stays yours. Keep the [engine license](V0.30%20%28Hana%29/Compilations/LICENSE.txt), [third-party notices](V0.30%20%28Hana%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.30%20%28Hana%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
 
+## Playable Hana demos
+
+Try the two [asset-free 2D and 3D games](Demos/V0.30/README.md), including controls, engine features and a smoke-test mode.
+
 ## Your first scene
 
 Save this script beside the module and run it with Python. The cube rotates at 60 degrees per second. Press Escape to exit or F11 to switch fullscreen modes.
@@ -43,7 +47,7 @@ tre.quit()
 
 ### Moving from V0.25
 
-Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 112 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
+Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 120 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
 
 ### Moving from BlueEngine V0.15
 

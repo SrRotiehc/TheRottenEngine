@@ -410,5 +410,11 @@ from hana import verify
 verify(e, call)
 from appearance import verify as verify_appearance
 verify_appearance(e, call)
+from input_devices import verify as verify_input_devices
+verify_input_devices(e,call)
+with tempfile.TemporaryDirectory() as folder:
+    save=Path(folder)/'game.json'
+    call(e.saveGame,save,{'score':42})
+    assert call(e.loadGame,save)=={'score':42}
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

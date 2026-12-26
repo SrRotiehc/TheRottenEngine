@@ -27,6 +27,13 @@ Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows
 - Stable error categories in `exc.tre_code` and traceback notes, preserving the existing Python exception classes and messages.
 - Original Hana code and documentation use the MIT License; dependency and asset notices retain their original terms.
 
+## Roadmap milestone 1
+
+- Added two asset-free playable 2D and 3D examples (Catch the Light and Crystal Circuit).
+- Fixed persistent instance cell membership after precision-losing origin shifts; rebase validates coordinates before committing and preserves unchanged GPU streams.
+- Added atomic JSON/TXT save/load, connected controller IDs, normalized axes, held/pressed buttons, optional rumble and selected-window touch points.
+- Expanded cross-platform regression tests and API documentation.
+
 ## Validation
 
 The native solver tests cover capsule contacts, rays, cones, masks, steps and ceiling clearance. The [Python audit](tests/api.py) exercises both versions of the API. The [rendering suite](tests/rendering.py) checks pixels, shadow reuse and transitions between persistent and streamed instance buffers. The [workload benchmark](tests/hana_benchmark.py) uses built-in geometry and requires no game assets.

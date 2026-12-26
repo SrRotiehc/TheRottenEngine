@@ -4,6 +4,10 @@
 
 This branch develops Hana alongside Black Rainbows. The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
 
+## Playable demos
+
+Start with [Catch the Light (2D) and Crystal Circuit (3D)](../Demos/V0.30/README.md). Both run without external game assets and can be smoke-tested.
+
 ## Using Hana
 
 Use a persistent batch for objects with fixed transforms, such as grass. Create the batch once after loading assets. A call to `update` uploads the changed cell on the next draw. Cross-cell moves also invalidate the previous cell. Smaller cells reduce offscreen work at the cost of more draw calls. Check `staticUploads`, `visibleModels` and `drawCalls` on the target machine.
@@ -113,6 +117,38 @@ title.render()
 ```
 
 Load 3D text once rather than recreating its geometry every frame. For frequently changing text (scores, HUD and labels), keep using the editable texture source below. Use a scalable outline TTF/OTF. Complex shaping and bidirectional layout are not provided by this loader.
+
+## Save local game progress
+
+Use ordinary JSON values to store state, and keep game saves in a user-writable directory. UTF-8 TXT is also supported. The engine saves to a temporary file and replaces the destination only after a successful write, preserving a previous valid save if encoding or writing fails. Create the parent directory yourself.
+
+```python
+be.saveGame("save.json", {"level": 2, "score": 120, "name": "Player"})
+state = be.loadGame("save.json")
+be.saveGame("notes.txt", "Hello!")
+```
+
+No window or external Python package is needed; JSON is strict and excludes non-finite numbers. Do not use save files as executable code.
+
+## Game controllers and touch
+
+After startup, read `be.controllers()`. Use the returned instance IDs rather than indexes: hot-plugged devices can change their IDs. The axis is normalized; apply your own deadzone. Buttons have held and per-frame pressed state.
+
+```python
+pads = be.controllers()
+if pads:
+    pad, name = pads[0]
+    x = be.controllerAxis(pad, "leftx")
+    if abs(x) < .15: x = 0
+    if be.controllerPressed(pad, "a"):
+        be.controllerRumble(pad, .3, .6, 150)
+
+for touch_id, finger_id, x, y, pressure in be.touchPoints():
+    # normalized window coordinates, e.g. x/y in [0, 1]
+    pass
+```
+
+Rumble reports success/support as a Boolean; device capabilities vary. Multiple touch points are reported per window. Handle gesture interpretation in application logic; these APIs do not constitute Android export support. Automated tests use virtual SDL controllers and synthetic touch events, not physical motors or a phone.
 
 ## Editable text
 

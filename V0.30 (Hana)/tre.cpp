@@ -30,6 +30,7 @@ namespace py = nanobind;
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_opengl.h>
+#include "src/InputDevices.h"
 #include <iostream>
 #include <string>
 #include <tuple>
@@ -2493,6 +2494,7 @@ void engineQuit(){
     paused=false; timeScale=1; rawDelta=physicsMs=0;
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
     centerLock.release();
+    blue::inputDevices::shutdown();
     windows::shutdown();
     g_camera.link.reset();
     g_camera.effects={};
@@ -2559,6 +2561,7 @@ void pollEvents(FrameInput* input, py::list* raw) {
     };
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        if (blue::inputDevices::event(event)) continue;
         Uint32 native=0;
         switch (event.type) {
             case SDL_WINDOWEVENT: native=event.window.windowID; break;
@@ -2633,6 +2636,7 @@ py::list engineRawEvents() {
 }
 
 void updateFrame(bool first) {
+    blue::inputDevices::beginFrame();
     frame.input = {};
     if (windows::all.size()>1) for (auto& item:windows::all) item.second.input={};
     pollEvents(&frame.input, nullptr);
@@ -3447,6 +3451,13 @@ NB_MODULE(tre,m){
     m.def("mousePos", []() { return std::make_tuple(frame.input.x, frame.input.y); });
     m.def("mouseScroll", []() { return std::make_tuple(frame.input.scrollX, frame.input.scrollY); });
     m.def("mousePosXY", &engineMousePosXY);
+    m.def("controllers",[](){ requireGL(); return blue::inputDevices::controllers(); });
+    m.def("controllerAxis",[](SDL_JoystickID id,const std::string& axis){ requireGL(); return blue::inputDevices::axis(id,axis); },py::arg("id"),py::arg("axis"));
+    m.def("controllerDown",[](SDL_JoystickID id,const std::string& button){ requireGL(); return blue::inputDevices::down(id,button); },py::arg("id"),py::arg("button"));
+    m.def("controllerPressed",[](SDL_JoystickID id,const std::string& button){ requireGL(); return blue::inputDevices::pressed(id,button); },py::arg("id"),py::arg("button"));
+    m.def("controllerRumble",[](SDL_JoystickID id,double low,double high,Uint32 duration){ requireGL(); return blue::inputDevices::rumble(id,low,high,duration); },
+        py::arg("id"),py::arg("low"),py::arg("high"),py::arg("duration_ms"));
+    m.def("touchPoints",[](){ requireGL(); return blue::inputDevices::touchPoints(g_window); });
     m.def("_pollRaw",&engineRawEvents);
     m.def("_keyHeld",&engineKeyHeld,py::arg("scancode"));
     m.def("_scancode",&engineScancode,py::arg("name"));
