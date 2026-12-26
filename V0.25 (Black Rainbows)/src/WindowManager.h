@@ -8,6 +8,7 @@ struct State {
     Camera camera;
     Color background{};
     RenderTarget target;
+    effects::Frame effectsFrame;
     FrameStage stage=FrameStage::Pending;
     FrameInput input;
     bool resized=false, closing=false;
@@ -46,6 +47,7 @@ void select(Id id) {
     old.camera=g_camera;
     old.background=g_windowColor;
     old.target=sceneTarget;
+    std::swap(old.effectsFrame,effects::frame);
     old.stage=g_frameStage;
     old.input=frame.input;
     current=id;
@@ -54,6 +56,7 @@ void select(Id id) {
     g_camera=next.camera;
     g_windowColor=next.background;
     sceneTarget=next.target;
+    std::swap(next.effectsFrame,effects::frame);
     next.target={};
     g_frameStage=next.stage;
     frame.input=next.input;
@@ -88,6 +91,7 @@ Id create(int width,int height,const std::string& title,bool resizable,int monit
 }
 void shutdown() {
     for (auto& entry:all) if (entry.first!=current) {
+        entry.second.effectsFrame.destroy();
         entry.second.target.destroy();
         SDL_DestroyWindow(entry.second.properties.handle);
     }
@@ -100,6 +104,7 @@ void close(Id id) {
     if (all.size()==1) { frame.stopped=true; engineQuit(); return; }
     if (id==current) select(order.front()==id?order[1]:order.front());
     centerLock.close(state.properties.handle);
+    state.effectsFrame.destroy();
     state.target.destroy();
     SDL_DestroyWindow(state.properties.handle);
     all.erase(id);
@@ -111,6 +116,7 @@ void presentOthers() {
     for (auto id:order) {
         if (id==saved || get(id).stage==FrameStage::Pending) continue;
         select(id);
+        effects::finish();
         presentScene(smoothing);
         SDL_GL_SwapWindow(g_window);
         g_frameStage=FrameStage::Pending;

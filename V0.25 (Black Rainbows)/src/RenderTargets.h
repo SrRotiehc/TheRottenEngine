@@ -2,6 +2,8 @@
 // Included after the engine's GL function table. Targets own only GPU objects
 // from the current context and are released before SDL tears that context down.
 struct RenderTarget {
+    enum Kind { Scene, Shadow, ShadowDepth, CameraImage, BlurImage };
+    Kind kind=Scene;
     GLuint fbo=0, depth=0, color=0, facing=0;
     int width=0,height=0;
     void destroy() {
@@ -15,31 +17,34 @@ struct RenderTarget {
         gl.BindFramebuffer(GL_FRAMEBUFFER,fbo);
         glViewport(0,0,width,height);
     }
-    void resize(int w,int h,bool light,bool depthOnly=false) {
-        if (width==w && height==h && depthOnly==(color==0)) return;
+    void resize(int w,int h,Kind requested) {
+        if (width==w && height==h && kind==requested && fbo) return;
+        const bool light=requested==Shadow;
+        const bool linear=requested==CameraImage || requested==BlurImage;
         GLint limit=0,previous=0;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);
         if (w<=0 || h<=0 || w>limit || h>limit || std::int64_t(w)*h>67108864)
             throw std::invalid_argument("Render target exceeds GPU or engine limits");
         glGetIntegerv(GL_FRAMEBUFFER_BINDING,&previous);
         RenderTarget next;
-        next.width=w; next.height=h;
+        next.width=w; next.height=h; next.kind=requested;
         while (glGetError()!=GL_NO_ERROR) {}
         gl.GenFramebuffers(1,&next.fbo);
         gl.BindFramebuffer(GL_FRAMEBUFFER,next.fbo);
         auto attach=[&](GLuint& texture,GLenum target,GLenum format,GLenum channels) {
             glGenTextures(1,&texture);
             glBindTexture(GL_TEXTURE_2D,texture);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            GLint filter=linear && channels==GL_RGBA?GL_LINEAR:GL_NEAREST;
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,filter);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,filter);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
             glTexImage2D(GL_TEXTURE_2D,0,format,w,h,0,channels,
                          channels==GL_DEPTH_COMPONENT?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,nullptr);
             gl.FramebufferTexture2D(GL_FRAMEBUFFER,target,GL_TEXTURE_2D,texture,0);
         };
-        attach(next.depth,GL_DEPTH_ATTACHMENT,GL_DEPTH_COMPONENT24,GL_DEPTH_COMPONENT);
-        if (depthOnly) {
+        if (requested!=BlurImage) attach(next.depth,GL_DEPTH_ATTACHMENT,GL_DEPTH_COMPONENT24,GL_DEPTH_COMPONENT);
+        if (requested==ShadowDepth) {
             glDrawBuffer(GL_NONE);
             glReadBuffer(GL_NONE);
         } else {
@@ -60,6 +65,8 @@ struct RenderTarget {
 };
 RenderTarget sceneTarget, lightTarget;
 
+#include "CameraEffects.h"
+
 struct Presentation { int x,y,w,h; };
 Presentation presentation(int width,int height) {
     double factor=std::min(double(width)/w_x,double(height)/w_y);
@@ -67,6 +74,7 @@ Presentation presentation(int width,int height) {
     return {(width-w)/2,(height-h)/2,w,h};
 }
 void bindScene() {
+    if (effects::frame.stage==effects::Frame::Capturing) { effects::frame.raw.bind(); return; }
     gl.BindFramebuffer(GL_FRAMEBUFFER,sceneTarget.fbo);
     glViewport(0,0,w_x,w_y);
 }

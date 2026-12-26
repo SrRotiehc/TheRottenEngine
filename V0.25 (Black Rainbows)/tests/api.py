@@ -98,6 +98,29 @@ def window():
     call(c.yaw,0)
     call(c.pitch,0)
     call(c.fov,60)
+    call(c.zoom,1.5)
+    call(c.blur,1)
+    call(c.focus,5,2,4)
+    call(c.exposure,1)
+    call(c.brightness,.25)
+    call(c.saturation,.5)
+    call(c.contrast,1.25)
+    call(c.gamma,2)
+    call(c.vignette,.5)
+    call(c.includeHud,True)
+    call(c.filter,"sepia",.25)
+    with tempfile.TemporaryDirectory() as temp:
+        file=Path(temp)/"fade.glsl"
+        file.write_text("vec3 filterColor(vec3 c, vec2 p) { return c*params.x; }")
+        call(c.loadFilter,str(file))
+    call(c.filterParams,.5)
+    call(c.filterStrength,.75)
+    assert c.zoom()==1.5 and c.blur()==1 and c.focus()==(5,2,4)
+    assert c.contrast()==1.25 and c.saturation()==.5 and c.gamma()==2
+    assert c.exposure()==1 and c.brightness()==.25 and c.vignette()==.5
+    assert c.filterParams()==(.5,0,0) and c.filterStrength()==.75 and c.includeHud()
+    call(c.resetEffects)
+    assert c.zoom()==1 and c.filter()=="none" and c.focus()[0]==0
     call(c.rotate,0,0)
     assert call(c.point,5)==(0,0,0)
     call(c.rotate,0,120,30,free=True)

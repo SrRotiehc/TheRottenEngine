@@ -196,7 +196,7 @@ struct GpuPose {
     ~GpuPose();
 };
 struct RenderStats {
-    std::uint64_t draws3D=0,instancedDraws=0,instances=0,hudDraws=0,hudItems=0;
+    std::uint64_t cameraPasses=0,draws3D=0,instancedDraws=0,instances=0,hudDraws=0,hudItems=0;
     std::uint64_t shadowPixels=0,shadowDraws=0;
     std::uint64_t gpuPoses=0,cpuPoses=0,poseBytes=0;
 } stats,lastStats;
@@ -267,15 +267,19 @@ MaterialSet::~MaterialSet() {
 void clearFrame(){
     if (g_frameStage!=FrameStage::Pending) return;
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Clear);
+    effects::begin();
     bindScene();
     glClearColor((float)(g_windowColor[0]*mul_color),(float)(g_windowColor[1]*mul_color),(float)(g_windowColor[2]*mul_color),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glPolygonMode(GL_FRONT_AND_BACK,g_wireframe?GL_LINE:GL_FILL);
     g_frameStage=FrameStage::Cleared;
 }
-void beginFrame(){
-    if (g_frameStage==FrameStage::Drawing) return;
-    clearFrame();
+void beginFrame(bool hud=false){
+    if (g_frameStage==FrameStage::Pending) clearFrame();
+    if (effects::frame.stage==effects::Frame::Preview && (!hud || effects::frame.settings.includeHud)) {
+        effects::frame.stage=effects::Frame::Capturing;
+        bindScene();
+    }
     g_frameStage=FrameStage::Drawing;
 }
 
@@ -337,7 +341,8 @@ struct Camera{
     float roll=0.0f;   //roll about the camera's local view axis
     bool freeRotation=false;
     std::optional<CameraLink> link;
-    float fov=60.0f;
+    float fov=60.0f, zoom=1.0f;
+    effects::Settings effects;
     double renderDepth=defaultRenderDepth;
     bool dirty=true;   //the projection must be rebuilt (fov, depth or size changed)
 
@@ -1210,7 +1215,7 @@ void flushScene() {
             shadows.valid=false;
             if (extended) bind(standard);
             bool depthOnly=lighting.indirect==0;
-            lightTarget.resize(lighting.size,lighting.size,true,depthOnly);
+            lightTarget.resize(lighting.size,lighting.size,depthOnly?RenderTarget::ShadowDepth:RenderTarget::Shadow);
             for (int unit=2;unit<=4;++unit) bindTexture(unit,0);
             gl.ActiveTexture(GL_TEXTURE0);
             lightTarget.bind();
@@ -1409,7 +1414,7 @@ void drawHud(const Hud_set& h,bool forceBatch=false){
         clearFrame();
         return;
     }
-    beginFrame();
+    beginFrame(true);
     double w=h.size[0], hgt=h.size[1];
     if (w<=0.0 || hgt<=0.0 || h.opacity<=0.0f) return; //nothing to see
 
@@ -1420,7 +1425,7 @@ void drawHud(const Hud_set& h,bool forceBatch=false){
     double dy=std::abs(t.sine)*(.5*w+1)+std::abs(t.cosine)*(.5*hgt+1);
     if (t.center[0]+dx<0 || t.center[0]-dx>w_x ||
         t.center[1]+dy<0 || t.center[1]-dy>w_y) return;
-    if (hudItems.empty()) flushScene();
+    if (hudItems.empty()) { flushScene(); effects::finish(true); }
     GLuint sampler=h.texture ? imageSamplers.select(h.smooth) : 0;
     if (hudBatching || forceBatch) {
         if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit) flushHud();
@@ -1981,10 +1986,12 @@ void requireGL(){
     if (!g_glAlive) throw std::runtime_error("TRE needs an active window. Call tre.start() before loading models, drawing or changing window settings.");
 }
 
+#include "src/CameraPass.h"
+
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
 void applyProjection(){
     double aspect=(double)w_x/w_y, nearP=Camera::nearPlane, farP=g_camera.renderDepth;
-    double top=nearP*tan(g_camera.fov*pi_val/360.0);
+    double top=nearP*tan(g_camera.fov*pi_val/360.0)/g_camera.zoom;
     double right=top*aspect;
     Mat4 p;
     p.m[0]=nearP/right;
@@ -2044,7 +2051,8 @@ void setResolution(int width,int height) {
     requireGL();
     if (g_frameStage==FrameStage::Drawing) throw std::runtime_error("Set resolution before drawing the frame");
     if (!width && !height) sceneTarget.destroy();
-    else sceneTarget.resize(width,height,false);
+    else sceneTarget.resize(width,height,RenderTarget::Scene);
+    effects::frame.stage=effects::Frame::Direct;
     updateWindowSize();
     bindScene();
     g_frameStage=FrameStage::Pending;
@@ -2206,6 +2214,9 @@ void engineQuit(){
     centerLock.release();
     windows::shutdown();
     g_camera.link.reset();
+    g_camera.effects={};
+    g_camera.zoom=1;
+    effects::shutdown();
     scene.clear();
     hudItems.clear();
     instanceData.clear();
@@ -2455,9 +2466,10 @@ void engineFlip(){
         for (auto* source:media::videos) source->advance();
     }
     requireGL();
-    beginFrame(); //a frame where nothing was drawn still shows the window color
+    clearFrame(); //a frame where nothing was drawn still shows the window color
     flushScene();
     flushHud();
+    effects::finish();
     windows::presentOthers();
     lastStats=stats;
     stats={};
@@ -2888,7 +2900,13 @@ NB_MODULE(tre,m){
     },py::arg("on"));
     m.def("setRenderDepth",&setRenderDepth,py::arg("depth").none()=Camera::defaultRenderDepth,
           "Set the current window camera far plane in world units. Call before drawing; default 5000.");
-    m.def("renderScene",[](){ requireGL(); flushScene(); flushHud(); });
+    m.def("renderScene",[](){
+        requireGL();
+        if (g_camera.effects.enabled() && g_frameStage==FrameStage::Pending) clearFrame();
+        flushScene();
+        flushHud();
+        effects::finish();
+    });
     m.def("setInstancing",[](bool on){
         requireGL();
         if (on!=instancing) { flushScene(); instancing=on; }
@@ -2910,6 +2928,7 @@ NB_MODULE(tre,m){
     m.def("renderStats",[](){
         const auto& s=g_frameStage==FrameStage::Pending?lastStats:stats;
         py::dict d;
+        d["cameraPasses"]=s.cameraPasses;
         d["draws3D"]=s.draws3D;
         d["shadowDraws"]=s.shadowDraws;
         d["shadowPixels"]=s.shadowPixels;
@@ -3056,7 +3075,9 @@ NB_MODULE(tre,m){
 
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
-    py::class_<Camera>(m,"Camera")
+    auto camera=py::class_<Camera>(m,"Camera");
+    effects::bind(camera);
+    camera
         .def("point",[](Camera& c,py::handle distance,py::handle yaw,py::handle pitch){
             c.follow();
             return pointAt(Attachment::cameraPose(c),distance,yaw,pitch);
