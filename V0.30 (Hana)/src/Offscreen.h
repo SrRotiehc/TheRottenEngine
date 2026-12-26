@@ -162,12 +162,11 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
         }
         image->revision=++nextRevision;
     }
-    void captureView(py::handle draw,Color background,bool transparent,const Camera* alternate,bool flipX){
+    template<class Draw>
+    void captureDraw(Draw&& draw,Color background,bool transparent,const Camera* alternate,bool flipX){
         checkTextureThread();
         check();
         requireWindowView("RenderTexture.capture()");
-        if(!PyCallable_Check(draw.ptr()))
-            throw py::type_error("TRE RenderTexture.capture() expects a drawing callback.");
         background=checkColor(background);
 
         // Existing window draws retain the old completed image and camera.
@@ -233,7 +232,7 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
             glPolygonMode(GL_FRONT_AND_BACK,g_wireframe?GL_LINE:GL_FILL);
         };
         try{
-            py::borrow<py::object>(draw)();
+            draw();
             clearFrame();
             finishLayers();
             effects::finish();
@@ -244,6 +243,68 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
             throw;
         }
         restore();
+    }
+    void captureView(py::handle draw,Color background,bool transparent,const Camera* alternate,bool flipX){
+        checkTextureThread();
+        check();
+        requireWindowView("RenderTexture.capture()");
+        if(!PyCallable_Check(draw.ptr()))
+            throw py::type_error("TRE RenderTexture.capture() expects a drawing callback.");
+        captureDraw([&](){py::borrow<py::object>(draw)();},background,transparent,alternate,flipX);
+    }
+
+    // Composite complete image layers on GPU, not individual scene models.
+    // Snapshot each source (including this target's previous completed image)
+    // before installing the private render view. The result is straight-alpha.
+    void composite(const std::vector<std::shared_ptr<Canvas>>& sources,
+                   const std::optional<std::vector<double>>& opacities,
+                   const std::optional<std::vector<py::object>>& masks,
+                   const std::optional<std::vector<bool>>& invert,
+                   const std::string& mode,bool smooth){
+        checkTextureThread();
+        check();
+        requireWindowView("RenderTexture.composite()");
+        const auto count=sources.size();
+        if((opacities && opacities->size()!=count) ||
+           (masks && masks->size()!=count) || (invert && invert->size()!=count))
+            throw py::value_error("TRE RenderTexture.composite() expects one opacity, mask and invert entry per layer when supplied.");
+        if(mode!="alpha" && mode!="luminance")
+            throw py::value_error("TRE composite mask mode must be alpha or luminance.");
+        std::vector<Hud_set> snapshots;
+        snapshots.reserve(count);
+        auto validate=[](const std::shared_ptr<Canvas>& source){
+            if(!source)throw py::type_error("TRE composite layers and masks must be TextureSource objects.");
+            source->check();
+            if(!source->image || !source->image->id || source->width<=0 || source->height<=0)
+                throw std::runtime_error("TRE composite source has no completed image.");
+        };
+        for(std::size_t i=0;i<count;++i){
+            const auto& source=sources[i];
+            validate(source);
+            Hud_set h;
+            h.size={double(width),double(height)};
+            h.imgW=source->width;h.imgH=source->height;
+            h.sourceRect=source->rect;
+            h.storage=source->image;
+            h.texture=h.storage->id;
+            h.smooth=smooth;
+            h.opacity=opacities?hudOpacity((*opacities)[i]):1.f;
+            if(masks && !(*masks)[i].is_none()){
+                auto mask=liveSource((*masks)[i]);
+                validate(mask);
+                h.maskStorage=mask->image;
+                h.maskRect=mask->rect;
+                h.maskMode=(mode=="alpha"?1:2)+(invert && (*invert)[i]?2:0);
+            }else if(invert && (*invert)[i])
+                throw py::value_error("TRE cannot invert a composite layer without a mask.");
+            snapshots.push_back(std::move(h));
+        }
+        // A neutral alternate camera avoids target-specific camera effects and
+        // preserves the regular camera/capture configuration of this target.
+        const Camera neutral{};
+        captureDraw([&](){
+            for(const auto& h:snapshots)drawHud(h,true);
+        },Color{0,0,0},true,&neutral,false);
     }
     void capture(py::handle draw,Color background,bool transparent){
         captureView(draw,background,transparent,nullptr,false);
@@ -353,6 +414,9 @@ void bindOffscreen(py::module_& m){
             return RenderCamera{target.shared_from_this()};
         }, "Return a persistent camera handle. Use tre.camera inside capture callbacks.")
         .def("capture",&RenderTexture::capture,py::arg("draw"),py::arg("background")=Color{0,0,0},py::arg("transparent")=false)
+        .def("composite",&RenderTexture::composite,py::arg("layers"),py::arg("opacities")=py::none(),
+            py::arg("masks")=py::none(),py::arg("invert")=py::none(),py::arg("mode")="alpha",py::arg("smooth")=false,
+            "GPU-composite TextureSource layers bottom-to-top as a transparent image; optional per-layer opacity, mask and inversion.")
         .def("captureReflection",&RenderTexture::captureReflection,py::arg("point"),py::arg("normal"),py::arg("draw"),
             py::arg("background")=Color{0,0,0},
             "Capture the active camera reflected across a world plane. Open scene callback controls clipping; use screen-aligned UV mapping.")

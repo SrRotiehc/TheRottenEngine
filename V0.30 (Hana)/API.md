@@ -344,6 +344,10 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 | <a name="camerainput-error"></a>`CameraInput.error()` | Return capture diagnostic or None. |
 | <a name="camerainput-stop"></a>`CameraInput.stop()` | Stop and reap FFmpeg process, retaining latest completed frame. |
 | <a name="camerainput-close"></a>`CameraInput.close()` | Stop, discard pending frame and release; idempotent. |
+| <a name="rendertexture-composite"></a>`RenderTexture.composite(layers, opacities=None, masks=None, invert=None, mode="alpha", smooth=False)` | GPU-compose ordered full-size texture sources bottom-to-top onto this transparent target, with optional per-layer opacity/mask/invert arrays. Source-over straight alpha, alpha or luminance mask, safe previous-output feedback. Empty input clears; preserves independent camera. |
+| <a name="tre-startoffscreen"></a>`tre.startOffscreen(width=1280, height=720, *, driver=None)` | Start a hidden SDL OpenGL context with mandatory FBO and no window presentation/swap. Linux driver="offscreen" explicitly selects SDL software/headless-capable driver; Windows default hidden native WGL context still requires usable driver/desktop. No keyboard/mouse capture or visible window operations. |
+| <a name="tre-isoffscreen"></a>`tre.isOffscreen()` | Return true while explicit offscreen mode is active. |
+| <a name="tre-windowvisible"></a>`tre.windowVisible()` | Return SDL logical shown/hidden flag for current window. |
 
 ## Alphabetical index
 
@@ -481,6 +485,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [RenderTexture.camera](#rendertexture-camera)
 - [RenderTexture.capture](#rendertexture-capture)
 - [RenderTexture.captureReflection](#rendertexture-capturereflection)
+- [RenderTexture.composite](#rendertexture-composite)
 - [RenderTexture.resize](#rendertexture-resize)
 - [SpriteAnimation.fps](#spriteanimation-fps)
 - [SpriteAnimation.frame](#spriteanimation-frame)
@@ -528,6 +533,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.getWind](#tre-getwind)
 - [tre.gpuCapabilities](#tre-gpucapabilities)
 - [tre.hudGroup](#tre-hudgroup)
+- [tre.isOffscreen](#tre-isoffscreen)
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
 - [tre.loadAsync](#tre-loadasync)
@@ -568,6 +574,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.setWind](#tre-setwind)
 - [tre.smoothstep](#tre-smoothstep)
 - [tre.spriteSheet](#tre-spritesheet)
+- [tre.startOffscreen](#tre-startoffscreen)
 - [tre.textureFormats](#tre-textureformats)
 - [tre.timer](#tre-timer)
 - [tre.timeScale](#tre-timescale)
@@ -578,3 +585,4 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.vectorDot](#tre-vectordot)
 - [tre.vectorLength](#tre-vectorlength)
 - [tre.vectorNormalize](#tre-vectornormalize)
+- [tre.windowVisible](#tre-windowvisible)

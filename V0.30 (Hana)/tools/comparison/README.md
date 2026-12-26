@@ -41,3 +41,46 @@ benchmark. Both passed exact hits and distance.
 This exposes a real static-query bottleneck in the baseline. Engine-wide
 performance cannot be inferred; full GPU rendering comparisons require a
 working display and equivalent output, tested separately on real hardware.
+
+## Unlit raster workload (experimental)
+
+`rendering/tre_draw.py` and `rendering/godot/draw.gd` draw 1,024 small green
+cubes with GPU instancing in a 640×360 unlit scene, camera FOV 60°, same
+geometry/grid and deterministic camera movement. The two engines disable VSync,
+and record application-level frame intervals after warm-up; neither forces a
+GPU wait, so this is **not pure GPU execution time**. Both validate actual green
+pixels after measurement. This tests one optimized workload only, not an
+overall engine ranking.
+
+Run on the same working desktop display and driver:
+
+```sh
+python3 rendering/tre_draw.py
+godot --path rendering/godot --rendering-method gl_compatibility --audio-driver Dummy --resolution 640x360
+```
+
+TRE M3B's preliminary software/offscreen run passed 68,024 green pixels,
+median 1.240 ms and p95 3.148 ms. Godot's scene construction was verified
+with its headless dummy driver, but this is not rendering. This cloud host
+blocked X11 Unix sockets, so no matched Godot raster timing is claimed locally.
+A dedicated optional M5 candidate CI step exercises both with Xvfb and Mesa
+software rendering. It verifies the official Godot archive's release SHA-256,
+not a guessed build. For actual RTX performance repeat on the same machine.
+
+## Ray query optimization retest (same container, three alternating runs)
+
+Re-ran the exact 1,024-box/512-ray script using CI-built, checksum-verified
+Linux artifacts for M3 (`62411ff4`) and M4 (`7732c1c1`) in alternating order,
+then repeated Godot three times. All runs produced 256 hits and exact distances.
+Median of three run medians, and median of three run p95 values:
+
+| Batch of 512 raycasts | Median | Median p95 |
+|---|---:|---:|
+| TRE M3 | 13.383 ms | 15.515 ms |
+| TRE M4 BVH | 4.127 ms | 4.327 ms |
+| Godot 4.8 | 0.517 ms | 0.594 ms |
+
+The public API is about 3.24× faster than the previous TRE build in this workload,
+but Godot remains faster in this specific query benchmark. One M3 run experienced
+a 143.683 ms p95 during concurrent container work; using repeated runs reduces
+but does not eliminate scheduling noise. This is not an RTX gaming benchmark.

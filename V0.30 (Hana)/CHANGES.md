@@ -86,3 +86,11 @@ The native solver tests cover capsule contacts, rays, cones, masks, steps and ce
 - Cached static collider geometry and BVH ray query acceleration with live transform validation, masks and original equal-hit ordering.
 - Per-voice pitch/playback speed and soft saturation, preserving default native mixer fast path.
 - Explicit local camera input through V4L2/DirectShow FFmpeg with bounded RGBA latest-frame queue, watchdog and cleanup.
+
+## Roadmap milestone 5
+
+- GPU source-over composition of transparent render targets with per-layer masks, opacity, inversion and prior-output feedback.
+- Hidden offscreen graphics context, mandatory framebuffer and no display swap.
+- Local deterministic native wheels and compatibility evaluation; no PyPI publication.
+- Reproducible Android NDK / CPython native ABI physics proof and GLES shader audit.
+- Additional matched Godot raster workload and optimized ray-query comparisons.

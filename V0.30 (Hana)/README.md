@@ -1321,6 +1321,17 @@ recorder = be.recordVideo("scene.mp4", fps=30, maxSeconds=10)
 
 Masks cover the complete local HUD rectangle. Transparent targets are HUD-only and reject 3D geometry or camera effects. Plane cutting uses local coordinates and does not cap the open cut or support skinned meshes. The recorder requires FFmpeg/FFprobe and exports **silent TRE frames**, not the system desktop or microphone. FPS is the playback speed, not an automatic capture scheduler. For an existing PCM byte buffer, `saveWave(path, pcm, sampleRate=44100, channels=1, sampleWidth=2)` exports an integer WAV without synthesizing sound.
 
+## Cross-layer composition
+
+```python
+canvas = be.createRenderTarget(640, 360)
+canvas.composite([background, objects, overlay],
+                 opacities=[1, 0.7, 1],
+                 masks=[None, silhouette, None])
+```
+
+Each layer is a reusable texture source stretched to the target dimensions. Ordered bottom-to-top straight-alpha composition is handled on the GPU, with optional per-layer mask/inversion. This is an actual 2D layer compositor; transparent capture of arbitrary 3D geometry is not implied.
+
 ## Independent cameras, HUD shaders and GPU texture formats
 
 ```python
@@ -1416,6 +1427,20 @@ finally:
 ```
 
 Linux uses an explicit V4L2 character-device path; Windows takes one local DirectShow video device name. Requires installed FFmpeg with the matching backend and OS camera permission. Maximum size 1920×1080, FPS 60, session 300 seconds and one pending frame. The engine does not access a camera until start, capture audio, record, upload, or stream automatically. Keep one handle alive as required; close it when finished. Tests use synthetic local FFmpeg frames; physical cameras remain unverified.
+
+## Render without presenting a window
+
+```python
+be.startOffscreen(640, 360, driver="offscreen")  # Linux explicit SDL offscreen
+try:
+    model = be.loadModel("cube", color=(0,255,0), lit=False)
+    model.render()
+    be.screenshot("render.png")
+finally:
+    be.quit()
+```
+
+Use driver=None for a hidden native context on Windows/Linux. Offscreen flip does not swap or display. The graphics driver must support a usable context; the SDL offscreen backend on Linux can operate without DISPLAY where available. Window presentation and pointer capture operations are rejected. See [wheel packaging](tools/WHEELS.md) for optional development installs and [Android cross-smoke](tools/android/CROSS_SMOKE.md) for separately verified platform milestones.
 
 ## Build
 

@@ -1,7 +1,7 @@
 name: Test TheRottenEngine V0.30
 on:
   push:
-    branches: [dev/v0.30, dev/v0.30-roadmap-m4]
+    branches: [dev/v0.30, dev/v0.30-roadmap-m5]
     paths:
       - 'V0.30 (Hana)/**'
       - 'Demos/V0.30/**'
@@ -200,6 +200,8 @@ jobs:
             xvfb-run -a python$v -I -S -u -X faulthandler tests/image_export.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/mesh_edit.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/masks.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/layer_composite.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/headless.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/render_camera.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/hud_shader.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/surface_transition.py
@@ -228,6 +230,11 @@ jobs:
           xvfb-run -a python3.12 -ISBu ../Demos/V0.30/catch_the_light.py --smoke
           xvfb-run -a python3.12 -ISBu ../Demos/V0.30/crystal_circuit.py --smoke
           xvfb-run -a python3.12 -ISBu tests/package_game.py
+      - name: Verify locally-built Python wheels (Linux)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEODRIVER: x11
+        run: xvfb-run -a python3.12 -ISBu tests/wheel_package.py --platform linux --version 0.30.dev5 --revision "$GITHUB_SHA"
       - name: Test streamed movies, audio, image sequences and alpha
         run: xvfb-run -a python3.12 -ISBu tests/media.py
       - name: Measure simulation, submission and full-frame latency
@@ -236,6 +243,20 @@ jobs:
           LP_NUM_THREADS: "3"
           SDL_VIDEODRIVER: x11
         run: xvfb-run -a python3.12 -ISBu tests/benchmark.py
+      - name: Compare matched unlit raster workload with Godot 4.8
+        if: github.ref_name == 'dev/v0.30-roadmap-m5'
+        continue-on-error: true
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LP_NUM_THREADS: "3"
+          SDL_VIDEODRIVER: x11
+          SDL_AUDIODRIVER: dummy
+        run: |
+          curl -fL --retry 3 --max-time 180 'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' -o "$RUNNER_TEMP/godot.zip"
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $RUNNER_TEMP/godot.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          xvfb-run -a -s "-screen 0 800x600x24" python3.12 -ISBu tools/comparison/rendering/tre_draw.py
+          xvfb-run -a -s "-screen 0 800x600x24" "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" --path tools/comparison/rendering/godot --display-driver x11 --rendering-method gl_compatibility --rendering-driver opengl3 --audio-driver Dummy --resolution 640x360
       - name: Check the CPython stable ABI
         run: |
           python3.12 -m venv "$RUNNER_TEMP/audit"
@@ -341,7 +362,7 @@ jobs:
             if ($LASTEXITCODE) { throw "Import failed on $python" }
             & $python -ISBu -X faulthandler tests/mesa.py "$mesa/opengl32.dll"
             if ($LASTEXITCODE) { throw "Direct Mesa selection failed on $python (exit $LASTEXITCODE)" }
-            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py','tests/rebase.py','tests/floating_view.py','tests/input_devices.py','tests/game_saves.py','tests/tools_math.py','tests/raycast2d.py','tests/wind.py','tests/replace_mesh.py','tests/offscreen.py','tests/image_export.py','tests/mesh_edit.py','tests/masks.py','tests/render_camera.py','tests/hud_shader.py','tests/surface_transition.py','tests/texture_formats.py','tests/reflection.py','tests/volume.py','tests/liquid.py','tests/deformation.py','tests/raycast_broadphase.py','tests/audio_input.py','tests/gl_capabilities.py','tests/mesh_slice.py','tests/data_creation.py','tests/project_archive.py') {
+            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py','tests/rebase.py','tests/floating_view.py','tests/input_devices.py','tests/game_saves.py','tests/tools_math.py','tests/raycast2d.py','tests/wind.py','tests/replace_mesh.py','tests/offscreen.py','tests/image_export.py','tests/mesh_edit.py','tests/masks.py','tests/layer_composite.py','tests/headless.py','tests/render_camera.py','tests/hud_shader.py','tests/surface_transition.py','tests/texture_formats.py','tests/reflection.py','tests/volume.py','tests/liquid.py','tests/deformation.py','tests/raycast_broadphase.py','tests/audio_input.py','tests/gl_capabilities.py','tests/mesh_slice.py','tests/data_creation.py','tests/project_archive.py') {
               & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
               if ($LASTEXITCODE) { throw "$test failed on $python" }
             }
@@ -352,6 +373,11 @@ jobs:
           if ($LASTEXITCODE) { throw '2D example failed' }
           & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" ../Demos/V0.30/crystal_circuit.py --smoke
           if ($LASTEXITCODE) { throw '3D example failed' }
+      - name: Verify locally-built Python wheels (Windows)
+        run: |
+          $mesa = "$env:RUNNER_TEMP/mesa/x64"
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/wheel_package.py --platform windows --version 0.30.dev5 --revision '${{ github.sha }}' --mesa "$mesa/opengl32.dll"
+          if ($LASTEXITCODE) { throw 'Windows wheel installation failed' }
       - name: Test native Windows game launcher
         run: |
           $mesa = "$env:RUNNER_TEMP/mesa/x64"

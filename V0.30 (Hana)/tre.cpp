@@ -348,6 +348,11 @@ int w_y=800;
 SDL_Window* g_window=nullptr;
 SDL_GLContext g_context=nullptr;
 bool offscreenCaptureActive=false,offscreenAlphaCapture=false;
+bool offscreenOnly=false;
+void requirePresentedWindow(const char* operation){
+    if(offscreenOnly)
+        throw std::runtime_error(std::string("TRE ")+operation+" is not available in startOffscreen() mode.");
+}
 void requireWindowView(const char* operation){
     if(offscreenCaptureActive)
         throw std::runtime_error(std::string("TRE ")+operation+" is not available during offscreen capture.");
@@ -2474,7 +2479,7 @@ std::chrono::steady_clock::time_point g_nextFrame=std::chrono::steady_clock::now
 
 //Vsync only in the default mode: with a limit (or no limit) it is off, so the limit can be above the monitor refresh rate
 void applyFrameSettings(){
-    if (g_context) SDL_GL_SetSwapInterval(g_targetFps<0?1:0);
+    if (g_context) SDL_GL_SetSwapInterval(!offscreenOnly && g_targetFps<0?1:0);
     g_nextFrame=std::chrono::steady_clock::now();
 }
 
@@ -2514,7 +2519,10 @@ void setResolution(int width,int height) {
     requireGL();
     requireWindowView("setResolution()");
     if (g_frameStage==FrameStage::Drawing) throw std::runtime_error("Set resolution before drawing the frame");
-    if (!width && !height) sceneTarget.destroy();
+    if (!width && !height) {
+        if(offscreenOnly)throw py::value_error("TRE startOffscreen() requires a positive offscreen resolution.");
+        sceneTarget.destroy();
+    }
     else sceneTarget.resize(width,height,RenderTarget::Scene);
     effects::frame.stage=effects::Frame::Direct;
     updateWindowSize();
@@ -2597,9 +2605,54 @@ void verifyCameraLinks() {
             validateCameraTarget(entry.second.camera.link->target.lock());
 }
 
+void initVideo(const std::optional<std::string>& driver){
+    if(driver){
+#if defined(__linux__)
+        if(*driver!="offscreen")
+            throw py::value_error("TRE startOffscreen() driver must be None or 'offscreen'.");
+#else
+        throw py::value_error("TRE explicit offscreen SDL driver is supported on Linux only; use driver=None.");
+#endif
+        if(SDL_WasInit(SDL_INIT_VIDEO)){
+            const char* current=SDL_GetCurrentVideoDriver();
+            if(!current || *driver!=current)
+                throw std::runtime_error("TRE cannot switch an already initialized SDL video driver.");
+        }
+    }
+    int result=0;
+    std::string error;
+    if(driver && !SDL_WasInit(SDL_INIT_VIDEO)){
+        // An explicit caller choice, scoped to initialization only; never
+        // change the process environment or the default visible-start path.
+        const char* old=SDL_GetHint("SDL_VIDEODRIVER");
+        std::optional<std::string> saved;
+        if(old)saved=old;
+        if(SDL_SetHintWithPriority("SDL_VIDEODRIVER",driver->c_str(),SDL_HINT_OVERRIDE)!=SDL_TRUE)
+            throw std::runtime_error("TRE could not select SDL offscreen video driver.");
+        result=SDL_Init(SDL_INIT_VIDEO);
+        if(result!=0)error=SDL_GetError();
+        SDL_ResetHint("SDL_VIDEODRIVER");
+        if(saved && (!SDL_GetHint("SDL_VIDEODRIVER") || *saved!=SDL_GetHint("SDL_VIDEODRIVER")))
+            SDL_SetHintWithPriority("SDL_VIDEODRIVER",saved->c_str(),SDL_HINT_OVERRIDE);
+    }else{
+        result=SDL_Init(SDL_INIT_VIDEO);
+        if(result!=0)error=SDL_GetError();
+    }
+    if(result!=0)
+        throw std::runtime_error("TRE start() could not initialize video. Check the display driver. SDL reports: "+error);
+    if(driver){
+        const char* current=SDL_GetCurrentVideoDriver();
+        if(!current || *driver!=current){
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            throw std::runtime_error("TRE requested SDL offscreen driver was not selected.");
+        }
+    }
+}
+
 void openVideo(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
-                bool bordered=true,int refresh=0){
+                bool bordered=true,int refresh=0,bool hidden=false,
+                const std::optional<std::string>& driver={}){
     if (g_glAlive) throw std::runtime_error("TRE start() already has an active window. Use tre.windowSize() to resize it or call tre.quit() before reopening.");
     lighting=blue::Lighting::read("lighting.txt",true);
     w_x=width; w_y=height;
@@ -2613,7 +2666,8 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
 #if defined(SDL_MAIN_HANDLED)
     SDL_SetMainReady();
 #endif
-    if (SDL_Init(SDL_INIT_VIDEO)!=0) throw std::runtime_error(std::string("TRE start() could not initialize video. Check the display driver. SDL reports: ")+SDL_GetError());
+    initVideo(driver);
+    offscreenOnly=hidden;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
@@ -2621,20 +2675,24 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
 
     try{
         blue::openGpuLibrary();
-        blue::Window::bounds(monitor);
+        if(!hidden)blue::Window::bounds(monitor);
         if (mode=="exclusive" && !width && !height) {
             auto desktop=blue::Window::select(monitor,{});
             w_x=desktop.w;
             w_y=desktop.h;
         }
-        auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
-        g_window=SDL_CreateWindow(title.c_str(),center,center,w_x,w_y,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN|
+        auto center=hidden?SDL_WINDOWPOS_UNDEFINED:SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
+        g_window=SDL_CreateWindow(title.c_str(),center,center,w_x,w_y,SDL_WINDOW_OPENGL|
+                                 (hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN)|
                                  (resizable?SDL_WINDOW_RESIZABLE:0)|(bordered?0:SDL_WINDOW_BORDERLESS)|
                                  (maximized?SDL_WINDOW_MAXIMIZED:0));
         if (!g_window) throw std::runtime_error(std::string("TRE start() could not open the requested window. Check the monitor, resolution and OpenGL 3.3 core driver. SDL reports: ")+SDL_GetError());
         win.handle=g_window;
-        setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
-        win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
+        if(!hidden){
+            setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
+            win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
+        }else if(!(SDL_GetWindowFlags(g_window)&SDL_WINDOW_HIDDEN))
+            throw std::runtime_error("TRE could not establish a hidden SDL window.");
         g_context=SDL_GL_CreateContext(g_window);
         if (!g_context) throw std::runtime_error(std::string("TRE start() requires OpenGL 3.3 core. Install the graphics driver or select another GPU. SDL reports: ")+SDL_GetError());
         applyFrameSettings(); //Vsync, unless setFPS was used
@@ -2652,7 +2710,12 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         maxSkinSlots=std::size_t(glCaps.textureBufferSize)/6;
         gl.GenBuffers(1,&modelStream);
         gl.GenBuffers(1,&hudStream);
+        if(hidden)sceneTarget.resize(width,height,RenderTarget::Scene);
     }catch(...){
+        sceneTarget.destroy();
+        if(modelStream)gl.DeleteBuffers(1,&modelStream);
+        if(hudStream)gl.DeleteBuffers(1,&hudStream);
+        modelStream=hudStream=0;
         imageSamplers.destroy();
         destroyMesh(g_hudQuad);
         g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
@@ -2660,6 +2723,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         destroyWindow();
         blue::closeGpuLibrary();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        offscreenOnly=false;
         throw;
     }
     updateWindowSize(); //the real size of the window
@@ -2667,13 +2731,15 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
 
     g_glAlive=true;
     applyProjection();
+    if(hidden)bindScene();
     windows::start();
 }
 
 void engineInit(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
-                bool bordered=true,int refresh=0) {
-    auto open=[&]{ openVideo(width,height,title,resizable,mode,monitor,maximized,bordered,refresh); };
+                bool bordered=true,int refresh=0,bool hidden=false,
+                const std::optional<std::string>& driver={}) {
+    auto open=[&]{ openVideo(width,height,title,resizable,mode,monitor,maximized,bordered,refresh,hidden,driver); };
     try { open(); }
     catch (const std::runtime_error& error) {
         // Only retry failed video setup. Never mask invalid arguments or an active context.
@@ -2740,6 +2806,7 @@ void engineQuit(){
     g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
     g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
     g_glAlive=false;
+    offscreenOnly=false;
     g_frameStage=FrameStage::Pending;
     win={};
     if (g_window) {
@@ -2751,6 +2818,7 @@ void engineQuit(){
 
 void toggleFullscreen(){
     requireWindowView("toggleFullscreen()");
+    requirePresentedWindow("toggleFullscreen()");
     win.toggle();
     updateWindowSize();
 }
@@ -2764,6 +2832,12 @@ void pollEvents(FrameInput* input, py::list* raw) {
     };
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        if(offscreenOnly && (event.type==SDL_KEYDOWN || event.type==SDL_KEYUP ||
+            event.type==SDL_TEXTINPUT || event.type==SDL_TEXTEDITING ||
+            event.type==SDL_MOUSEMOTION || event.type==SDL_MOUSEBUTTONDOWN ||
+            event.type==SDL_MOUSEBUTTONUP || event.type==SDL_MOUSEWHEEL ||
+            event.type==SDL_FINGERDOWN || event.type==SDL_FINGERUP || event.type==SDL_FINGERMOTION))
+            continue;
         if (blue::inputDevices::event(event)) continue;
         Uint32 native=0;
         switch (event.type) {
@@ -2878,7 +2952,7 @@ int mouseButton(const py::object& button) {
 //True while the key with this SDL scancode is held down
 bool engineKeyHeld(int scancode){
     requireGL();
-    if (scancode<=0 || scancode>=SDL_NUM_SCANCODES) return false;
+    if (offscreenOnly || scancode<=0 || scancode>=SDL_NUM_SCANCODES) return false;
     if (windows::all.size()>1 && SDL_GetKeyboardFocus()!=g_window) return false;
     return SDL_GetKeyboardState(NULL)[scancode]!=0;
 }
@@ -2899,13 +2973,14 @@ int keyCode(const std::string& name) {
 
 bool engineMouseHeld(int button){
     requireGL();
-    if (button<1 || button>5) return false;
+    if (offscreenOnly || button<1 || button>5) return false;
     if (windows::all.size()>1 && SDL_GetMouseFocus()!=g_window) return false;
     return (SDL_GetMouseState(nullptr,nullptr)&SDL_BUTTON(button))!=0;
 }
 
 std::tuple<int,int> engineMousePosXY(){
     requireGL();
+    if(offscreenOnly)return std::make_tuple(0,0);
     if (centerLock.owns(g_window)) return std::make_tuple(w_x/2,w_y/2);
     int x=0,y=0;
     if (windows::all.size()>1 && SDL_GetMouseFocus()!=g_window) {
@@ -2922,9 +2997,10 @@ std::tuple<int,int> engineMousePosXY(){
     return std::make_tuple(x,y);
 }
 
-bool engineMouseCaptured(){ requireGL(); return SDL_GetRelativeMouseMode()==SDL_TRUE; }
+bool engineMouseCaptured(){ requireGL(); return !offscreenOnly && SDL_GetRelativeMouseMode()==SDL_TRUE; }
 void engineSetMouseCapture(bool on) {
     requireGL();
+    if(offscreenOnly){if(on)requirePresentedWindow("setMouseCap()"); return;}
     if (!on || !centerLock.owns(g_window)) centerLock.release();
     if (engineMouseCaptured()!=on)
         blue::Window::check(SDL_SetRelativeMouseMode(on?SDL_TRUE:SDL_FALSE));
@@ -2934,12 +3010,14 @@ void engineSetMouseCapture(bool on) {
 }
 void engineSetMouseGrab(bool on) {
     requireGL();
+    if(offscreenOnly){if(on)requirePresentedWindow("setMouseGrab()"); return;}
     centerLock.release();
     if (engineMouseCaptured()) blue::Window::check(SDL_SetRelativeMouseMode(SDL_FALSE));
     SDL_SetWindowMouseGrab(g_window,on?SDL_TRUE:SDL_FALSE);
 }
 void engineSetMouseLock(bool on,std::optional<bool> restore) {
     requireGL();
+    if(offscreenOnly){if(on)requirePresentedWindow("setMouseLock()"); return;}
     if (on) centerLock.enable(g_window);
     else centerLock.release(restore);
 }
@@ -2964,7 +3042,7 @@ void engineFlip(){
     clearFrame(); //a frame where nothing was drawn still shows the window color
     finishLayers();
     effects::finish();
-    windows::presentOthers();
+    if(!offscreenOnly)windows::presentOthers();
     metrics::clock.finish();
     stats.collisionChecks=phys::collisionChecks;
     phys::collisionChecks=0;
@@ -2972,7 +3050,7 @@ void engineFlip(){
     stats={};
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Present);
-        presentScene(smoothing);
+        if(!offscreenOnly)presentScene(smoothing);
     }
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Flush);
@@ -2980,7 +3058,7 @@ void engineFlip(){
     }
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Swap);
-        SDL_GL_SwapWindow(g_window);
+        if(!offscreenOnly)SDL_GL_SwapWindow(g_window);
     }
     g_frameStage=FrameStage::Pending;
     {
@@ -3355,6 +3433,20 @@ NB_MODULE(tre,m){
     }, py::arg("width").none()=py::none(), py::arg("height").none()=py::none(), py::arg("title")="TheRottenEngine", py::arg("resizable")=false,
        py::arg("mode")="windowed",py::arg("monitor")=0,py::arg("maximized")=false,
        py::arg("bordered")=true,py::arg("refresh")=0);
+    m.def("startOffscreen",[](int width,int height,const std::optional<std::string>& driver){
+        blue::Window::validate({width,height});
+        engineInit(width,height,"TheRottenEngine (offscreen)",false,"windowed",0,false,true,0,true,driver);
+        resources::graphics=std::this_thread::get_id();
+        frame={};
+        updateFrame(true);
+        stallTrace.start();
+    },py::arg("width")=1280,py::arg("height")=720,py::kw_only(),py::arg("driver").none()=py::none());
+    m.def("isOffscreen",[](){return g_glAlive && offscreenOnly;});
+    m.def("windowVisible",[](){
+        requireGL();
+        auto flags=SDL_GetWindowFlags(g_window);
+        return (flags&SDL_WINDOW_SHOWN)!=0 && (flags&SDL_WINDOW_HIDDEN)==0;
+    });
     py::class_<Canvas>(m,"TextureSource")
         .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
         .def("textureFormat",[](Canvas& c){
@@ -3588,7 +3680,7 @@ NB_MODULE(tre,m){
     });
     m.def("windowMode",[](){ requireGL(); return win.mode; });
     m.def("windowMode",[](const std::string& mode, int width, int height, int refresh){
-        requireGL(); requireWindowView("windowMode()");
+        requireGL(); requireWindowView("windowMode()"); requirePresentedWindow("windowMode()");
         win.change(mode,{width,height,refresh});
         updateWindowSize();
     },py::arg("mode"),py::arg("width")=0,py::arg("height")=0,py::arg("refresh")=0);
@@ -3659,18 +3751,18 @@ NB_MODULE(tre,m){
         blue::Window::check(SDL_SetWindowOpacity(g_window,float(value)));
     },py::arg("value"));
     m.def("windowAlwaysOnTop",[](bool on){
-        requireGL(); requireWindowView("windowAlwaysOnTop()"); SDL_SetWindowAlwaysOnTop(g_window,SDL_bool(on));
+        requireGL(); requireWindowView("windowAlwaysOnTop()"); requirePresentedWindow("windowAlwaysOnTop()"); SDL_SetWindowAlwaysOnTop(g_window,SDL_bool(on));
     },py::arg("on"));
     m.def("windowIcon",[](const std::string& path){
         requireGL(); requireWindowView("windowIcon()");
         setWindowIcon(blue::loadImage(path,4096));
     },py::arg("path"));
-    m.def("windowMaximize",[](){ requireGL(); requireWindowView("windowMaximize()"); win.windowed(); SDL_MaximizeWindow(g_window); updateWindowSize(); });
-    m.def("windowMinimize",[](){ requireGL(); requireWindowView("windowMinimize()"); SDL_MinimizeWindow(g_window); });
-    m.def("windowRestore",[](){ requireGL(); requireWindowView("windowRestore()"); SDL_RestoreWindow(g_window); updateWindowSize(); });
-    m.def("windowShow",[](){ requireGL(); requireWindowView("windowShow()"); SDL_ShowWindow(g_window); });
+    m.def("windowMaximize",[](){ requireGL(); requireWindowView("windowMaximize()"); requirePresentedWindow("windowMaximize()"); win.windowed(); SDL_MaximizeWindow(g_window); updateWindowSize(); });
+    m.def("windowMinimize",[](){ requireGL(); requireWindowView("windowMinimize()"); requirePresentedWindow("windowMinimize()"); SDL_MinimizeWindow(g_window); });
+    m.def("windowRestore",[](){ requireGL(); requireWindowView("windowRestore()"); requirePresentedWindow("windowRestore()"); SDL_RestoreWindow(g_window); updateWindowSize(); });
+    m.def("windowShow",[](){ requireGL(); requireWindowView("windowShow()"); requirePresentedWindow("windowShow()"); SDL_ShowWindow(g_window); });
     m.def("windowHide",[](){ requireGL(); requireWindowView("windowHide()"); SDL_HideWindow(g_window); });
-    m.def("windowFocus",[](){ requireGL(); requireWindowView("windowFocus()"); SDL_RaiseWindow(g_window); });
+    m.def("windowFocus",[](){ requireGL(); requireWindowView("windowFocus()"); requirePresentedWindow("windowFocus()"); SDL_RaiseWindow(g_window); });
     m.def("windowTitle",[](const std::string& t){ requireGL(); requireWindowView("windowTitle()"); SDL_SetWindowTitle(g_window,t.c_str()); });
     m.def("windowColor",&engineWindowColor,py::arg("color")=std::make_tuple(0.0,0.0,0.0),
           "windowColor((r,g,b)): color of the window background (0-255); the screen is cleared with it automatically");
@@ -3716,8 +3808,8 @@ NB_MODULE(tre,m){
     m.def("setMouseGrab",&engineSetMouseGrab,py::arg("on"));
     m.def("setMouseLock",&engineSetMouseLock,py::arg("on"),py::arg("restore").none()=py::none(),
           "Confine the mouse to the current window center. On release, restore=True returns to the saved position; restore=False leaves the cursor at the center, both free where supported.");
-    m.def("mouseLock",[](){ requireGL(); return centerLock.owns(g_window); });
-    m.def("mouseGrab",[](){ requireGL(); return SDL_GetWindowMouseGrab(g_window)==SDL_TRUE; });
+    m.def("mouseLock",[](){ requireGL(); return !offscreenOnly && centerLock.owns(g_window); });
+    m.def("mouseGrab",[](){ requireGL(); return !offscreenOnly && SDL_GetWindowMouseGrab(g_window)==SDL_TRUE; });
 
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())

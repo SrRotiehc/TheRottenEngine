@@ -445,6 +445,7 @@ try:
     m=e.loadModel("cube")
     call(target.capture,lambda:m.render())
     call(target.resize,32,24)
+    call(target.composite,[])
     target.unload()
 finally:
     e.quit()
@@ -485,5 +486,7 @@ finally:
     e.quit()
 from camera_input import verify as verify_camera_input
 verify_camera_input(e,call)
+from headless import verify as verify_headless
+verify_headless(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))
