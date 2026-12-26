@@ -34,6 +34,14 @@ Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows
 - Added atomic JSON/TXT save/load, connected controller IDs, normalized axes, held/pressed buttons, optional rumble and selected-window touch points.
 - Expanded cross-platform regression tests and API documentation.
 
+## Roadmap milestone 2
+
+- Deterministic independent game RNG, state save/restore, vector math, easing/remap, seeded value noise and local diagnostic reports.
+- Fast shared static mesh replacement with receiver transform/physics preserved.
+- Exact HUD raycast2D, collision layers/masks and tests for circle/rotated box/sensors.
+- Independent 2D/3D wind and optional linear drag on dynamic bodies and particles (disabled by default).
+- Multi-touch pinch/pan/rotation deltas and explicit optional accelerometer/gyro device/controller APIs.
+
 ## Validation
 
 The native solver tests cover capsule contacts, rays, cones, masks, steps and ceiling clearance. The [Python audit](tests/api.py) exercises both versions of the API. The [rendering suite](tests/rendering.py) checks pixels, shadow reuse and transitions between persistent and streamed instance buffers. The [workload benchmark](tests/hana_benchmark.py) uses built-in geometry and requires no game assets.

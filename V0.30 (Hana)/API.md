@@ -199,6 +199,49 @@ Do not rely on the code for finer-grained causes; retain the exception message. 
 
 The controller subsystem is initialized lazily; keyboard-only games need not open controllers. SDL touch coordinates are window-normalized, not letterbox-aware. Controller bindings are SDL names rather than device-specific button labels. Native touch/rumble device hardware and Android remain separately validated targets.
 
+## Math, diagnostics, physics and devices
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-createrandom"></a>`tre.createRandom(seed=0)` | Create an independent deterministic SplitMix64 game RNG; does not alter Python's random state. Not cryptographic. |
+| <a name="randomstream-random"></a>`RandomStream.random()` | Uniform float in [0,1). |
+| <a name="randomstream-randint"></a>`RandomStream.randint(minimum, maximum)` | Unbiased inclusive integer range. |
+| <a name="randomstream-uniform"></a>`RandomStream.uniform(minimum, maximum)` | Uniform real value between finite bounds. |
+| <a name="randomstream-choice"></a>`RandomStream.choice(items)` | Choose an element from a non-empty sequence. |
+| <a name="randomstream-shuffle"></a>`RandomStream.shuffle(items)` | Return a shuffled new list, leaving input unchanged. |
+| <a name="randomstream-state"></a>`RandomStream.state()` | Return versioned JSON-safe TRE-RNG1 token. |
+| <a name="randomstream-restore"></a>`RandomStream.restore(state)` | Restore a TRE-RNG1 state token. |
+| <a name="tre-vectordot"></a>`tre.vectorDot(a, b)` | Dot product for equal-sized finite vectors. |
+| <a name="tre-vectorcross"></a>`tre.vectorCross(a, b)` | 3D vector cross product. |
+| <a name="tre-vectorlength"></a>`tre.vectorLength(value)` | Euclidean vector magnitude. |
+| <a name="tre-vectornormalize"></a>`tre.vectorNormalize(value)` | Normalize a non-zero finite vector. |
+| <a name="tre-vectordistance"></a>`tre.vectorDistance(a, b)` | Euclidean distance of equal-sized vectors. |
+| <a name="tre-clamp"></a>`tre.clamp(value, minimum, maximum)` | Restrict a number to the inclusive bounds. |
+| <a name="tre-smoothstep"></a>`tre.smoothstep(edge0, edge1, value)` | Cubic Hermite interpolation clamped to 0–1. |
+| <a name="tre-remap"></a>`tre.remap(value, inputMin, inputMax, outputMin, outputMax)` | Linearly map between ranges; allows extrapolation. |
+| <a name="tre-noise2d"></a>`tre.noise2D(x, y, seed=0)` | Deterministic smooth 2D value noise using a separate seed. |
+| <a name="tre-bugreport"></a>`tre.bugReport(path=None, *, description='', error=None, includeErrorText=False)` | Return a local JSON-compatible diagnostic snapshot; optional .json save. Raw exception text is opt-in; no automatic external submission, host name or environment collection. |
+| <a name="model-replacemesh"></a>`Model.replaceMesh(source, keepMaterial=True)` | Share a loaded static source's GPU mesh in the receiver. Preserve transform/body and explicit collider size; update automatic bounds. keepMaterial=False adopts source material ranges. Incompatible animated/skinned meshes and multi-material retention reject. |
+| <a name="tre-raycast2d"></a>`tre.raycast2D(origin, direction, distance, mask=0xffffffff)` | Find nearest HUD collider using exact circle/oriented-box intersection. Return (Hud,distance,point) or None, normalized direction and pixel coordinates; sensors included, layer query mask. |
+| <a name="hud-collisionlayer"></a>`Hud.collisionLayer(bits)` | Set the 32-bit membership bits for HUD physics (default 1). |
+| <a name="hud-collisionmask"></a>`Hud.collisionMask(bits)` | Set the 32-bit accepted layers for physical HUD contacts. |
+| <a name="tre-setwind"></a>`tre.setWind(velocity)` | Set independent 3D wind velocity (XYZ world units/s). |
+| <a name="tre-getwind"></a>`tre.getWind()` | Read 3D wind vector. |
+| <a name="tre-setwind2d"></a>`tre.setWind2D(velocity)` | Set independent 2D wind velocity (XY pixels/s). |
+| <a name="tre-getwind2d"></a>`tre.getWind2D()` | Read 2D wind vector. |
+| <a name="model-airdrag"></a>`Model.airDrag(coefficient=None)` | Set/read linear wind-relative drag (0–1e6 s^-1). Positive drag requires a dynamic body. Default 0. |
+| <a name="hud-airdrag"></a>`Hud.airDrag(coefficient=None)` | Set/read linear wind-relative drag on dynamic HUD body; default 0. |
+| <a name="particles-airdrag"></a>`Particles.airDrag(coefficient=None)` | Set/read optional drag for particles in their own 2D/3D wind field. Default 0. |
+| <a name="tre-touchgestures"></a>`tre.touchGestures()` | Two-finger gesture delta rows (touchID, centerX, centerY, dx, dy, pinchScale, rotationDegrees) for same exactly two fingers across consecutive frames. Window-normalized pan, clockwise rotation, physical aspect-aware pinch. |
+| <a name="tre-devicesensors"></a>`tre.deviceSensors()` | Enumerate available device accelerometer/gyroscope sensors as (id,type,name); does not enable sampling. |
+| <a name="tre-setsensor"></a>`tre.setSensor(id, enabled)` | Explicitly enable/disable a standalone device sensor. |
+| <a name="tre-sensordata"></a>`tre.sensorData(id)` | Read an enabled device sensor XYZ: accelerometer m/s² including gravity, gyroscope rad/s. |
+| <a name="tre-controllersensors"></a>`tre.controllerSensors(id)` | List supported controller sensor types: accelerometer and/or gyroscope. |
+| <a name="tre-setcontrollersensor"></a>`tre.setControllerSensor(id, type, enabled)` | Explicitly enable/disable a supported controller sensor. |
+| <a name="tre-controllersensordata"></a>`tre.controllerSensorData(id, type)` | Read enabled controller sensor XYZ; unsupported/stale devices raise a diagnostic. |
+
+Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing when drag is zero. 2D and 3D wind are independent and reset on quit. Device sensors are never enabled automatically. Game report files remain local until the caller chooses to share.
+
 ## Alphabetical index
 
 - [AssetTask.ready](#assettask-ready)
@@ -214,7 +257,10 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 - [Camera.shake](#camera-shake)
 - [Camera.up](#camera-up)
 - [Camera.worldToScreen](#camera-worldtoscreen)
+- [Hud.airDrag](#hud-airdrag)
 - [Hud.anchor](#hud-anchor)
+- [Hud.collisionLayer](#hud-collisionlayer)
+- [Hud.collisionMask](#hud-collisionmask)
 - [Hud.layer](#hud-layer)
 - [Hud.region](#hud-region)
 - [Hud.texture](#hud-texture)
@@ -222,6 +268,7 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 - [HudGroup.render](#hudgroup-render)
 - [HudGroup.shake](#hudgroup-shake)
 - [Model.addLOD](#model-addlod)
+- [Model.airDrag](#model-airdrag)
 - [Model.alphaMode](#model-alphamode)
 - [Model.billboard](#model-billboard)
 - [Model.characterController](#model-charactercontroller)
@@ -245,6 +292,7 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 - [Model.remove](#model-remove)
 - [Model.removeLight](#model-removelight)
 - [Model.renderDistance](#model-renderdistance)
+- [Model.replaceMesh](#model-replacemesh)
 - [Model.reshapeSphere](#model-reshapesphere)
 - [Model.shadowDistance](#model-shadowdistance)
 - [Model.shadowQuality](#model-shadowquality)
@@ -260,6 +308,7 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 - [ModelGroup.reserve](#modelgroup-reserve)
 - [ModelGroup.resume](#modelgroup-resume)
 - [ModelGroup.spawn](#modelgroup-spawn)
+- [Particles.airDrag](#particles-airdrag)
 - [Particles.angularVelocity](#particles-angularvelocity)
 - [Particles.colorOverLife](#particles-coloroverlife)
 - [Particles.emission](#particles-emission)
@@ -275,6 +324,13 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 - [Particles.spread](#particles-spread)
 - [Particles.velocity](#particles-velocity)
 - [Particles.wrap](#particles-wrap)
+- [RandomStream.choice](#randomstream-choice)
+- [RandomStream.randint](#randomstream-randint)
+- [RandomStream.random](#randomstream-random)
+- [RandomStream.restore](#randomstream-restore)
+- [RandomStream.shuffle](#randomstream-shuffle)
+- [RandomStream.state](#randomstream-state)
+- [RandomStream.uniform](#randomstream-uniform)
 - [SpriteAnimation.fps](#spriteanimation-fps)
 - [SpriteAnimation.frame](#spriteanimation-frame)
 - [SpriteAnimation.pause](#spriteanimation-pause)
@@ -290,14 +346,22 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 - [StaticInstances.update](#staticinstances-update)
 - [Timer.cancel](#timer-cancel)
 - [tre.atlas](#tre-atlas)
+- [tre.bugReport](#tre-bugreport)
 - [tre.cacheStats](#tre-cachestats)
+- [tre.clamp](#tre-clamp)
 - [tre.clearCache](#tre-clearcache)
 - [tre.controllerAxis](#tre-controlleraxis)
 - [tre.controllerDown](#tre-controllerdown)
 - [tre.controllerPressed](#tre-controllerpressed)
 - [tre.controllerRumble](#tre-controllerrumble)
 - [tre.controllers](#tre-controllers)
+- [tre.controllerSensorData](#tre-controllersensordata)
+- [tre.controllerSensors](#tre-controllersensors)
 - [tre.createParticles](#tre-createparticles)
+- [tre.createRandom](#tre-createrandom)
+- [tre.deviceSensors](#tre-devicesensors)
+- [tre.getWind2D](#tre-getwind2d)
+- [tre.getWind](#tre-getwind)
 - [tre.hudGroup](#tre-hudgroup)
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
@@ -306,18 +370,33 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 - [tre.loadSphere](#tre-loadsphere)
 - [tre.loadText3D](#tre-loadtext3d)
 - [tre.loadTexture](#tre-loadtexture)
+- [tre.noise2D](#tre-noise2d)
 - [tre.overlapBox](#tre-overlapbox)
 - [tre.overlapCone](#tre-overlapcone)
 - [tre.overlapSphere](#tre-overlapsphere)
 - [tre.pause](#tre-pause)
 - [tre.rawDeltaTime](#tre-rawdeltatime)
+- [tre.raycast2D](#tre-raycast2d)
 - [tre.raycast](#tre-raycast)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
+- [tre.remap](#tre-remap)
 - [tre.restartScene](#tre-restartscene)
 - [tre.saveGame](#tre-savegame)
+- [tre.sensorData](#tre-sensordata)
+- [tre.setControllerSensor](#tre-setcontrollersensor)
 - [tre.setMaterialSorting](#tre-setmaterialsorting)
 - [tre.setScene](#tre-setscene)
+- [tre.setSensor](#tre-setsensor)
+- [tre.setWind2D](#tre-setwind2d)
+- [tre.setWind](#tre-setwind)
+- [tre.smoothstep](#tre-smoothstep)
 - [tre.spriteSheet](#tre-spritesheet)
 - [tre.timer](#tre-timer)
 - [tre.timeScale](#tre-timescale)
+- [tre.touchGestures](#tre-touchgestures)
 - [tre.touchPoints](#tre-touchpoints)
+- [tre.vectorCross](#tre-vectorcross)
+- [tre.vectorDistance](#tre-vectordistance)
+- [tre.vectorDot](#tre-vectordot)
+- [tre.vectorLength](#tre-vectorlength)
+- [tre.vectorNormalize](#tre-vectornormalize)

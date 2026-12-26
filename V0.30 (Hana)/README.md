@@ -1,6 +1,6 @@
 # TheRottenEngine (TRE) V0.30 · Hana
 
-[Modules](Compilations/) · [Hana API](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/v030.yml)
+[Modules](Compilations/) · [Hana API](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/v030.yml) · [Feedback / bugs](FEEDBACK.md)
 
 This branch develops Hana alongside Black Rainbows. The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
 
@@ -149,6 +149,81 @@ for touch_id, finger_id, x, y, pressure in be.touchPoints():
 ```
 
 Rumble reports success/support as a Boolean; device capabilities vary. Multiple touch points are reported per window. Handle gesture interpretation in application logic; these APIs do not constitute Android export support. Automated tests use virtual SDL controllers and synthetic touch events, not physical motors or a phone.
+
+### Gestures and sensors
+
+Use `touchGestures()` after `flip()` for stable two-finger pinch/pan/clockwise rotation. Only a continuous pair emits deltas; changing fingers resets the baseline. Standalone and controller accelerometers/gyroscopes are optional. Enumerate availability, enable explicitly, and disable after use.
+
+```python
+for touch_id,cx,cy,dx,dy,pinch,angle in be.touchGestures():
+    print(pinch, angle)
+for sid, kind, name in be.deviceSensors():
+    if kind == "accelerometer":
+        be.setSensor(sid, True)
+        print(be.sensorData(sid))
+        be.setSensor(sid, False)
+```
+
+No sensor hardware is required for engine startup. Tests cover virtual/synthetic input and availability errors; actual device sensor units and physical rumble need hardware verification.
+
+## Wind and air resistance
+
+Wind is independent in world units/s (3D) and pixels/s (2D). Drag is optional on dynamic bodies and particles; zero is the historical behavior. A positive drag coefficient in inverse seconds accelerates toward the wind velocity, with stable analytical integration. This is a useful gameplay approximation, not computational fluid dynamics.
+
+```python
+be.setWind((5,0,0))
+ball.addPhysics("dynamic","sphere")
+ball.airDrag(.8)
+be.setWind2D((70,0))
+sprite.addPhysics("dynamic","circle")
+sprite.airDrag(.4)
+```
+
+Particles also accept airDrag; reset wind explicitly with zero vector or quit.
+
+## Math, random streams and local diagnostics
+
+```python
+rng = be.createRandom(42)
+pos = (rng.uniform(-5,5), rng.uniform(-5,5))
+state = rng.state()  # JSON-safe token
+be.saveGame("rng.json", {"rng": state})
+rng.restore(be.loadGame("rng.json")["rng"])
+direction = be.vectorNormalize((3,4,0))
+height = be.noise2D(pos[0],pos[1],seed=42)
+```
+
+Independent streams are deterministic and can be saved/restored; not suitable for cryptography. Use vectorDot, vectorCross, vectorLength, vectorDistance, clamp, smoothstep and remap for game math.
+
+Create a diagnostic without uploading any data:
+
+```python
+report = be.bugReport("report.json", description="Steps to reproduce")
+```
+
+The report includes engine/Python/platform version, renderer and frame stats if active; no environment variables, host name or automatic absolute paths. Raw error text is excluded unless you explicitly request it. Review before sharing.
+
+## Geometry replacement and 2D raycasts
+
+Preload the new static source, then replace a mesh without rebuilding the receiving object's transform or body:
+
+```python
+shape = be.loadModel("cube")
+sphere = be.loadSphere(radius=.7)
+shape.replaceMesh(sphere)
+```
+
+The default retains a compatible receiver material. Pass keepMaterial=False to adopt the source material ranges. Existing explicit collision dimensions remain fixed, automatic bounds update, and shared source/clone handles stay independent. Animated/skinned sources or receivers can be rejected; use supported static assets.
+
+For top-down/HUD physics:
+
+```python
+hit = be.raycast2D((20,100), (1,0), 500)
+if hit is not None:
+    hud, distance, point = hit
+```
+
+Only physics colliders participate; circle and oriented-box tests use actual shapes, sensors participate in queries, and layer-mask filtering is supported. A ray starting inside returns distance zero.
 
 ## Editable text
 

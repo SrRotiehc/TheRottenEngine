@@ -26,6 +26,7 @@ struct Body {
     const Type type;
     bool sphere, gravity, sensor, collision=true, planar=false;
     double inverseMass, friction, restitution;
+    double airDrag=0;
     Vec velocity{}, force{}, spin{}; // world radians/s, Z only in 2D
     bool rotationLocked;
     bool capsule=false;
@@ -67,6 +68,7 @@ class World {
     std::vector<std::size_t> nextDynamic;
     std::vector<std::pair<std::size_t,std::size_t>> pairs;
     Vec acceleration{0,-9.81,0};
+    Vec windVelocity{};
     double time=0;
     void tick(double dt);
     void solve(double dt);
@@ -77,6 +79,8 @@ public:
     bool hasMovingBodies() const { return movingBodies!=0; }
     bool empty() const { return bodies.empty(); }
     void setGravity(Vec v);
+    void setWind(Vec v);
+    Vec wind() const { return windVelocity; }
     Vec gravity() const { return acceleration; }
     bool grounded(Body& body) const;
     void step(double seconds);

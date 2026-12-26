@@ -41,6 +41,24 @@ static void bindQueries(py::module_& m) {
         for(int i=0;i<3;i++)origin[i]+=distance*v[i];
         return py::make_tuple(hit,distance,vectorTuple(origin));
     },py::arg("origin"),py::arg("direction"),py::arg("distance"),py::arg("mask")=~0u);
+    // HUD colliders use render-pixel XY coordinates independently of the
+    // 3D world. Reuse the same exact shape intersection as the 3D query.
+    m.def("raycast2D",[](blue::Pixel origin,blue::Pixel direction,double distance,uint32_t mask)->py::object{
+        requireGL();
+        auto point=hudPhysics::vec(hudPixels(origin));
+        auto v=unitVector(hudPhysics::vec(direction),distance);
+        std::shared_ptr<Hud> hit;
+        for(auto& w:g_huds) if(auto p=w.lock();p && p->sprite && p->sprite->body.collision &&
+                               (mask&p->sprite->body.layer)){
+            p->sprite->sync();
+            ++phys::collisionChecks;
+            double d=phys::rayHit(phys::Shape(p->sprite->body),point,v,distance);
+            if(d>=0 && (!hit || d<distance)){ hit=p; distance=d; }
+        }
+        if(!hit)return py::none();
+        for(int i=0;i<2;i++)point[i]+=distance*v[i];
+        return py::make_tuple(hit,distance,hudPhysics::pair(point));
+    },py::arg("origin"),py::arg("direction"),py::arg("distance"),py::arg("mask")=~0u);
     m.def("overlapCone",[](V3 origin,V3 direction,double angle,double distance,uint32_t mask){
         syncLinkedBodies();
         auto v=unitVector(direction,distance);

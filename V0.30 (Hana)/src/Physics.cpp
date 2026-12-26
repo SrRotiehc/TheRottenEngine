@@ -1,4 +1,5 @@
 #include "Physics.h"
+#include "Air.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -438,6 +439,7 @@ void World::detach(Body& b) {
     if (bodies.empty()) time=0;
 }
 void World::setGravity(Vec v) { acceleration=checked(v); }
+void World::setWind(Vec v) { windVelocity=checked(v); }
 bool World::grounded(Body& b) const {
     if (!b.collision || b.sensor) return false;
     Shape a(b);
@@ -533,7 +535,9 @@ void World::tick(double dt) {
         if (b->type==Type::Static || b->sensor || !b->collision) continue;
         // A body can start at rest and cross a thin surface within one
         // tick. Bound each substep by both endpoint speeds of free motion.
-        Vec end=checked(b->velocity+accelerationOf(*b,acceleration)*dt);
+        Vec end=b->type==Type::Dynamic && b->airDrag>0
+            ? checked(airAdvance(b->velocity,accelerationOf(*b,acceleration),windVelocity,b->airDrag,dt).velocity)
+            : checked(b->velocity+accelerationOf(*b,acceleration)*dt);
         double edge=!b->sphere && b->spin!=Vec{} ? length(s.half)*length(b->spin) : 0;
         speed=std::max(speed,std::max(length(b->velocity),length(end))+edge);
         width=std::min(width,b->sphere ? s.extent[0] : *std::min_element(s.half.begin(),s.half.begin()+(b->planar?2:3)));
@@ -552,9 +556,16 @@ void World::solve(double dt) {
             dynamic=&shape;
             ++dynamicCount;
         }
-        Vec delta=accelerationOf(b,acceleration)*dt;
-        Vec motion=(b.velocity+delta*.5)*dt;
-        b.velocity=checked(b.velocity+delta);
+        Vec motion;
+        if (b.type==Type::Dynamic && b.airDrag>0) {
+            auto result=airAdvance(b.velocity,accelerationOf(b,acceleration),windVelocity,b.airDrag,dt);
+            motion=checked(result.displacement);
+            b.velocity=checked(result.velocity);
+        } else {
+            Vec delta=accelerationOf(b,acceleration)*dt;
+            motion=(b.velocity+delta*.5)*dt;
+            b.velocity=checked(b.velocity+delta);
+        }
         b.transform.pos=checked(b.transform.pos+motion);
         shape.center=shape.center+motion;
         if (b.spin!=Vec{}) integrateSpin(shape,dt);

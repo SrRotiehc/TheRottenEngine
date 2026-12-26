@@ -8,7 +8,7 @@ struct Particles {
     std::mt19937 random;
     V3 position{},speed{},spread{},gravity{};
     blue::Pixel pivot{.5,.5};
-    double orbit=0,spin=0,life=0,elapsed=0,rate=-1,credit=0;
+    double orbit=0,spin=0,life=0,elapsed=0,rate=-1,credit=0,airDrag=0;
     size_t next=0;
     float endSize=1,endAlpha=1,alpha=1;
     Color start{255,255,255},end=start;
@@ -35,6 +35,7 @@ struct Particles {
         }
         double a=orbit*dt*pi_val/180,c=std::cos(a),s=std::sin(a);
         double cx=w_x*pivot[0],cy=w_y*pivot[1];
+        V3 wind=airDrag>0?(hud?hudPhysics::world.wind():physicsWorld.wind()):V3{};
         for(auto& p:points){
             if(p.age<0)continue;
             p.age+=dt;
@@ -47,7 +48,12 @@ struct Particles {
                 p.pos[0]=cx+x*c-y*s;
                 p.pos[1]=cy+x*s+y*c;
             }
-            for(int k=0;k<3;k++){
+            if(airDrag>0){
+                V3 velocity;
+                for(int k=0;k<3;k++)velocity[k]=speed[k]+p.v[k];
+                auto result=phys::airAdvance(velocity,gravity,wind,airDrag,dt);
+                for(int k=0;k<3;k++){p.pos[k]+=result.displacement[k];p.v[k]=result.velocity[k]-speed[k];}
+            }else for(int k=0;k<3;k++){
                 p.pos[k]+=(speed[k]+p.v[k]+.5*gravity[k]*dt)*dt;
                 p.v[k]+=gravity[k]*dt;
             }
@@ -125,6 +131,8 @@ void bindParticles(py::module_& m){
         },py::arg("x"),py::arg("y"),py::arg("z")=0.)
         .def("velocity",[](Particles& p,double x,double y,double z){p.speed=finiteValues<3>({x,y,z});},
             py::arg("x"),py::arg("y"),py::arg("z")=0.)
+        .def("airDrag",[](const Particles& p){return p.airDrag;})
+        .def("airDrag",[](Particles& p,double n){p.airDrag=phys::validAirDrag(n);},py::arg("coefficient"))
         .def("gravity",[](Particles& p,double x,double y,double z){p.gravity=finiteValues<3>({x,y,z});},
             py::arg("x"),py::arg("y"),py::arg("z")=0.)
         .def("spread",[](Particles& p,double x,double y,double z){p.spread=finiteValues<3>({x,y,z});},

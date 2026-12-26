@@ -470,3 +470,270 @@ def loadGame(path):
         raise _tre_error(error, "TRE-E011")
     except (ValueError, UnicodeError) as error:
         raise _tre_error(error, "TRE-E002")
+
+
+# Stable, independent simulation RNG based on SplitMix64. All arithmetic is
+# explicitly 64-bit, independent of Python's global random state and hash seed.
+_rng_mask = (1 << 64) - 1
+_rng_step = 0x9E3779B97F4A7C15
+
+
+def _rng_mix(value):
+    value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9 & _rng_mask
+    value = (value ^ (value >> 27)) * 0x94D049BB133111EB & _rng_mask
+    return value ^ (value >> 31)
+
+
+def _int_value(value):
+    import operator
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        return operator.index(value)
+    except TypeError as error:
+        raise _tre_error(TypeError("TRE expected an integer"), "TRE-E001") from error
+
+
+def _finite_number(value):
+    if isinstance(value, (bool, str, bytes)):
+        raise _tre_error(TypeError("TRE expected a finite real number"), "TRE-E001")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as error:
+        raise _tre_error(TypeError("TRE expected a finite real number"), "TRE-E001") from error
+    except OverflowError as error:
+        raise _tre_error(error, "TRE-E005")
+    if not _math.isfinite(number):
+        raise _tre_error(ValueError("TRE expected a finite real number"), "TRE-E002")
+    return number
+
+
+def _finite_result(number):
+    if not _math.isfinite(number):
+        raise _tre_error(OverflowError("TRE math result is not finite"), "TRE-E005")
+    return number
+
+
+class RandomStream:
+    """Independent deterministic RNG; intended for games, not cryptography."""
+
+    def __init__(self, seed=0):
+        self._state = _int_value(seed) & _rng_mask
+
+    def _next64(self):
+        self._state = (self._state + _rng_step) & _rng_mask
+        return _rng_mix(self._state)
+
+    def random(self):
+        return (self._next64() >> 11) / (1 << 53)
+
+    def randint(self, minimum, maximum):
+        lo, hi = _int_value(minimum), _int_value(maximum)
+        count = hi - lo + 1
+        if count < 1:
+            raise _tre_error(ValueError("TRE random range is reversed"), "TRE-E002")
+        if count == 1:
+            return lo
+        bits = (count - 1).bit_length()
+        while True:
+            value = 0
+            for shift in range(0, bits, 64):
+                value |= self._next64() << shift
+            value &= (1 << bits) - 1
+            if value < count:
+                return lo + value
+
+    def uniform(self, minimum, maximum):
+        lo, hi = _finite_number(minimum), _finite_number(maximum)
+        if lo > hi:
+            raise _tre_error(ValueError("TRE random range is reversed"), "TRE-E002")
+        t = self.random()
+        return min(hi, max(lo, (1-t)*lo + t*hi))
+
+    def choice(self, items):
+        if not isinstance(items, (tuple, list, str, bytes, range)):
+            raise _tre_error(TypeError("TRE choice expects a sequence"), "TRE-E001")
+        if len(items) == 0:
+            raise _tre_error(IndexError("TRE cannot pick from an empty sequence"), "TRE-E004")
+        return items[self.randint(0, len(items)-1)]
+
+    def shuffle(self, items):
+        if not isinstance(items, (tuple, list, str, bytes, range)):
+            raise _tre_error(TypeError("TRE shuffle expects a sequence"), "TRE-E001")
+        result = list(items)
+        for i in range(len(result)-1, 0, -1):
+            j = self.randint(0, i)
+            result[i], result[j] = result[j], result[i]
+        return result
+
+    def state(self):
+        """A versioned JSON-safe state token for resuming the stream."""
+        return f"TRE-RNG1:{self._state:016x}"
+
+    def restore(self, state):
+        if not isinstance(state, str):
+            raise _tre_error(TypeError("TRE expected a random state string"), "TRE-E001")
+        if (not state.startswith("TRE-RNG1:") or len(state) != 25
+                or any(c not in "0123456789abcdef" for c in state[9:])):
+            raise _tre_error(ValueError("TRE invalid random state"), "TRE-E002")
+        self._state = int(state[9:], 16)
+
+
+def createRandom(seed=0):
+    """Create a random stream that does not change Python's own RNG."""
+    return RandomStream(seed)
+
+
+def _vector(value):
+    if not isinstance(value, (tuple, list)) or len(value) not in (2, 3, 4):
+        raise _tre_error(TypeError("TRE expected a 2D, 3D or 4D vector"), "TRE-E001")
+    return tuple(_finite_number(x) for x in value)
+
+
+def _vector_pair(a, b):
+    a, b = _vector(a), _vector(b)
+    if len(a) != len(b):
+        raise _tre_error(ValueError("TRE vector dimensions must match"), "TRE-E002")
+    return a, b
+
+
+def vectorDot(a, b):
+    a, b = _vector_pair(a, b)
+    try:
+        return _finite_result(_math.fsum(_finite_result(x*y) for x, y in zip(a, b)))
+    except OverflowError as error:
+        if getattr(error, "tre_code", None):
+            raise
+        raise _tre_error(error, "TRE-E005")
+
+
+def vectorCross(a, b):
+    a, b = _vector_pair(a, b)
+    if len(a) != 3:
+        raise _tre_error(ValueError("TRE cross product expects two 3D vectors"), "TRE-E002")
+    x, y, z = a
+    u, v, w = b
+    return tuple(_finite_result(c) for c in (y*w-z*v, z*u-x*w, x*v-y*u))
+
+
+def vectorLength(value):
+    return _finite_result(_math.hypot(*_vector(value)))
+
+
+def vectorNormalize(value):
+    value = _vector(value)
+    scale = max(map(abs, value))
+    if scale == 0:
+        raise _tre_error(ValueError("TRE cannot normalize a zero vector"), "TRE-E002")
+    scaled = tuple(x/scale for x in value)
+    norm = _math.hypot(*scaled)
+    return tuple(x/norm for x in scaled)
+
+
+def vectorDistance(a, b):
+    a, b = _vector_pair(a, b)
+    return _finite_result(_math.hypot(*(x-y for x,y in zip(a,b))))
+
+
+def clamp(value, minimum, maximum):
+    value, lo, hi = map(_finite_number, (value, minimum, maximum))
+    if lo > hi:
+        raise _tre_error(ValueError("TRE clamp range is reversed"), "TRE-E002")
+    return min(hi, max(lo, value))
+
+
+def _interval_t(value, lo, hi):
+    if lo == hi:
+        raise _tre_error(ValueError("TRE interval endpoints must differ"), "TRE-E002")
+    # Scale the subtraction to avoid overflowing when an interval crosses
+    # zero at very large finite magnitudes.
+    width = hi-lo
+    if not _math.isfinite(width):
+        scale = max(abs(lo), abs(hi))
+        return (value/scale-lo/scale)/(hi/scale-lo/scale)
+    difference = value-lo
+    if not _math.isfinite(difference):
+        return value/width-lo/width
+    return difference/width
+
+
+def smoothstep(edge0, edge1, value):
+    lo, hi, value = map(_finite_number, (edge0, edge1, value))
+    if lo >= hi:
+        raise _tre_error(ValueError("TRE smoothstep requires an increasing interval"), "TRE-E002")
+    if value <= lo:
+        return 0.0
+    if value >= hi:
+        return 1.0
+    t = _interval_t(value, lo, hi)
+    return t*t*(3-2*t)
+
+
+def remap(value, inputMin, inputMax, outputMin, outputMax):
+    value, lo, hi, out_lo, out_hi = map(_finite_number,
+        (value, inputMin, inputMax, outputMin, outputMax))
+    t = _interval_t(value, lo, hi)
+    if t == 0:
+        return out_lo
+    if t == 1:
+        return out_hi
+    return _finite_result((1-t)*out_lo + t*out_hi)
+
+
+def noise2D(x, y, seed=0):
+    """Continuous seeded 2D value noise in [0,1], with no RNG mutation."""
+    x, y = _finite_number(x), _finite_number(y)
+    seed = _int_value(seed) & _rng_mask
+    ix, iy = _math.floor(x), _math.floor(y)
+    fx, fy = x-ix, y-iy
+    # Quintic smoothing gives zero first and second derivatives at cell edges.
+    def fade(t):
+        return t*t*t*(t*(t*6-15)+10)
+    def corner(a, b):
+        h = _rng_mix(seed ^ _rng_mix(a & _rng_mask)
+                     ^ _rng_mix((b+_rng_step) & _rng_mask))
+        return (h >> 11) / (1 << 53)
+    u, v = fade(fx), fade(fy)
+    bottom = lerp(corner(ix,iy), corner(ix+1,iy), u)
+    top = lerp(corner(ix,iy+1), corner(ix+1,iy+1), u)
+    return lerp(bottom, top, v)
+
+
+def bugReport(path=None, *, description="", error=None, includeErrorText=False):
+    """Return a local diagnostic snapshot; optionally save it as JSON."""
+    import platform
+    import re
+    if not isinstance(description, str) or (error is not None and not isinstance(error, BaseException)):
+        raise _tre_error(TypeError("TRE bugReport expects a description and optional exception"), "TRE-E001")
+    if not isinstance(includeErrorText, bool):
+        raise _tre_error(TypeError("TRE includeErrorText must be a bool"), "TRE-E001")
+    report = {
+        "schema": 1,
+        "engine": dict(_versions()),
+        "python": platform.python_version(),
+        "system": platform.system(),
+        "architecture": platform.machine(),
+        "description": description,
+        "running": running(),
+    }
+    if report["running"]:
+        report["windowSize"] = list(windowSize())
+        report["resolution"] = list(resolution())
+        report["renderStats"] = {
+            key: value for key, value in renderStats().items()
+            if type(value) in (int, float) and _math.isfinite(value)
+        }
+    if error is not None:
+        code = getattr(error, "tre_code", None)
+        report["error"] = {"type": type(error).__name__,
+                           "code": code if isinstance(code, str) and re.fullmatch(r"TRE-E[0-9]{3}", code) else None}
+        if includeErrorText:
+            report["error"]["message"] = str(error)
+    if path is not None:
+        path = _game_path(path)
+        if path.suffix.lower() != ".json":
+            raise _tre_error(ValueError("TRE bugReport writes a .json file"), "TRE-E002")
+        saveGame(path, report)
+        # Return JSON-compatible lists for identical in-memory/file snapshots.
+    import json
+    return json.loads(json.dumps(report, allow_nan=False))

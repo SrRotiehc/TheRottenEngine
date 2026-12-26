@@ -1,11 +1,12 @@
 """Virtual SDL controller and multi-touch smoke test, no real devices required."""
 import ctypes as c
+import math
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Compilations"))
 import tre as be
 
-def verify(e=be,call=lambda f,*a,**k:f(*a,**k)):
+def verify(e=be,call=lambda f,*a,**k:f(*a,**k),record=lambda name:None):
     sdl=c.CDLL("SDL2.dll" if sys.platform=="win32" else "libSDL2-2.0.so.0")
     def bind(name,args,ret):
         f=getattr(sdl,name);f.argtypes=args;f.restype=ret;return f
@@ -40,6 +41,13 @@ def verify(e=be,call=lambda f,*a,**k:f(*a,**k)):
     # joystick events in this test, not in production engine initialization.
     hint=bind("SDL_SetHint",[c.c_char_p,c.c_char_p],c.c_int)
     hint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS",b"1")
+    def unavailable(f,*args):
+        try: call(f,*args)
+        except (ValueError,RuntimeError) as exc:
+            text=str(exc).lower()
+            assert any(part in text for part in ("sensor unavailable","sensor subsystem unavailable","does not provide this sensor")), exc
+            record(f.__qualname__)
+        else: raise AssertionError("unsupported sensor accepted")
     e.start(96,64,"TRE device test"); e.setFPS(0)
     idx=-1; handle=None
     try:
@@ -69,6 +77,22 @@ def verify(e=be,call=lambda f,*a,**k:f(*a,**k)):
         assert e.controllerAxis(ident,"leftx")==-1 and not e.controllerDown(ident,"a")
         # Virtual devices may not provide rumble: the portable contract is bool.
         assert isinstance(call(e.controllerRumble,ident,0,0,0),bool)
+        assert call(e.controllerSensors,ident)==[]
+        unavailable(e.setControllerSensor,ident,"accelerometer",True)
+        unavailable(e.controllerSensorData,ident,"gyroscope")
+        # Headless desktop machines typically have no independent sensors.
+        # Enumerate, but do not enable real hardware in a CI smoke test.
+        try:
+            sensors=call(e.deviceSensors)
+        except RuntimeError as exc:
+            assert "sensor subsystem unavailable" in str(exc).lower(), exc
+            record(e.deviceSensors.__qualname__)
+            sensors=[]
+        for sid,kind,name in sensors:
+            assert isinstance(sid,int) and kind in ("accelerometer","gyroscope") and name
+        unavailable(e.setSensor,-2147483648,True)
+        unavailable(e.sensorData,-2147483648)
+
         for f,arg in ((e.controllerAxis,"invalid"),(e.controllerDown,"invalid")):
             try: f(ident,arg)
             except ValueError: pass
@@ -90,6 +114,35 @@ def verify(e=be,call=lambda f,*a,**k:f(*a,**k)):
         finger_event(0x701,1,.75,.25,wid)
         e.flip()
         assert not e.touchPoints()
+        assert not call(e.touchGestures)
+        # At 96x64, 0.5 normalized X = 48 pixels and 0.75 normalized
+        # Y = 48 pixels. Rotate 90 degrees with no scale change.
+        finger_event(0x700,10,.25,.5,wid)
+        finger_event(0x700,11,.75,.5,wid)
+        e.flip()
+        assert not e.touchGestures()
+        finger_event(0x702,10,.5,.125,wid)
+        finger_event(0x702,11,.5,.875,wid)
+        e.flip()
+        gesture=call(e.touchGestures)
+        assert len(gesture)==1,gesture
+        assert gesture[0][0]==123456789
+        assert all(math.isclose(a,b,abs_tol=1e-6) for a,b in zip(gesture[0][1:],(.5,.5,0,0,1,90))),gesture
+        # Now halve spacing and pan the center right by a quarter.
+        finger_event(0x702,10,.75,.3125,wid)
+        finger_event(0x702,11,.75,.6875,wid)
+        e.flip()
+        gesture=e.touchGestures()
+        assert all(math.isclose(a,b,abs_tol=1e-6) for a,b in zip(gesture[0][1:],(.75,.5,.25,0,.5,0))),gesture
+        # Changing one finger never creates a spurious pinch/rotation.
+        finger_event(0x701,11,.75,.6875,wid)
+        finger_event(0x700,12,.75,.75,wid)
+        e.flip()
+        assert not e.touchGestures()
+        finger_event(0x701,10,.75,.3125,wid)
+        finger_event(0x701,12,.75,.75,wid)
+        e.flip()
+        assert not e.touchGestures()
         # Disconnect the virtual controller; its old instance ID is invalid.
         close(handle); handle=None
         assert detach(idx)==0; idx=-1

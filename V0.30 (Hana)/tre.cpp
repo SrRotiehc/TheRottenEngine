@@ -1,6 +1,7 @@
 #include <nanobind/nanobind.h>
 #include "src/Primitives.h"
 #include "src/Physics.h"
+#include "src/Air.h"
 #include "src/Animation.h"
 #include "src/Skin.h"
 #include "src/ShadowRegion.h"
@@ -2955,6 +2956,8 @@ std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<
     return md;
 }
 
+#include "src/GeometrySwap.h"
+
 // Independent transforms and animation clocks. Static geometry and textures
 // stay shared. syncPose() already makes vertex buffers private on first edit.
 std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state,std::shared_ptr<Model> reuse={}) {
@@ -3214,10 +3217,14 @@ NB_MODULE(tre,m){
         stallTrace.finishFrame(lastStats.shadowPixels,frame.delta);
         py::module_::import_("tre").attr("_afterFrame")();
     });
+    m.def("setWind2D",[](blue::Pixel v){ hudPhysics::world.setWind(hudPhysics::vec(v)); },py::arg("velocity"));
+    m.def("getWind2D",[](){ return hudPhysics::pair(hudPhysics::world.wind()); });
     m.def("setGravity2D",[](blue::Pixel v){ hudPhysics::world.setGravity(hudPhysics::vec(v)); },py::arg("gravity"));
     m.def("getGravity2D",[](){ return hudPhysics::pair(hudPhysics::world.gravity()); });
     m.def("setPhysicsAuto2D",[](bool on){ hudPhysics::automatic=on; },py::arg("on"));
     m.def("stepPhysics2D",[](double dt){ requireGL(); if(!paused)hudPhysics::step(dt); hudPhysics::stepped=true; },py::arg("dt"));
+    m.def("setWind",[](phys::Vec v){ physicsWorld.setWind(v); },py::arg("velocity"));
+    m.def("getWind",[](){ return vectorTuple(physicsWorld.wind()); });
     m.def("setGravity",[](phys::Vec v){ physicsWorld.setGravity(v); },py::arg("gravity"));
     m.def("getGravity",[](){ return vectorTuple(physicsWorld.gravity()); });
     m.def("setPhysicsAuto",[](bool on){ physicsAuto=on; },py::arg("on"));
@@ -3458,6 +3465,13 @@ NB_MODULE(tre,m){
     m.def("controllerRumble",[](SDL_JoystickID id,double low,double high,Uint32 duration){ requireGL(); return blue::inputDevices::rumble(id,low,high,duration); },
         py::arg("id"),py::arg("low"),py::arg("high"),py::arg("duration_ms"));
     m.def("touchPoints",[](){ requireGL(); return blue::inputDevices::touchPoints(g_window); });
+    m.def("touchGestures",[](){ requireGL(); return blue::inputDevices::touchGestures(g_window); });
+    m.def("deviceSensors",[](){ requireGL(); return blue::inputDevices::deviceSensors(); });
+    m.def("setSensor",[](SDL_SensorID id,bool enabled){ requireGL(); blue::inputDevices::setSensor(id,enabled); },py::arg("id"),py::arg("enabled"));
+    m.def("sensorData",[](SDL_SensorID id){ requireGL(); return blue::inputDevices::sensorData(id); },py::arg("id"));
+    m.def("controllerSensors",[](SDL_JoystickID id){ requireGL(); return blue::inputDevices::controllerSensors(id); },py::arg("id"));
+    m.def("setControllerSensor",[](SDL_JoystickID id,const std::string& type,bool enabled){ requireGL(); blue::inputDevices::setControllerSensor(id,type,enabled); },py::arg("id"),py::arg("type"),py::arg("enabled"));
+    m.def("controllerSensorData",[](SDL_JoystickID id,const std::string& type){ requireGL(); return blue::inputDevices::controllerSensorData(id,type); },py::arg("id"),py::arg("type"));
     m.def("_pollRaw",&engineRawEvents);
     m.def("_keyHeld",&engineKeyHeld,py::arg("scancode"));
     m.def("_scancode",&engineScancode,py::arg("name"));
@@ -3540,6 +3554,8 @@ NB_MODULE(tre,m){
     bindRenderControls(m,modelClass,camera);
     bindLights(modelClass);
     bindMaterials(modelClass);
+    modelClass.def("replaceMesh",&replaceModelMesh,py::arg("source"),py::arg("keepMaterial")=true,
+        "Share static geometry from a loaded model, retaining the receiving object and physics.");
     modelClass.def("reshapeSphere",[](Model& model,std::optional<double> radius,std::optional<int> segments,
                      std::optional<int> rings,std::optional<blue::Pixel> latitude,std::optional<blue::Pixel> longitude,
                      std::optional<bool> smoothNormals,std::optional<bool> inside){
@@ -3669,6 +3685,8 @@ NB_MODULE(tre,m){
              py::arg("x"),py::arg("y"),py::arg("z"))
         .def("rotationLocked",[](Model& m){ return m.physics().rotationLocked; })
         .def("rotationLocked",[](Model& m,bool on){ m.physics().lockRotation(on); },py::arg("on"))
+        .def("airDrag",[](Model& m){return m.physics().airDrag;})
+        .def("airDrag",[](Model& m,double n){auto& b=m.physics(); if(b.type!=phys::Type::Dynamic && n!=0)throw py::value_error("TRE airDrag requires a dynamic body."); b.airDrag=phys::validAirDrag(n);},py::arg("coefficient"))
         .def("force",[](Model& m){ return vectorTuple(m.physics().force); })
         .def("force",[](Model& m,phys::Vec v){ m.physics().setForce(v); },py::arg("xyz"))
         .def("applyImpulse",[](Model& m,phys::Vec v){ m.physics().impulse(v); },py::arg("xyz"))
@@ -3880,6 +3898,8 @@ NB_MODULE(tre,m){
              py::arg("degrees"))
         .def("rotationLocked",[](Hud& m){ return m.physics().rotationLocked; })
         .def("rotationLocked",[](Hud& m,bool on){ m.physics().lockRotation(on); },py::arg("on"))
+        .def("airDrag",[](Hud& m){return m.physics().airDrag;})
+        .def("airDrag",[](Hud& m,double n){auto& b=m.physics(); if(b.type!=phys::Type::Dynamic && n!=0)throw py::value_error("TRE airDrag requires a dynamic body."); b.airDrag=phys::validAirDrag(n);},py::arg("coefficient"))
         .def("force",[](Hud& m){ return hudPhysics::pair(m.physics().force); })
         .def("force",[](Hud& m,blue::Pixel v){ m.physics().setForce(hudPhysics::vec(v)); },py::arg("xy"))
         .def("applyImpulse",[](Hud& m,blue::Pixel v){ m.physics().impulse(hudPhysics::vec(v)); },py::arg("xy"))
@@ -3887,6 +3907,8 @@ NB_MODULE(tre,m){
         .def("gravity",[](Hud& m,bool on){ m.physics().gravity=on; },py::arg("on"))
         .def("collision",[](Hud& m){ return m.physics().collision; })
         .def("collision",[](Hud& m,bool on){ m.physics().collision=on; },py::arg("on"))
+        .def("collisionLayer",[](Hud& m,uint32_t bits){ m.physics().layer=bits; },py::arg("bits"))
+        .def("collisionMask",[](Hud& m,uint32_t bits){ m.physics().mask=bits; },py::arg("bits"))
         .def("collidesWith",[](Hud& m,Hud& other){ m.physics(); other.physics(); m.sprite->sync(); other.sprite->sync(); return m.physics().touches(other.physics()); },
              py::arg("other"))
         .def("isGrounded",[](Hud& m){ hudPhysics::sync(); return hudPhysics::world.grounded(m.physics()); })
