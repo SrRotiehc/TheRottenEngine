@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <limits>
+#include <utility>
 
 namespace blue::anim {
 namespace {
@@ -350,6 +352,8 @@ std::vector<Triangle> Player::triangles() const {
     return t;
 }
 void Player::edit() {
+    deformationBase.reset();
+    deformationCreatedBackup=false;
     if (!backup) backup=base;
     // The shader reconstructs geometric face normals for edited geometry.
     base.normals.clear();
@@ -391,6 +395,8 @@ void Player::setMesh(const std::vector<Vec>& p,const std::vector<Triangle>& t,
             next.indices.push_back(i);
         }
     }
+    deformationBase.reset();
+    deformationCreatedBackup=false;
     if (!backup) backup=std::move(base);
     base=std::move(next);
     if (!rig.parts.empty()) rig.parts[0].count=unsigned(p.size());
@@ -398,11 +404,107 @@ void Player::setMesh(const std::vector<Vec>& p,const std::vector<Triangle>& t,
     topology=geometryDirty=upload=true;
 }
 void Player::resetMesh() {
+    deformationBase.reset();
+    deformationCreatedBackup=false;
     if (!backup) return;
     base=std::move(*backup);
     backup.reset();
     if (rig.parts.size()==1) rig.parts[0].count=unsigned(base.vertices.size()/MeshData::stride);
     output.vertices.clear();
     topology=geometryDirty=upload=true;
+}
+
+// Deform the local bind mesh, not the world transform. Axis a is the
+// longitudinal axis; b,c are its cyclic right-handed transverse axes.
+// The original normal stream is transformed by J^-T, preserving smoothing
+// and UV seams. Missing/zero normals keep the existing geometric fallback.
+void Player::applyDeformation(DeformMode mode,double amount,int axis,double frequency,double phase) {
+    if(!rig.joints.empty() || !rig.clips.empty())
+        throw std::invalid_argument("TRE deformation requires a static non-skinned mesh.");
+    if(axis<0 || axis>2 || !std::isfinite(amount) || std::abs(amount)>1e6 ||
+       !std::isfinite(frequency) || frequency<0 || frequency>1e6 || !std::isfinite(phase))
+        throw std::invalid_argument("TRE deformation requires a finite axis, amount in +/-1e6, frequency in 0..1e6 and phase.");
+    const auto& source=deformationBase ? *deformationBase : base;
+    const std::size_t count=source.vertices.size()/MeshData::stride;
+    if(!count || count>1024u*1024u || source.indices.size()>6u*1024u*1024u ||
+       source.vertices.size()%MeshData::stride ||
+       (!source.normals.empty() && source.normals.size()!=count))
+        throw std::invalid_argument("TRE deformation supports up to 1M vertices and 2M triangles.");
+    auto positions=source.vertices;
+    auto normals=source.normals;
+    constexpr double radians=3.14159265358979323846/180.;
+    const int a=axis,b=(axis+1)%3,c=(axis+2)%3;
+    const double waveRate=frequency*2*3.14159265358979323846;
+    const double phaseRadians=std::remainder(phase,360.)*radians;
+    const double k=amount*radians;
+    auto checkedFloat=[](double v){
+        if(!std::isfinite(v) || std::abs(v)>std::numeric_limits<float>::max())
+            throw std::invalid_argument("TRE deformation result exceeds finite vertex range.");
+        return float(v);
+    };
+    // Validate into independent streams. A bad operation must leave an
+    // existing deformation, its baseline and its collision bounds untouched.
+    for(std::size_t i=0;i<count;++i){
+        auto* p=positions.data()+i*MeshData::stride;
+        double t=p[a],u=p[b],v=p[c];
+        double na=normals.empty()?0:normals[i][a];
+        double nb=normals.empty()?0:normals[i][b];
+        double nc=normals.empty()?0:normals[i][c];
+        double theta=mode==DeformMode::Wave ? waveRate*t+phaseRadians : k*t;
+        if(!std::isfinite(theta) || std::abs(theta)>1e9)
+            throw std::invalid_argument("TRE deformation angular argument exceeds 1e9 radians.");
+        double cs=std::cos(theta),sn=std::sin(theta);
+        if(mode==DeformMode::Wave){
+            p[b]=checkedFloat(u+amount*sn);
+            na-=amount*waveRate*cs*nb;
+        }else if(mode==DeformMode::Twist){
+            const double ub=cs*u-sn*v,vc=sn*u+cs*v;
+            p[b]=checkedFloat(ub);p[c]=checkedFloat(vc);
+            const double nbb=cs*nb-sn*nc,ncc=sn*nb+cs*nc;
+            na+=k*(vc*nbb-ub*ncc);nb=nbb;nc=ncc;
+        }else if(mode==DeformMode::Bend){
+            const double radial=1+k*u;
+            if(!std::isfinite(radial) || radial<=1e-6)
+                throw std::invalid_argument("TRE bend folds or collapses the transverse axis; reduce curvature.");
+            // Stable small-curvature form, avoiding subtraction of huge radii
+            // and overflow in 1/k. At k=0 this is exactly identity.
+            if(theta!=0){
+                p[a]=checkedFloat(t*(sn/theta)+u*sn);
+                const double half=std::sin(theta*.5);
+                p[b]=checkedFloat(u*cs-t*(2*half*half/theta));
+            }
+            const double axial=na/radial;
+            na=cs*axial+sn*nb;
+            nb=-sn*axial+cs*nb;
+        }else throw std::invalid_argument("TRE unknown deformation mode.");
+        if(!normals.empty()){
+            const double length=std::hypot(na,nb,nc);
+            if(!std::isfinite(length))throw std::invalid_argument("TRE invalid deformation normal.");
+            if(length>0)normals[i][a]=float(na/length),normals[i][b]=float(nb/length),normals[i][c]=float(nc/length);
+        }
+    }
+    if(!deformationBase){
+        // Allocate both snapshots before mutating state. The pre-effect
+        // baseline can include manual edits; backup retains the loaded mesh.
+        MeshData baseline=base;
+        if(!backup){
+            MeshData original=base;
+            backup=std::move(original);
+            deformationCreatedBackup=true;
+        }
+        deformationBase=std::move(baseline);
+    }
+    base.vertices=std::move(positions);
+    base.normals=std::move(normals);
+    geometryDirty=upload=true;
+}
+bool Player::resetDeformation() {
+    if(!deformationBase)return false;
+    base=std::move(*deformationBase);
+    deformationBase.reset();
+    if(deformationCreatedBackup)backup.reset();
+    deformationCreatedBackup=false;
+    geometryDirty=upload=true;
+    return true;
 }
 } // namespace blue::anim

@@ -67,6 +67,10 @@ void select(Id id) {
 Id create(int width,int height,const std::string& title,bool resizable,int monitor,bool bordered) {
     requireGL();
     requireWindowView("createWindow()");
+    requirePresentedWindow("createWindow()");
+#ifdef TRE_WEB_EXPERIMENT
+    throw std::runtime_error("TRE WebGL experiment supports one browser canvas, use render targets for other views.");
+#endif
     blue::Window::validate({width,height});
     blue::Window::bounds(monitor);
     auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
@@ -143,6 +147,6 @@ void bind(py::module_& m) {
     m.def("useWindow",&select,py::arg("window"));
     m.def("closeWindow",&close,py::arg("window"));
     m.def("windowTitle",[](){requireGL();return std::string(SDL_GetWindowTitle(g_window));});
-    m.def("windowFocused",[](){requireGL();return SDL_GetKeyboardFocus()==g_window;});
+    m.def("windowFocused",[](){requireGL();return !offscreenOnly && SDL_GetKeyboardFocus()==g_window;});
 }
 } // namespace windows

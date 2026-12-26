@@ -11,7 +11,12 @@ std::string key(const std::string& path,int variant){
     namespace fs=std::filesystem;
     auto file=fs::absolute(fs::u8path(path));
     std::error_code ec;
-    auto stamp=fs::last_write_time(file,ec).time_since_epoch().count();
+    auto time=fs::last_write_time(file,ec).time_since_epoch();
+#ifdef TRE_WEB_EXPERIMENT
+    auto stamp=std::chrono::duration_cast<std::chrono::milliseconds>(time).count();
+#else
+    auto stamp=time.count();
+#endif
     return file.lexically_normal().u8string()+"\n"+std::to_string(stamp)+"\n"+std::to_string(variant);
 }
 // Only immutable CPU data crosses threads. Decoders run outside the lock.

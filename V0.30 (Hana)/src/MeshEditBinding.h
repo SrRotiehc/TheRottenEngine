@@ -52,6 +52,7 @@ std::shared_ptr<Model> createMeshPiece(Model& source,const blue::MeshData& selec
     output->data.lods.reset();
     output->data.occlusion.reset();
     forgetReleasedModels();
+    output->queryOrder=nextModelQueryOrder++;
     g_models.push_back(output);
     output->registered=true;
     return output;

@@ -22,6 +22,8 @@ enum class Type { Dynamic, Static, Kinematic };
 struct Body {
     Transform& transform;
     std::size_t slot=0;
+    void* queryOwner=nullptr; // Optional embedding object, never owned by World.
+    std::uint64_t queryOrder=0;
     Bounds local;
     const Type type;
     bool sphere, gravity, sensor, collision=true, planar=false;
@@ -63,6 +65,23 @@ class World {
     Shape shapeOf(Body& b);
     std::vector<Body*> bodies;
     std::size_t movingBodies=0;
+    struct RayEntry {
+        Transform pose;
+        Bounds local;
+        Shape shape;
+        bool sphere,capsule;
+    };
+    struct RayNode {
+        Vec min,max;
+        std::size_t begin,end,left=0,right=0;
+    };
+    bool rayTopologyDirty=true;
+    std::vector<RayEntry> rayStatic;
+    std::vector<Body*> rayMoving;
+    std::vector<std::size_t> rayIndices;
+    std::vector<RayNode> rayNodes;
+    std::size_t buildRayNode(std::size_t begin,std::size_t end);
+    void refreshRayTree();
     std::vector<Shape> shapes;
     std::vector<Shape*> candidates;
     std::vector<std::size_t> nextDynamic;
@@ -83,6 +102,7 @@ public:
     Vec wind() const { return windVelocity; }
     Vec gravity() const { return acceleration; }
     bool grounded(Body& body) const;
+    std::pair<Body*,double> raycast(Vec origin,Vec direction,double distance,std::uint32_t mask);
     void step(double seconds);
     bool tryStep(Body&,Vec motion,double height);
     bool resizeCharacter(Body&,double height);

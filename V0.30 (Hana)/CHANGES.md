@@ -74,3 +74,28 @@ The native solver tests cover capsule contacts, rays, cones, masks, steps and ce
 - Explicit sized GPU texture storage: R/RG/RGB/RGBA8, RGBA16/16F/32F, optional pre-encoded BC1/BC3.
 - GPU capability report and core profile/limit validation; optional unavailable timers and occlusion queries fall back conservatively.
 - Single-file .tre project archive: deterministic standard ZIP, versioned SHA-256 manifest, safe temporary opening and verified asset resolution, never automatically executes project scripts.
+
+
+## Roadmap milestone 4 graphics and simulation
+
+- Genuine planar-camera reflection capture and corrected reflection handedness.
+- Depth-clipped bounded ray-marched procedural volumetric clouds.
+- Native fixed-step liquid height fields with impulses, damping, sampled heights and mesh updates.
+- Native static mesh wave/twist/bend deformation with analytic normals and independent reset.
+- Explicit paused-by-default SDL audio input, bounded PCM ring, overflow diagnostics and release.
+- Cached static collider geometry and BVH ray query acceleration with live transform validation, masks and original equal-hit ordering.
+- Per-voice pitch/playback speed and soft saturation, preserving default native mixer fast path.
+- Explicit local camera input through V4L2/DirectShow FFmpeg with bounded RGBA latest-frame queue, watchdog and cleanup.
+
+## Roadmap milestone 5
+
+- GPU source-over composition of transparent render targets with per-layer masks, opacity, inversion and prior-output feedback.
+- Hidden offscreen graphics context, mandatory framebuffer and no display swap.
+- Local deterministic native wheels and compatibility evaluation; no PyPI publication.
+- Reproducible Android NDK / CPython native ABI physics proof and GLES shader audit.
+- Additional matched Godot raster workload and optimized ray-query comparisons.
+
+## Roadmap experimental Web and optional future proofs
+
+- Guarded WebGL2 native C++ build and local trusted directory/.tre exporter; actual Chromium image, 3D/HUD and keyboard tests passed for the M5 experimental subset.
+- Optional loopback authoritative networking, native scene editor proof, and offline documentation site source; intentionally not production services or IDE.

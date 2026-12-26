@@ -65,6 +65,8 @@ void pauseSound(Target target);
 void resumeSound(Target target);
 void stopSound(Target target);
 void setSoundVolume(Target target, double volume);
+void setSoundPitch(Playback play, double pitch);
+void setSoundDistortion(Playback play, double amount);
 bool isSoundPlaying(Target target);
 bool isSoundPaused(Target target);
 void setMasterVolume(double volume);

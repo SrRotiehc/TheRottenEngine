@@ -56,9 +56,13 @@ py::tuple captureFrame(){
     glGetIntegerv(GL_PACK_SKIP_PIXELS,&skipPixels);
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
     glGetIntegerv(GL_READ_BUFFER,&oldReadBuffer);
+#ifdef TRE_WEB_EXPERIMENT
+    glReadBuffer(framebuffer?GL_COLOR_ATTACHMENT0:GL_BACK);
+#else
     GLint doubleBuffered=GL_FALSE;
     if(!framebuffer)glGetIntegerv(GL_DOUBLEBUFFER,&doubleBuffered);
     glReadBuffer(framebuffer?GL_COLOR_ATTACHMENT0:(doubleBuffered?GL_BACK:GL_FRONT));
+#endif
     gl.BindBuffer(GL_PIXEL_PACK_BUFFER,0);
     glPixelStorei(GL_PACK_ALIGNMENT,1);
     glPixelStorei(GL_PACK_ROW_LENGTH,0);

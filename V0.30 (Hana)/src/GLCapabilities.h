@@ -24,6 +24,12 @@ struct GLCapabilities {
 
     void read() {
         version=string(GL_VERSION);
+#ifdef TRE_WEB_EXPERIMENT
+        major=integer(GL_MAJOR_VERSION);
+        minor=integer(GL_MINOR_VERSION);
+        if(!atLeast(3,0))
+            throw std::runtime_error("TRE WebGL experiment requires OpenGL ES 3.0 / WebGL2.");
+#else
         // GL_MAJOR_VERSION is only valid in GL >= 3; never issue that query
         // against an old or ES context, even if it returned bogus pointers.
         if (version.empty() || version[0]<'0' || version[0]>'9' ||
@@ -36,11 +42,16 @@ struct GLCapabilities {
         if (!atLeast(3,3) || !(profile&GL_CONTEXT_CORE_PROFILE_BIT))
             throw std::runtime_error("TRE start() requires desktop OpenGL 3.3 core; got '"+version+
                 "' (profile "+std::to_string(profile)+"). Install a compatible graphics driver or select another GPU before start().");
+#endif
         vendor=string(GL_VENDOR);
         renderer=string(GL_RENDERER);
         glsl=string(GL_SHADING_LANGUAGE_VERSION);
         textureSize=integer(GL_MAX_TEXTURE_SIZE);
+#ifdef TRE_WEB_EXPERIMENT
+        textureBufferSize=0;
+#else
         textureBufferSize=integer(GL_MAX_TEXTURE_BUFFER_SIZE);
+#endif
         textureUnits=integer(GL_MAX_TEXTURE_IMAGE_UNITS);
         vertexTextureUnits=integer(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS);
         combinedTextureUnits=integer(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
@@ -51,34 +62,58 @@ struct GLCapabilities {
         // The shaders reserve attribute locations 0..15, use five fragment
         // texture units, one vertex texture buffer and up to two MRTs.
         if (attributes<16 || textureUnits<5 || vertexTextureUnits<1 || combinedTextureUnits<6 ||
-            textureSize<1024 || textureBufferSize<6 || colorAttachments<2 || drawBuffers<2)
+            textureSize<1024 ||
+#ifndef TRE_WEB_EXPERIMENT
+            textureBufferSize<6 ||
+#endif
+            colorAttachments<2 || drawBuffers<2)
             throw std::runtime_error("TRE start() OpenGL driver reports insufficient rendering limits "
                 "(vertex attributes, textures or draw buffers). Update the driver or select another GPU.");
+#ifdef TRE_WEB_EXPERIMENT
+        timerBits=occlusionBits=0;
+#else
         GLint bits=0;
         gl.GetQueryiv(GL_TIME_ELAPSED,GL_QUERY_COUNTER_BITS,&bits);
         timerBits=gl.GetQueryObjectui64v?std::max(bits,0):0;
         bits=0;
         gl.GetQueryiv(GL_ANY_SAMPLES_PASSED,GL_QUERY_COUNTER_BITS,&bits);
         occlusionBits=std::max(bits,0);
+#endif
         // Advertised driver support is not a claim that TRE decodes an
         // arbitrary compressed file format. Include raw enumeration too.
+#ifndef TRE_WEB_EXPERIMENT
         bc123=extension("GL_EXT_texture_compression_s3tc");
         bc45=atLeast(3,0) || extension("GL_ARB_texture_compression_rgtc");
         bc67=atLeast(4,2) || extension("GL_ARB_texture_compression_bptc");
         etc2=atLeast(4,3) || extension("GL_ARB_ES3_compatibility");
         astcLdr=extension("GL_KHR_texture_compression_astc_ldr");
+#endif
         auto count=integer(GL_NUM_COMPRESSED_TEXTURE_FORMATS);
         if (count>0) {
             std::vector<GLint> formats(static_cast<std::size_t>(count));
             glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS,formats.data());
             compressedFormats.assign(formats.begin(),formats.end());
         }
+#ifdef TRE_WEB_EXPERIMENT
+        // ES 3.0 version does not imply desktop BC/RGTC/BPTC formats.
+        // Report actual enumerated formats, never infer unsupported families.
+        auto has=[&](int format){return std::find(compressedFormats.begin(),compressedFormats.end(),format)!=compressedFormats.end();};
+        bc123=has(0x83f1)&&has(0x83f2)&&has(0x83f3);
+        bc45=has(0x8dbb)&&has(0x8dbd);
+        bc67=has(0x8e8f)&&has(0x8e8c);
+        etc2=has(0x9274)&&has(0x9278);
+        astcLdr=has(0x93b0);
+#endif
     }
     py::dict report() const {
         py::dict result,limits,compression;
         result["version"]=py::make_tuple(major,minor);
         result["version_string"]=version;
+#ifdef TRE_WEB_EXPERIMENT
+        result["profile"]="webgl2";
+#else
         result["profile"]="core";
+#endif
         result["vendor"]=vendor;
         result["renderer"]=renderer;
         result["glsl"]=glsl;

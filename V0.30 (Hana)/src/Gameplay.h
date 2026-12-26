@@ -31,13 +31,10 @@ static void bindQueries(py::module_& m) {
         syncLinkedBodies();
         auto v=unitVector(direction,distance);
         finiteValues(origin,"raycast");
-        std::shared_ptr<Model> hit;
-        for(auto& w:g_models) if(auto p=w.lock();p && p->body && p->body->collision && (mask&p->body->layer)){
-            ++phys::collisionChecks;
-            double d=phys::rayHit(phys::Shape(*p->body),origin,v,distance);
-            if(d>=0 && (!hit || d<distance)){ hit=p; distance=d; }
-        }
-        if(!hit)return py::none();
+        auto result=physicsWorld.raycast(origin,v,distance,mask);
+        if(!result.first)return py::none();
+        auto hit=static_cast<Model*>(result.first->queryOwner)->shared_from_this();
+        distance=result.second;
         for(int i=0;i<3;i++)origin[i]+=distance*v[i];
         return py::make_tuple(hit,distance,vectorTuple(origin));
     },py::arg("origin"),py::arg("direction"),py::arg("distance"),py::arg("mask")=~0u);

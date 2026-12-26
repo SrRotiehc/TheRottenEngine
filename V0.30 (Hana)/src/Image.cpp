@@ -7,7 +7,9 @@
 #include <filesystem>
 #include <cmath>
 #include <sstream>
+#ifndef TRE_WEB_EXPERIMENT
 #include <webp/decode.h>
+#endif
 #include <stdexcept>
 
 namespace blue {
@@ -211,12 +213,16 @@ Image decodeImage(const Bytes& bytes, unsigned limit) {
         image = decodeContainer(bytes, limit);
     } else if (bytes.size() >= 12 && !std::memcmp(bytes.data(),"RIFF",4) &&
         !std::memcmp(bytes.data()+8,"WEBP",4)) {
+#ifdef TRE_WEB_EXPERIMENT
+        throw std::runtime_error("TRE WebGL experiment has no WebP decoder");
+#else
         WebPBitstreamFeatures info{};
         if (WebPGetFeatures(bytes.data(),bytes.size(),&info) != VP8_STATUS_OK || info.has_animation)
             throw std::runtime_error("Expected a static WebP texture");
         image.allocate(info.width, info.height, limit);
         if (!WebPDecodeRGBAInto(bytes.data(),bytes.size(),image.rgba.data(),image.rgba.size(),image.width*4))
             throw std::runtime_error("Cannot decode WebP");
+#endif
     } else if (bytes[0] == '#' && bytes[1] == '?') image = radiance(bytes,limit);
     else if (bytes[0] == 137 && bytes[1] == 'P') image = decodePng(bytes, limit);
     else if (bytes[0] == 255 && bytes[1] == 216) image = decodeJpeg(bytes, limit);

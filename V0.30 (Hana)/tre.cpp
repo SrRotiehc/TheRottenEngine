@@ -31,8 +31,23 @@
 namespace py = nanobind;
 
 #include <SDL2/SDL.h>
+#ifdef TRE_WEB_EXPERIMENT
+#include "src/WebGLBridge.h"
+#else
 #include <SDL2/SDL_opengl.h>
+#endif
 #include "src/InputDevices.h"
+#ifdef TRE_WEB_EXPERIMENT
+namespace blue::audioInput {
+inline void shutdown(){}
+inline void bind(py::module_& m){
+    m.def("audioInputDevices",[](){throw std::runtime_error("TRE WebGL experiment does not support microphone input");});
+    m.def("openAudioInput",[](py::args,py::kwargs){throw std::runtime_error("TRE WebGL experiment does not support microphone input");});
+}
+}
+#else
+#include "src/AudioInput.h"
+#endif
 #include <iostream>
 #include <string>
 #include <tuple>
@@ -50,7 +65,11 @@ namespace py = nanobind;
 // See src/Shaders.h for the camera and reflective shadow passes.
 //OpenGL functions that SDL_opengl.h only declares as types (buffers, VAOs and shaders are OpenGL 2.0/3.0).
 //They are asked to the driver with SDL_GL_GetProcAddress once the context exists and are called like gl.GenBuffers(...)
+#ifdef TRE_WEB_EXPERIMENT
+using ActiveTextureFn=void (*)(GLenum);
+#else
 using ActiveTextureFn=void (APIENTRY *)(GLenum);
+#endif
 #define GL_FUNCTION_LIST(X) \
     X(PFNGLGENQUERIESPROC,GenQueries) \
     X(PFNGLDELETEQUERIESPROC,DeleteQueries) \
@@ -115,6 +134,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(BlendFunc) \
     X(Clear) \
     X(ClearColor) \
+    X(CopyTexSubImage2D) \
     X(DeleteTextures) \
     X(DepthFunc) \
     X(DepthMask) \
@@ -161,11 +181,19 @@ void loadGLFunctions(){
     TRE_CORE_GL_FUNCTIONS(X)
 #undef X
 #endif
+#ifdef TRE_WEB_EXPERIMENT
+#define X(type,name) gl.name=::gl##name;
+#else
 #define X(type,name) gl.name=reinterpret_cast<type>(SDL_GL_GetProcAddress("gl" #name)); if (!gl.name) missing+=" gl" #name;
+#endif
     GL_FUNCTION_LIST(X)
 #undef X
+#ifdef TRE_WEB_EXPERIMENT
+    gl.GetQueryObjectui64v=nullptr;
+#else
     gl.GetQueryObjectui64v=reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(
         SDL_GL_GetProcAddress("glGetQueryObjectui64v"));
+#endif
     if (!missing.empty()) throw std::runtime_error("TRE start() requires OpenGL 3.3 core. "
         "Install a compatible graphics driver or choose another GPU before start(). Missing:"+missing);
 }
@@ -175,6 +203,7 @@ void loadGLFunctions(){
 #define glBlendFunc ::gl.CoreBlendFunc
 #define glClear ::gl.CoreClear
 #define glClearColor ::gl.CoreClearColor
+#define glCopyTexSubImage2D ::gl.CoreCopyTexSubImage2D
 #define glDeleteTextures ::gl.CoreDeleteTextures
 #define glDepthFunc ::gl.CoreDepthFunc
 #define glDepthMask ::gl.CoreDepthMask
@@ -305,7 +334,11 @@ struct LodList;
 bool defaultCast=true,sortMaterials=false;
 std::optional<bool> defaultAlpha;
 blue::StallTrace stallTrace;
+#ifdef TRE_WEB_EXPERIMENT
+bool gpuSkinning=false,instancing=true,hudBatching=false;
+#else
 bool gpuSkinning=true,instancing=true,hudBatching=false;
+#endif
 std::size_t maxSkinSlots=0;
 GLuint modelStream=0,hudStream=0;
 struct Model_set : phys::Transform {
@@ -345,6 +378,11 @@ int w_y=800;
 SDL_Window* g_window=nullptr;
 SDL_GLContext g_context=nullptr;
 bool offscreenCaptureActive=false,offscreenAlphaCapture=false;
+bool offscreenOnly=false;
+void requirePresentedWindow(const char* operation){
+    if(offscreenOnly)
+        throw std::runtime_error(std::string("TRE ")+operation+" is not available in startOffscreen() mode.");
+}
 void requireWindowView(const char* operation){
     if(offscreenCaptureActive)
         throw std::runtime_error(std::string("TRE ")+operation+" is not available during offscreen capture.");
@@ -683,6 +721,10 @@ struct Pipeline{
 
     static GLuint compile(GLenum type,const char* source){
         GLuint shader=gl.CreateShader(type);
+#ifdef TRE_WEB_EXPERIMENT
+        auto converted=webShader(source);
+        source=converted.c_str();
+#endif
         gl.ShaderSource(shader,1,&source,nullptr);
         gl.CompileShader(shader);
         GLint ok=0;
@@ -1075,7 +1117,17 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
 #include "src/Textures.h"
 #include "src/TextureFormats.h"
 #include "src/Text.h"
+#ifdef TRE_WEB_EXPERIMENT
+namespace media {
+std::vector<Canvas*> videos;
+void bind(py::module_& m){
+    m.def("loadVideo",[](py::args,py::kwargs){throw std::runtime_error("TRE WebGL experiment does not support video");});
+    m.def("loadAnimation",[](py::args,py::kwargs){throw std::runtime_error("TRE WebGL experiment does not support video");});
+}
+}
+#else
 #include "src/Media.h"
+#endif
 
 void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap,
                      bool* binaryAlpha=nullptr) {
@@ -1881,6 +1933,7 @@ float scaleFactor(float s){
 
 //A model that python holds. Its texture is freed when python releases it or when the engine quits
 phys::World physicsWorld;
+std::uint64_t nextModelQueryOrder=0;
 bool physicsAuto=true, physicsStepped=false;
 
 // Only static geometry needs a one-time readback, on its first edit or clip.
@@ -1937,6 +1990,7 @@ class Model:public std::enable_shared_from_this<Model>{
 public:
     std::optional<ObjectLight> lamp;
     bool registered=false;
+    std::uint64_t queryOrder=0;
     std::weak_ptr<ModelGroup> owner;
     Model_set data;
     std::optional<Attachment> link;
@@ -2048,7 +2102,7 @@ public:
         return *player;
     }
     phys::Bounds bounds() const {
-        if(sphereOptions && sphereOptions->full()){
+        if(sphereOptions && sphereOptions->full() && (!player || !player->meshModified())){
             double d=sphereOptions->radius*2;
             return {{},{d,d,d}};
         }
@@ -2173,6 +2227,7 @@ public:
         bool sphere=collider=="sphere" || (collider=="auto" && sphereMesh);
         auto next=std::make_unique<phys::Body>(data,bounds,type,sphere,mass,gravity,friction,restitution,sensor);
         next->capsule=collider=="capsule";
+        next->queryOwner=this;next->queryOrder=queryOrder;
         (void)phys::Shape(*next);
         physicsWorld.attach(*next);
         autoSize=!size;
@@ -2442,6 +2497,7 @@ void requireGL(){
 
 #include "src/CameraPass.h"
 #include "src/Offscreen.h"
+#include "src/Volume.h"
 
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
 void applyProjection(){
@@ -2467,12 +2523,17 @@ std::chrono::steady_clock::time_point g_nextFrame=std::chrono::steady_clock::now
 
 //Vsync only in the default mode: with a limit (or no limit) it is off, so the limit can be above the monitor refresh rate
 void applyFrameSettings(){
-    if (g_context) SDL_GL_SetSwapInterval(g_targetFps<0?1:0);
+#ifndef TRE_WEB_EXPERIMENT
+    if (g_context) SDL_GL_SetSwapInterval(!offscreenOnly && g_targetFps<0?1:0);
+#endif
     g_nextFrame=std::chrono::steady_clock::now();
 }
 
 //Waits so that frames do not start faster than g_targetFps (called after each flip)
 void limitFrameRate(){
+#ifdef TRE_WEB_EXPERIMENT
+    return;
+#endif
     if (g_targetFps<=0) return;
     using clock=std::chrono::steady_clock;
     g_nextFrame+=std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0/g_targetFps));
@@ -2507,7 +2568,10 @@ void setResolution(int width,int height) {
     requireGL();
     requireWindowView("setResolution()");
     if (g_frameStage==FrameStage::Drawing) throw std::runtime_error("Set resolution before drawing the frame");
-    if (!width && !height) sceneTarget.destroy();
+    if (!width && !height) {
+        if(offscreenOnly)throw py::value_error("TRE startOffscreen() requires a positive offscreen resolution.");
+        sceneTarget.destroy();
+    }
     else sceneTarget.resize(width,height,RenderTarget::Scene);
     effects::frame.stage=effects::Frame::Direct;
     updateWindowSize();
@@ -2590,10 +2654,58 @@ void verifyCameraLinks() {
             validateCameraTarget(entry.second.camera.link->target.lock());
 }
 
+void initVideo(const std::optional<std::string>& driver){
+    if(driver){
+#if defined(__linux__)
+        if(*driver!="offscreen")
+            throw py::value_error("TRE startOffscreen() driver must be None or 'offscreen'.");
+#else
+        throw py::value_error("TRE explicit offscreen SDL driver is supported on Linux only; use driver=None.");
+#endif
+        if(SDL_WasInit(SDL_INIT_VIDEO)){
+            const char* current=SDL_GetCurrentVideoDriver();
+            if(!current || *driver!=current)
+                throw std::runtime_error("TRE cannot switch an already initialized SDL video driver.");
+        }
+    }
+    int result=0;
+    std::string error;
+    if(driver && !SDL_WasInit(SDL_INIT_VIDEO)){
+        // An explicit caller choice, scoped to initialization only; never
+        // change the process environment or the default visible-start path.
+        const char* old=SDL_GetHint("SDL_VIDEODRIVER");
+        std::optional<std::string> saved;
+        if(old)saved=old;
+        if(SDL_SetHintWithPriority("SDL_VIDEODRIVER",driver->c_str(),SDL_HINT_OVERRIDE)!=SDL_TRUE)
+            throw std::runtime_error("TRE could not select SDL offscreen video driver.");
+        result=SDL_Init(SDL_INIT_VIDEO);
+        if(result!=0)error=SDL_GetError();
+        SDL_ResetHint("SDL_VIDEODRIVER");
+        if(saved && (!SDL_GetHint("SDL_VIDEODRIVER") || *saved!=SDL_GetHint("SDL_VIDEODRIVER")))
+            SDL_SetHintWithPriority("SDL_VIDEODRIVER",saved->c_str(),SDL_HINT_OVERRIDE);
+    }else{
+        result=SDL_Init(SDL_INIT_VIDEO);
+        if(result!=0)error=SDL_GetError();
+    }
+    if(result!=0)
+        throw std::runtime_error("TRE start() could not initialize video. Check the display driver. SDL reports: "+error);
+    if(driver){
+        const char* current=SDL_GetCurrentVideoDriver();
+        if(!current || *driver!=current){
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            throw std::runtime_error("TRE requested SDL offscreen driver was not selected.");
+        }
+    }
+}
+
 void openVideo(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
-                bool bordered=true,int refresh=0){
+                bool bordered=true,int refresh=0,bool hidden=false,
+                const std::optional<std::string>& driver={}){
     if (g_glAlive) throw std::runtime_error("TRE start() already has an active window. Use tre.windowSize() to resize it or call tre.quit() before reopening.");
+#ifdef TRE_WEB_EXPERIMENT
+    if(hidden || driver)throw py::value_error("TRE WebGL experiment requires a browser canvas, not a native offscreen driver.");
+#endif
     lighting=blue::Lighting::read("lighting.txt",true);
     w_x=width; w_y=height;
     if (mode!="exclusive" || width || height) blue::Window::validate({width,height});
@@ -2606,28 +2718,40 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
 #if defined(SDL_MAIN_HANDLED)
     SDL_SetMainReady();
 #endif
-    if (SDL_Init(SDL_INIT_VIDEO)!=0) throw std::runtime_error(std::string("TRE start() could not initialize video. Check the display driver. SDL reports: ")+SDL_GetError());
+    initVideo(driver);
+    offscreenOnly=hidden;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
+#ifdef TRE_WEB_EXPERIMENT
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24); //Depth buffer for 3D
 
     try{
         blue::openGpuLibrary();
-        blue::Window::bounds(monitor);
+        if(!hidden)blue::Window::bounds(monitor);
         if (mode=="exclusive" && !width && !height) {
             auto desktop=blue::Window::select(monitor,{});
             w_x=desktop.w;
             w_y=desktop.h;
         }
-        auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
-        g_window=SDL_CreateWindow(title.c_str(),center,center,w_x,w_y,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN|
+        auto center=hidden?SDL_WINDOWPOS_UNDEFINED:SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
+        g_window=SDL_CreateWindow(title.c_str(),center,center,w_x,w_y,SDL_WINDOW_OPENGL|
+                                 (hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN)|
                                  (resizable?SDL_WINDOW_RESIZABLE:0)|(bordered?0:SDL_WINDOW_BORDERLESS)|
                                  (maximized?SDL_WINDOW_MAXIMIZED:0));
         if (!g_window) throw std::runtime_error(std::string("TRE start() could not open the requested window. Check the monitor, resolution and OpenGL 3.3 core driver. SDL reports: ")+SDL_GetError());
         win.handle=g_window;
-        setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
-        win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
+        if(!hidden){
+#ifndef TRE_WEB_EXPERIMENT
+            setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
+#endif
+            win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
+        }else if(!(SDL_GetWindowFlags(g_window)&SDL_WINDOW_HIDDEN))
+            throw std::runtime_error("TRE could not establish a hidden SDL window.");
         g_context=SDL_GL_CreateContext(g_window);
         if (!g_context) throw std::runtime_error(std::string("TRE start() requires OpenGL 3.3 core. Install the graphics driver or select another GPU. SDL reports: ")+SDL_GetError());
         applyFrameSettings(); //Vsync, unless setFPS was used
@@ -2642,10 +2766,20 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         g_hudBatch.build(true);
         makeHudQuad();
         imageSamplers.create();
+#ifdef TRE_WEB_EXPERIMENT
+        gpuSkinning=false;
+        maxSkinSlots=0;
+#else
         maxSkinSlots=std::size_t(glCaps.textureBufferSize)/6;
+#endif
         gl.GenBuffers(1,&modelStream);
         gl.GenBuffers(1,&hudStream);
+        if(hidden)sceneTarget.resize(width,height,RenderTarget::Scene);
     }catch(...){
+        sceneTarget.destroy();
+        if(modelStream)gl.DeleteBuffers(1,&modelStream);
+        if(hudStream)gl.DeleteBuffers(1,&hudStream);
+        modelStream=hudStream=0;
         imageSamplers.destroy();
         destroyMesh(g_hudQuad);
         g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
@@ -2653,6 +2787,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         destroyWindow();
         blue::closeGpuLibrary();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        offscreenOnly=false;
         throw;
     }
     updateWindowSize(); //the real size of the window
@@ -2660,13 +2795,15 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
 
     g_glAlive=true;
     applyProjection();
+    if(hidden)bindScene();
     windows::start();
 }
 
 void engineInit(int width,int height,const std::string& title,bool resizable,
                 const std::string& mode="windowed",int monitor=0,bool maximized=false,
-                bool bordered=true,int refresh=0) {
-    auto open=[&]{ openVideo(width,height,title,resizable,mode,monitor,maximized,bordered,refresh); };
+                bool bordered=true,int refresh=0,bool hidden=false,
+                const std::optional<std::string>& driver={}) {
+    auto open=[&]{ openVideo(width,height,title,resizable,mode,monitor,maximized,bordered,refresh,hidden,driver); };
     try { open(); }
     catch (const std::runtime_error& error) {
         // Only retry failed video setup. Never mask invalid arguments or an active context.
@@ -2690,6 +2827,7 @@ void engineQuit(){
     g_camera.zoom=1;
     effects::shutdown();
     releaseAlphaCaptureProgram();
+    volume::shutdown();
     scene.clear();
     for(auto& layer:layers)layer.clear();
     metrics::clock.shutdown(); ++metrics::epoch;
@@ -2697,7 +2835,11 @@ void engineQuit(){
     resetHudMaskBatch();
     instanceData.clear();
     stats=lastStats={};
+#ifdef TRE_WEB_EXPERIMENT
+    gpuSkinning=false;instancing=true;
+#else
     gpuSkinning=instancing=true;
+#endif
     hudBatching=false;
     hudTexture=hudSampler=0;
     smoothing=true;
@@ -2724,6 +2866,7 @@ void engineQuit(){
     hudShaders.clear();
     for (auto* item:canvases) item->unload();
     spatial::active.reset();
+    blue::audioInput::shutdown();
     blue::audio::shutdown();
     hudPhysics::reset();
     g_hudsPruneAt=64;
@@ -2731,6 +2874,7 @@ void engineQuit(){
     g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
     g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
     g_glAlive=false;
+    offscreenOnly=false;
     g_frameStage=FrameStage::Pending;
     win={};
     if (g_window) {
@@ -2742,6 +2886,7 @@ void engineQuit(){
 
 void toggleFullscreen(){
     requireWindowView("toggleFullscreen()");
+    requirePresentedWindow("toggleFullscreen()");
     win.toggle();
     updateWindowSize();
 }
@@ -2755,6 +2900,12 @@ void pollEvents(FrameInput* input, py::list* raw) {
     };
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        if(offscreenOnly && (event.type==SDL_KEYDOWN || event.type==SDL_KEYUP ||
+            event.type==SDL_TEXTINPUT || event.type==SDL_TEXTEDITING ||
+            event.type==SDL_MOUSEMOTION || event.type==SDL_MOUSEBUTTONDOWN ||
+            event.type==SDL_MOUSEBUTTONUP || event.type==SDL_MOUSEWHEEL ||
+            event.type==SDL_FINGERDOWN || event.type==SDL_FINGERUP || event.type==SDL_FINGERMOTION))
+            continue;
         if (blue::inputDevices::event(event)) continue;
         Uint32 native=0;
         switch (event.type) {
@@ -2869,7 +3020,7 @@ int mouseButton(const py::object& button) {
 //True while the key with this SDL scancode is held down
 bool engineKeyHeld(int scancode){
     requireGL();
-    if (scancode<=0 || scancode>=SDL_NUM_SCANCODES) return false;
+    if (offscreenOnly || scancode<=0 || scancode>=SDL_NUM_SCANCODES) return false;
     if (windows::all.size()>1 && SDL_GetKeyboardFocus()!=g_window) return false;
     return SDL_GetKeyboardState(NULL)[scancode]!=0;
 }
@@ -2890,13 +3041,14 @@ int keyCode(const std::string& name) {
 
 bool engineMouseHeld(int button){
     requireGL();
-    if (button<1 || button>5) return false;
+    if (offscreenOnly || button<1 || button>5) return false;
     if (windows::all.size()>1 && SDL_GetMouseFocus()!=g_window) return false;
     return (SDL_GetMouseState(nullptr,nullptr)&SDL_BUTTON(button))!=0;
 }
 
 std::tuple<int,int> engineMousePosXY(){
     requireGL();
+    if(offscreenOnly)return std::make_tuple(0,0);
     if (centerLock.owns(g_window)) return std::make_tuple(w_x/2,w_y/2);
     int x=0,y=0;
     if (windows::all.size()>1 && SDL_GetMouseFocus()!=g_window) {
@@ -2913,9 +3065,10 @@ std::tuple<int,int> engineMousePosXY(){
     return std::make_tuple(x,y);
 }
 
-bool engineMouseCaptured(){ requireGL(); return SDL_GetRelativeMouseMode()==SDL_TRUE; }
+bool engineMouseCaptured(){ requireGL(); return !offscreenOnly && SDL_GetRelativeMouseMode()==SDL_TRUE; }
 void engineSetMouseCapture(bool on) {
     requireGL();
+    if(offscreenOnly){if(on)requirePresentedWindow("setMouseCap()"); return;}
     if (!on || !centerLock.owns(g_window)) centerLock.release();
     if (engineMouseCaptured()!=on)
         blue::Window::check(SDL_SetRelativeMouseMode(on?SDL_TRUE:SDL_FALSE));
@@ -2925,12 +3078,14 @@ void engineSetMouseCapture(bool on) {
 }
 void engineSetMouseGrab(bool on) {
     requireGL();
+    if(offscreenOnly){if(on)requirePresentedWindow("setMouseGrab()"); return;}
     centerLock.release();
     if (engineMouseCaptured()) blue::Window::check(SDL_SetRelativeMouseMode(SDL_FALSE));
     SDL_SetWindowMouseGrab(g_window,on?SDL_TRUE:SDL_FALSE);
 }
 void engineSetMouseLock(bool on,std::optional<bool> restore) {
     requireGL();
+    if(offscreenOnly){if(on)requirePresentedWindow("setMouseLock()"); return;}
     if (on) centerLock.enable(g_window);
     else centerLock.release(restore);
 }
@@ -2955,7 +3110,7 @@ void engineFlip(){
     clearFrame(); //a frame where nothing was drawn still shows the window color
     finishLayers();
     effects::finish();
-    windows::presentOthers();
+    if(!offscreenOnly)windows::presentOthers();
     metrics::clock.finish();
     stats.collisionChecks=phys::collisionChecks;
     phys::collisionChecks=0;
@@ -2963,7 +3118,7 @@ void engineFlip(){
     stats={};
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Present);
-        presentScene(smoothing);
+        if(!offscreenOnly)presentScene(smoothing);
     }
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Flush);
@@ -2971,7 +3126,7 @@ void engineFlip(){
     }
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Swap);
-        SDL_GL_SwapWindow(g_window);
+        if(!offscreenOnly)SDL_GL_SwapWindow(g_window);
     }
     g_frameStage=FrameStage::Pending;
     {
@@ -2996,6 +3151,9 @@ void engineSetFPS(const py::object& fps){
         using Clock=std::chrono::steady_clock;
         if (value>0 && 1.0/value>=std::chrono::duration<double>(Clock::duration::max()/2).count())
             throw py::value_error("Frame interval exceeds the clock range");
+#ifdef TRE_WEB_EXPERIMENT
+        if(value>0)throw py::value_error("TRE WebGL uses browser requestAnimationFrame scheduling; explicit native FPS caps are unavailable.");
+#endif
         g_targetFps=value;
     }
     applyFrameSettings();
@@ -3124,6 +3282,7 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
         for (auto& batch:material.batches) batch.normalMap=material.textures.back();
     }
     forgetReleasedModels();
+    md->queryOrder=nextModelQueryOrder++;
     g_models.push_back(md);
     return md;
 }
@@ -3148,12 +3307,14 @@ std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<
     data.mesh=uploadModelMesh(font->extrude(text,depth),"3D text");
     data.material->batches.push_back({0,static_cast<std::uint32_t>(data.mesh->indexCount),0,{1,1,1,1}});
     forgetReleasedModels();
+    md->queryOrder=nextModelQueryOrder++;
     g_models.push_back(md);
     return md;
 }
 
 #include "src/GeometrySwap.h"
 #include "src/MeshEditBinding.h"
+#include "src/MeshDeformBinding.h"
 
 // Independent transforms and animation clocks. Static geometry and textures
 // stay shared. syncPose() already makes vertex buffers private on first edit.
@@ -3175,6 +3336,7 @@ std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state,st
     }
     if(!copy->registered){
         forgetReleasedModels();
+        copy->queryOrder=nextModelQueryOrder++;
         g_models.push_back(copy);
         copy->registered=true;
     }
@@ -3230,6 +3392,7 @@ std::uint64_t simulationFrame=1;
 #include "src/RenderControls.h"
 #include "src/LightBinding.h"
 #include "src/MaterialBinding.h"
+#include "src/LiquidSurface.h"
 void resetGroups() { clips2D.clear(); rules.clear(); listeners.clear(); staticSets.clear(); emitters.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
 
 // Validate both parameters before committing either one.
@@ -3341,6 +3504,20 @@ NB_MODULE(tre,m){
     }, py::arg("width").none()=py::none(), py::arg("height").none()=py::none(), py::arg("title")="TheRottenEngine", py::arg("resizable")=false,
        py::arg("mode")="windowed",py::arg("monitor")=0,py::arg("maximized")=false,
        py::arg("bordered")=true,py::arg("refresh")=0);
+    m.def("startOffscreen",[](int width,int height,const std::optional<std::string>& driver){
+        blue::Window::validate({width,height});
+        engineInit(width,height,"TheRottenEngine (offscreen)",false,"windowed",0,false,true,0,true,driver);
+        resources::graphics=std::this_thread::get_id();
+        frame={};
+        updateFrame(true);
+        stallTrace.start();
+    },py::arg("width")=1280,py::arg("height")=720,py::kw_only(),py::arg("driver").none()=py::none());
+    m.def("isOffscreen",[](){return g_glAlive && offscreenOnly;});
+    m.def("windowVisible",[](){
+        requireGL();
+        auto flags=SDL_GetWindowFlags(g_window);
+        return (flags&SDL_WINDOW_SHOWN)!=0 && (flags&SDL_WINDOW_HIDDEN)==0;
+    });
     py::class_<Canvas>(m,"TextureSource")
         .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
         .def("textureFormat",[](Canvas& c){
@@ -3383,6 +3560,7 @@ NB_MODULE(tre,m){
     m.def("stop", []() { requireWindowView("stop()"); frame.stopped = true; });
     m.def("running", []() { return g_glAlive && !frame.stopped; });
     bindParticles(m);
+    bindLiquid(m);
     bindQueries(m);
     m.def("pause",[](bool on){paused=on;frame.delta=on?0:rawDelta*timeScale;},py::arg("on")=true);
     m.def("isPaused",[](){return paused;});
@@ -3470,8 +3648,13 @@ NB_MODULE(tre,m){
           "Retarget one playing or paused sound. None restores normal stereo.");
     bindSoundControls<audio::Sound>(m);
     bindSoundControls<audio::Playback>(m);
+    m.def("setSoundPitch",&audio::setSoundPitch,py::arg("playback"),py::arg("pitch")=1.0,
+          "Change one voice's playback speed/pitch (0.25..4) without restarting.");
+    m.def("setSoundDistortion",&audio::setSoundDistortion,py::arg("playback"),py::arg("amount")=0.0,
+          "Apply per-voice soft saturation (0..1) before spatial pan and volume.");
     m.def("stopAllSounds", &audio::stopAllSounds);
     m.def("setMasterVolume", &audio::setMasterVolume, py::arg("volume"));
+    blue::audioInput::bind(m);
     m.def("getMasterVolume", &audio::getMasterVolume);
 
     // Low-level entry points kept for existing games.
@@ -3502,12 +3685,19 @@ NB_MODULE(tre,m){
         finishLayers();
         effects::finish();
     });
+    m.def("renderVolume",&volume::draw,py::arg("pos"),py::arg("size")=phys::Vec{4,4,4},
+        py::arg("color")=Color{255,255,255},py::kw_only(),py::arg("density")=.8f,
+        py::arg("noise")=.65f,py::arg("steps")=48,py::arg("offset")=phys::Vec{0,0,0},
+        "Ray-march a bounded cloud after opaque geometry and before HUD.");
     m.def("setInstancing",[](bool on){
         requireGL();
         if (on!=instancing) { flushScene(); instancing=on; }
     },py::arg("on"));
     m.def("setGpuSkinning",[](bool on){
         requireGL();
+#ifdef TRE_WEB_EXPERIMENT
+        if(on)throw py::value_error("TRE WebGL experiment uses CPU skinning.");
+#endif
         if (gpuSkinning==on) return;
         gpuSkinning=on;
         for (const auto& weak:g_models) if (auto m=weak.lock())
@@ -3564,7 +3754,7 @@ NB_MODULE(tre,m){
     });
     m.def("windowMode",[](){ requireGL(); return win.mode; });
     m.def("windowMode",[](const std::string& mode, int width, int height, int refresh){
-        requireGL(); requireWindowView("windowMode()");
+        requireGL(); requireWindowView("windowMode()"); requirePresentedWindow("windowMode()");
         win.change(mode,{width,height,refresh});
         updateWindowSize();
     },py::arg("mode"),py::arg("width")=0,py::arg("height")=0,py::arg("refresh")=0);
@@ -3635,18 +3825,18 @@ NB_MODULE(tre,m){
         blue::Window::check(SDL_SetWindowOpacity(g_window,float(value)));
     },py::arg("value"));
     m.def("windowAlwaysOnTop",[](bool on){
-        requireGL(); requireWindowView("windowAlwaysOnTop()"); SDL_SetWindowAlwaysOnTop(g_window,SDL_bool(on));
+        requireGL(); requireWindowView("windowAlwaysOnTop()"); requirePresentedWindow("windowAlwaysOnTop()"); SDL_SetWindowAlwaysOnTop(g_window,SDL_bool(on));
     },py::arg("on"));
     m.def("windowIcon",[](const std::string& path){
         requireGL(); requireWindowView("windowIcon()");
         setWindowIcon(blue::loadImage(path,4096));
     },py::arg("path"));
-    m.def("windowMaximize",[](){ requireGL(); requireWindowView("windowMaximize()"); win.windowed(); SDL_MaximizeWindow(g_window); updateWindowSize(); });
-    m.def("windowMinimize",[](){ requireGL(); requireWindowView("windowMinimize()"); SDL_MinimizeWindow(g_window); });
-    m.def("windowRestore",[](){ requireGL(); requireWindowView("windowRestore()"); SDL_RestoreWindow(g_window); updateWindowSize(); });
-    m.def("windowShow",[](){ requireGL(); requireWindowView("windowShow()"); SDL_ShowWindow(g_window); });
+    m.def("windowMaximize",[](){ requireGL(); requireWindowView("windowMaximize()"); requirePresentedWindow("windowMaximize()"); win.windowed(); SDL_MaximizeWindow(g_window); updateWindowSize(); });
+    m.def("windowMinimize",[](){ requireGL(); requireWindowView("windowMinimize()"); requirePresentedWindow("windowMinimize()"); SDL_MinimizeWindow(g_window); });
+    m.def("windowRestore",[](){ requireGL(); requireWindowView("windowRestore()"); requirePresentedWindow("windowRestore()"); SDL_RestoreWindow(g_window); updateWindowSize(); });
+    m.def("windowShow",[](){ requireGL(); requireWindowView("windowShow()"); requirePresentedWindow("windowShow()"); SDL_ShowWindow(g_window); });
     m.def("windowHide",[](){ requireGL(); requireWindowView("windowHide()"); SDL_HideWindow(g_window); });
-    m.def("windowFocus",[](){ requireGL(); requireWindowView("windowFocus()"); SDL_RaiseWindow(g_window); });
+    m.def("windowFocus",[](){ requireGL(); requireWindowView("windowFocus()"); requirePresentedWindow("windowFocus()"); SDL_RaiseWindow(g_window); });
     m.def("windowTitle",[](const std::string& t){ requireGL(); requireWindowView("windowTitle()"); SDL_SetWindowTitle(g_window,t.c_str()); });
     m.def("windowColor",&engineWindowColor,py::arg("color")=std::make_tuple(0.0,0.0,0.0),
           "windowColor((r,g,b)): color of the window background (0-255); the screen is cleared with it automatically");
@@ -3658,7 +3848,12 @@ NB_MODULE(tre,m){
 
     //Render settings
     m.def("setShade",[](std::array<double,3> c){ finiteValues(c); for (int i=0; i<3; i++) g_shade[i]=(float)(c[i]*mul_color); },py::arg("color"));
-    m.def("setWireframe",[](bool on){ g_wireframe=on; },py::arg("on"));
+    m.def("setWireframe",[](bool on){
+#ifdef TRE_WEB_EXPERIMENT
+        if(on)throw py::value_error("TRE WebGL2 wireframe rendering is not implemented.");
+#endif
+        g_wireframe=on;
+    },py::arg("on"));
 
     m.def("keyDown", [](const std::string& key) { return engineKeyHeld(keyCode(key)); }, py::arg("key"));
     m.def("keyPressed", [](const std::string& key) { return frame.input.keys.test(keyCode(key)); }, py::arg("key"));
@@ -3692,8 +3887,8 @@ NB_MODULE(tre,m){
     m.def("setMouseGrab",&engineSetMouseGrab,py::arg("on"));
     m.def("setMouseLock",&engineSetMouseLock,py::arg("on"),py::arg("restore").none()=py::none(),
           "Confine the mouse to the current window center. On release, restore=True returns to the saved position; restore=False leaves the cursor at the center, both free where supported.");
-    m.def("mouseLock",[](){ requireGL(); return centerLock.owns(g_window); });
-    m.def("mouseGrab",[](){ requireGL(); return SDL_GetWindowMouseGrab(g_window)==SDL_TRUE; });
+    m.def("mouseLock",[](){ requireGL(); return !offscreenOnly && centerLock.owns(g_window); });
+    m.def("mouseGrab",[](){ requireGL(); return !offscreenOnly && SDL_GetWindowMouseGrab(g_window)==SDL_TRUE; });
 
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
@@ -3764,6 +3959,7 @@ NB_MODULE(tre,m){
     bindLights(modelClass);
     bindMaterials(modelClass);
     bindMeshEdit(modelClass);
+    bindMeshDeform(modelClass);
     modelClass.def("replaceMesh",&replaceModelMesh,py::arg("source"),py::arg("keepMaterial")=true,
         "Share static geometry from a loaded model, retaining the receiving object and physics.");
     modelClass.def("reshapeSphere",[](Model& model,std::optional<double> radius,std::optional<int> segments,

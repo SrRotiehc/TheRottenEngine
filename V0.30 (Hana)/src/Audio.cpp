@@ -3,18 +3,26 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <stdexcept>
 
 namespace blue::audio {
 namespace {
 constexpr unsigned outputRate = 48000;
+// Fixed-point ratio preserves the old integer resampling exactly at pitch=1
+// and permits smoothly positioned fractional samples when changing pitch.
+// The decoded PCM size cap keeps frames*cursorUnit well within uint64_t.
+constexpr unsigned pitchScale = 4096;
+constexpr std::uint64_t cursorUnit = std::uint64_t(outputRate)*pitchScale;
 struct Voice {
     Samples clip;
     std::uint64_t id = 0;
-    std::uint64_t cursor = 0; // input frames in units of 1 / outputRate
+    std::uint64_t cursor = 0; // input frames in units of 1 / cursorUnit
     float gain = 1;
     bool loop = false, paused = false;
     Balance current{}, target{};
+    unsigned pitch = pitchScale;
+    float distortion=0, currentDistortion=0;
 
     bool matches(Target t) const {
         return id && (id == t.id || clip.get() == t.clip);
@@ -63,17 +71,21 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
         if (!v.id || v.paused) continue;
         const Clip& c = *v.clip;
         const auto frames = c.frames();
-        const auto end = std::uint64_t(frames) * outputRate;
+        const auto end = std::uint64_t(frames) * cursorUnit;
+        const auto advance = std::uint64_t(c.rate)*v.pitch;
         const float gain = static_cast<float>(master * v.gain);
         const Balance from=v.current, to=v.target;
         v.current=to;
+        const float fromDistortion=v.currentDistortion, toDistortion=v.distortion;
+        v.currentDistortion=toDistortion;
+        const bool clean=fromDistortion==0 && toDistortion==0;
         if (gain==0 || (from.silent() && to.silent())) {
             // A muted voice still advances and finishes on the same frame.
-            v.cursor+=(count/2)*c.rate;
+            v.cursor+=(count/2)*advance;
             if (v.cursor>=end) {
                 if (v.loop) v.cursor%=end;
                 else {
-                    v.cursor=((end+c.rate-1)/c.rate)*c.rate;
+                    v.cursor=end;
                     v.id=0;
                     pending.store(true,std::memory_order_relaxed);
                 }
@@ -97,9 +109,9 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
             dst[0]+=gain*(stereo*l+mono*(from.left+t*(to.left-from.left)));
             dst[1]+=gain*(stereo*r+mono*(from.right+t*(to.right-from.right)));
         };
-        if (c.rate==outputRate) {
+        if (c.rate==outputRate && v.pitch==pitchScale && v.cursor%cursorUnit==0 && clean) {
             // No resampling. Work on contiguous spans up to the loop boundary.
-            std::size_t pos=v.cursor/outputRate;
+            std::size_t pos=v.cursor/cursorUnit;
             for (std::size_t i=0;i<count/2;) {
                 auto n=std::min(frames-pos,count/2-i);
                 auto* dst=out+2*i;
@@ -127,22 +139,35 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
                     }
                 }
             }
-            v.cursor=std::uint64_t(pos)*outputRate;
+            v.cursor=std::uint64_t(pos)*cursorUnit;
             continue;
         }
         for (std::size_t i = 0; i + 1 < count; i += 2) {
-            const auto frame = v.cursor / outputRate;
+            const auto frame = v.cursor / cursorUnit;
             const auto next = frame + 1 < frames ? frame + 1 : (v.loop ? 0 : frame);
-            const float t = float(v.cursor % outputRate) / outputRate;
+            const float t = float(v.cursor % cursorUnit) / cursorUnit;
             const float* a = &c.samples[frame * c.channels];
             const float* b = &c.samples[next * c.channels];
             const auto right = c.channels - 1; // duplicate mono to both outputs
-            const float l=a[0]+t*(b[0]-a[0]), r=a[right]+t*(b[right]-a[right]);
+            float l=a[0]+t*(b[0]-a[0]), r=a[right]+t*(b[right]-a[right]);
+            if (!clean) {
+                // Saturate each original channel before gain and spatial pan.
+                // The rational soft clip is bounded, monotone, continuously
+                // variable and inexpensive compared with tanh in a callback.
+                // Ramp amount across one callback buffer to avoid a hard jump.
+                const float progress=float(i+2)/float(count);
+                const float drive=8.f*(fromDistortion+progress*(toDistortion-fromDistortion));
+                auto saturate=[drive](float x) {
+                    x=std::clamp(x,-1.f,1.f);
+                    return x*(1.f+drive)/(1.f+drive*std::abs(x));
+                };
+                l=saturate(l); r=saturate(r);
+            }
             if (direct) {
                 out[i]+=gain*l;
                 out[i+1]+=gain*r;
             } else spatial(out+i,i/2,l,r);
-            v.cursor += c.rate;
+            v.cursor += advance;
             if (v.cursor >= end) {
                 if (v.loop) v.cursor %= end;
                 else {
@@ -249,6 +274,23 @@ void stopSound(Target t) {
 void setSoundVolume(Target t, double volume) {
     const float gain = static_cast<float>(checked(volume));
     forEach(t, [gain](Voice& v) { v.gain = gain; });
+}
+void setSoundPitch(Playback play, double pitch) {
+    if (!(pitch>=0.25 && pitch<=4))
+        throw std::invalid_argument("Pitch must be between 0.25 and 4.0");
+    const auto value=static_cast<unsigned>(std::lround(pitch*pitchScale));
+    Lock lock;
+    if (play.slot>=voices.size() || !play.id || voices[play.slot].id!=play.id)
+        throw std::runtime_error("TRE setSoundPitch() needs a playing or paused playback.");
+    voices[play.slot].pitch=value;
+}
+void setSoundDistortion(Playback play, double amount) {
+    if (!(amount>=0 && amount<=1))
+        throw std::invalid_argument("Distortion amount must be between 0.0 and 1.0");
+    Lock lock;
+    if (play.slot>=voices.size() || !play.id || voices[play.slot].id!=play.id)
+        throw std::runtime_error("TRE setSoundDistortion() needs a playing or paused playback.");
+    voices[play.slot].distortion=static_cast<float>(amount);
 }
 bool isSoundPlaying(Target t) {
     bool playing = false;
