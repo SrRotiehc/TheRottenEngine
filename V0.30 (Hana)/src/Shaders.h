@@ -12,7 +12,8 @@ layout(location=9) in mat3x4 iModelRows;
 layout(location=12) in mat3 iNormal;
 layout(location=15) in vec3 iShade;
 uniform mat4 uMVP, uModel, uNormal, uLightView;
-uniform bool uInstanced, uSkinned;
+uniform bool uInstanced, uSkinned, uStatic;
+uniform vec2 uUVBase,uUVScale;
 uniform samplerBuffer uPalette;
 uniform vec3 uShade;
 out vec2 vUV;
@@ -46,9 +47,11 @@ void main(){
     }
     if (uInstanced) {
         gl_Position=iClip*p;
+        if(uStatic)gl_Position=uMVP*gl_Position;
         vP=transpose(iModelRows)*p;
+        if(uStatic)vP+=uModel[3].xyz;
         vN=iNormal*n;
-        vShade=iShade;
+        vShade=uStatic?iShade*uShade:iShade;
     } else {
         gl_Position=uMVP*p;
         vP=(uModel*p).xyz;
@@ -60,7 +63,7 @@ void main(){
     // instead of letting z round to w for vertices near the far boundary.
     gl_Position.z=gl_Position.w-2.0*uDepthRange.x;
 #endif
-    vUV=vec2(aUV.x,1.0-aUV.y);
+    vUV=uUVBase+uUVScale*vec2(aUV.x,1.0-aUV.y);
     vLight=(uLightView*vec4(vP,1)).xyz;
 }
 )GLSL";

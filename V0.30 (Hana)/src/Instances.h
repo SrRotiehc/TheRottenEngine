@@ -14,12 +14,12 @@ void attribute(GLuint location,GLint count,GLsizei stride,std::size_t offset) {
                            reinterpret_cast<const void*>(offset));
     gl.VertexAttribDivisor(location,1);
 }
-void uploadInstances(Mesh& mesh) {
+void uploadInstances(Mesh& mesh,GLuint buffer=0) {
     gl.BindVertexArray(mesh.vao);
-    gl.BindBuffer(GL_ARRAY_BUFFER,modelStream);
-    gl.BufferData(GL_ARRAY_BUFFER,GLsizeiptr(instanceData.size()*sizeof(Instance)),
+    gl.BindBuffer(GL_ARRAY_BUFFER,buffer?buffer:modelStream);
+    if(!buffer)gl.BufferData(GL_ARRAY_BUFFER,GLsizeiptr(instanceData.size()*sizeof(Instance)),
                   instanceData.data(),GL_STREAM_DRAW);
-    if (!mesh.instanced) {
+    if (!mesh.instanced || buffer) {
         for (unsigned i=0;i<4;++i)
             attribute(5+i,4,sizeof(Instance),offsetof(Instance,clip)+i*4*sizeof(float));
         for (unsigned i=0;i<3;++i) {
@@ -27,11 +27,13 @@ void uploadInstances(Mesh& mesh) {
             attribute(12+i,3,sizeof(Instance),offsetof(Instance,normal)+i*3*sizeof(float));
         }
         attribute(15,3,sizeof(Instance),offsetof(Instance,rgb));
-        mesh.instanced=true;
+        mesh.instanced=!buffer;
     }
     gl.BindBuffer(GL_ARRAY_BUFFER,0);
 }
 bool compatible(const Model_set& a,const Model_set& b,bool light) {
+    if(a.uv!=b.uv || a.cutoff!=b.cutoff || a.additive!=b.additive || a.blend!=b.blend ||
+       a.opacity!=b.opacity || a.shadowQuality!=b.shadowQuality)return false;
     if (a.mesh!=b.mesh || a.transparent!=b.transparent || a.skin!=b.skin || b.material->batches.size()!=1) return false;
     if (!light && (a.lit!=b.lit || a.receiveShadow!=b.receiveShadow)) return false;
     const auto& x=a.material->batches.front();

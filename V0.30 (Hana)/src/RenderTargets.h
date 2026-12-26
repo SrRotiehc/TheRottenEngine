@@ -8,9 +8,9 @@ struct RenderTarget {
     int width=0,height=0;
     void destroy() {
         if (fbo) gl.DeleteFramebuffers(1,&fbo);
-        if (depth) glDeleteTextures(1,&depth);
-        if (color) glDeleteTextures(1,&color);
-        if (facing) glDeleteTextures(1,&facing);
+        if (depth) releaseTextures(1,&depth);
+        if (color) releaseTextures(1,&color);
+        if (facing) releaseTextures(1,&facing);
         *this={};
     }
     void bind() const {
@@ -41,6 +41,7 @@ struct RenderTarget {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
             glTexImage2D(GL_TEXTURE_2D,0,format,w,h,0,channels,
                          channels==GL_DEPTH_COMPONENT?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,nullptr);
+            metrics::bytes[texture]=size_t(w)*h*(channels==GL_RG?2:4);
             gl.FramebufferTexture2D(GL_FRAMEBUFFER,target,GL_TEXTURE_2D,texture,0);
         };
         if (requested!=BlurImage) attach(next.depth,GL_DEPTH_ATTACHMENT,GL_DEPTH_COMPONENT24,GL_DEPTH_COMPONENT);

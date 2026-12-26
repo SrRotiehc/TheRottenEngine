@@ -12,9 +12,22 @@ function(tre_audio_source repo revision filename digest)
         endif()
         return()
     endif()
-    file(DOWNLOAD "https://raw.githubusercontent.com/${repo}/${revision}/${filename}"
-        "${dest}.part" EXPECTED_HASH "SHA256=${digest}" TLS_VERIFY ON TIMEOUT 90)
-    file(RENAME "${dest}.part" "${dest}")
+    foreach(url IN ITEMS
+        "https://raw.githubusercontent.com/${repo}/${revision}/${filename}"
+        "https://cdn.jsdelivr.net/gh/${repo}@${revision}/${filename}"
+        "https://raw.githubusercontent.com/${repo}/${revision}/${filename}")
+        file(DOWNLOAD "${url}" "${dest}.part" STATUS result TLS_VERIFY ON TIMEOUT 90)
+        list(GET result 0 status)
+        if(status EQUAL 0)
+            file(SHA256 "${dest}.part" actual)
+            if(actual STREQUAL digest)
+                file(RENAME "${dest}.part" "${dest}")
+                return()
+            endif()
+        endif()
+        file(REMOVE "${dest}.part")
+    endforeach()
+    message(FATAL_ERROR "Could not retrieve and verify pinned decoder ${filename}")
 endfunction()
 
 set(dr_revision dfbebc36e7a17a0f9511798c1bd77d96f0e74413)

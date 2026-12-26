@@ -49,6 +49,12 @@ namespace py = nanobind;
 //They are asked to the driver with SDL_GL_GetProcAddress once the context exists and are called like gl.GenBuffers(...)
 using ActiveTextureFn=void (APIENTRY *)(GLenum);
 #define GL_FUNCTION_LIST(X) \
+    X(PFNGLGENQUERIESPROC,GenQueries) \
+    X(PFNGLDELETEQUERIESPROC,DeleteQueries) \
+    X(PFNGLBEGINQUERYPROC,BeginQuery) \
+    X(PFNGLENDQUERYPROC,EndQuery) \
+    X(PFNGLGETQUERYOBJECTUIVPROC,GetQueryObjectuiv) \
+    X(PFNGLGETQUERYOBJECTUI64VPROC,GetQueryObjectui64v) \
     X(ActiveTextureFn,ActiveTexture) \
     X(PFNGLDRAWELEMENTSINSTANCEDPROC,DrawElementsInstanced) \
     X(PFNGLVERTEXATTRIBDIVISORPROC,VertexAttribDivisor) \
@@ -201,7 +207,13 @@ struct RenderStats {
     std::uint64_t cameraPasses=0,draws3D=0,instancedDraws=0,instances=0,hudDraws=0,hudItems=0;
     std::uint64_t shadowPixels=0,shadowDraws=0;
     std::uint64_t gpuPoses=0,cpuPoses=0,poseBytes=0;
+    std::uint64_t visibleModels=0,culledModels=0,triangles=0,staticUploads=0,collisionChecks=0;
+    double cpuMs=0,gpuMs=0;
 } stats,lastStats;
+#include "src/Metrics.h"
+struct LodList;
+bool defaultCast=true,sortMaterials=false;
+std::optional<bool> defaultAlpha;
 blue::StallTrace stallTrace;
 bool gpuSkinning=true,instancing=true,hudBatching=false;
 std::size_t maxSkinSlots=0;
@@ -214,10 +226,18 @@ struct Model_set : phys::Transform {
     std::optional<bool> smooth;
     bool lit=true, castShadow=true, receiveShadow=true;
     bool transparent=false; //true = the alpha channel of the texture is used (transparent pixels), false = alpha is ignored
+    double distanceLimit=INFINITY,shadowLimit=INFINITY;
+    int shadowQuality=-1, facingMode=0;
+    float cutoff=-1,opacity=1;
+    bool additive=false,blend=false;
+    std::array<float,4> uv{0,0,1,1};
+    std::shared_ptr<LodList> lods;
+    std::shared_ptr<metrics::Occlusion> occlusion;
     bool blank=false;       //plane created with neither .obj nor texture: with transparent=true it is not drawn at all
 
 };
 
+struct LodList {std::vector<std::pair<double,Model_set>> levels;};
 //In case these ever changes
 const double pi_val=3.141592653589793;
 const double mul_color=0.003921569;
@@ -256,11 +276,11 @@ void GpuPose::upload(const anim::SkinBinding& layout) {
     pending=false;
 }
 GpuPose::~GpuPose() {
-    if (g_glAlive && texture) glDeleteTextures(1,&texture);
+    if (g_glAlive && texture) releaseTextures(1,&texture);
     if (g_glAlive && buffer) gl.DeleteBuffers(1,&buffer);
 }
 MaterialSet::~MaterialSet() {
-    if (g_glAlive && !textures.empty()) glDeleteTextures(GLsizei(textures.size()),textures.data());
+    if (g_glAlive && !textures.empty()) releaseTextures(GLsizei(textures.size()),textures.data());
 }
 
 //Clears the screen with the window color. The python script never has to do it: it happens by itself once per frame,
@@ -269,6 +289,7 @@ MaterialSet::~MaterialSet() {
 void clearFrame(){
     if (g_frameStage!=FrameStage::Pending) return;
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Clear);
+    metrics::clock.begin();
     effects::begin();
     bindScene();
     glClearColor((float)(g_windowColor[0]*mul_color),(float)(g_windowColor[1]*mul_color),(float)(g_windowColor[2]*mul_color),1.0f);
@@ -449,6 +470,7 @@ struct Camera{
     }
 };
 Camera g_camera;
+#include "src/Attachment.h"
 std::array<double,2> cameraShake{};
 
 // Angles are relative to the caller's local frame. Match camera controls
@@ -549,6 +571,7 @@ struct Pipeline{
     GLuint program=0;
     GLint uDepthRange=-1, uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
+    GLint uStatic=-1,uUVBase=-1,uUVScale=-1;
     GLint uInstanced=-1,uSkinned=-1,uShadowOffset=-1;
     GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSamples,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
 
@@ -601,6 +624,9 @@ struct Pipeline{
         program=makeProgram(vertex.c_str(),source.c_str());
         if (extended) uDepthRange=gl.GetUniformLocation(program,"uDepthRange");
 
+        uStatic=gl.GetUniformLocation(program,"uStatic");
+        uUVBase=gl.GetUniformLocation(program,"uUVBase");
+        uUVScale=gl.GetUniformLocation(program,"uUVScale");
         uMVP=gl.GetUniformLocation(program,"uMVP");
         uTex=gl.GetUniformLocation(program,"uTex");
         uUseTex=gl.GetUniformLocation(program,"uUseTex");
@@ -828,9 +854,10 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA,
                  GL_UNSIGNED_BYTE, image.rgba.data());
     if (glGetError() != GL_NO_ERROR) {
-        glDeleteTextures(1, &id);
+        releaseTextures(1, &id);
         throw std::runtime_error("Could not upload the texture: " + path);
     }
+    metrics::bytes[id]=size_t(image.width)*image.height*4;
     return id;
 }
 
@@ -973,10 +1000,11 @@ struct Submission {
     GLuint sampler;
     blue::ShadowRegion coverage;
     std::shared_ptr<LiveFrame> image;
+    std::shared_ptr<metrics::Stream> stream;
     // Only nearest sampling keeps a binary mask binary. Use the sampler
     // captured on submission, even if the game switches smoothing later.
     bool cutout() const {
-        return sampler!=0 && model.material->binaryAlpha;
+        return model.cutoff>=0 || (!model.additive && !model.blend && sampler!=0 && model.material->binaryAlpha);
     }
 };
 std::vector<Submission> scene;
@@ -997,8 +1025,10 @@ struct Caster {
     bool transparent;
     GLuint sampler;
     blue::ShadowRegion region;
+    float cutoff,opacity;
+    std::array<float,4> uv;
     bool operator==(const Caster& b) const {
-        return geometry==b.geometry && material==b.material && frameRevision==b.frameRevision && transparent==b.transparent && sampler==b.sampler &&
+        return uv==b.uv && cutoff==b.cutoff && opacity==b.opacity && geometry==b.geometry && material==b.material && frameRevision==b.frameRevision && transparent==b.transparent && sampler==b.sampler &&
                pose.pos==b.pose.pos && pose.rot==b.pose.rot && pose.scale==b.pose.scale &&
                color==b.color && shade==b.shade;
     }
@@ -1102,9 +1132,14 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
         glBindTexture(GL_TEXTURE_BUFFER,m.skin->texture);
     }
     gl.Uniform1i(p.uInstanced,countInstances?1:0);
-    if (!countInstances) gl.UniformMatrix4fv(p.uMVP,1,GL_FALSE,(lightPass?item.lightClip:item.cameraClip).data());
+    bool query=!lightPass && m.occlusion && m.occlusion->begin(item.cameraClip);
+    gl.Uniform1i(p.uStatic,item.stream?1:0);
+    gl.Uniform2f(p.uUVBase,m.uv[0],m.uv[1]);
+    gl.Uniform2f(p.uUVScale,m.uv[2],m.uv[3]);
+    gl.Uniform1i(p.uFilter,m.shadowQuality<0?lighting.filter:m.shadowQuality);
+    if (!countInstances || item.stream) gl.UniformMatrix4fv(p.uMVP,1,GL_FALSE,(lightPass?item.lightClip:item.cameraClip).data());
     if (pass==1 || pass==2) {
-        if (!countInstances) {
+        if (!countInstances || item.stream) {
             gl.UniformMatrix4fv(p.uModel,1,GL_FALSE,item.transform.data());
             gl.UniformMatrix4fv(p.uNormal,1,GL_FALSE,item.normal.data());
         }
@@ -1117,7 +1152,7 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
             float rgb[3];
             for (int i=0;i<3;++i) rgb[i]=float(item.shade[i]*b.color[i]*m.color[i]/255);
             gl.Uniform3f(p.uShade,rgb[0],rgb[1],rgb[2]);
-            gl.Uniform1f(p.uSurfaceAlpha,b.color[3]);
+            gl.Uniform1f(p.uSurfaceAlpha,b.color[3]*m.opacity);
             GLuint texture=item.image?item.image->id:b.texture;
             gl.Uniform1i(p.uUseTex,texture!=0);
             bool mapped=(pass==1 || pass==2) && lighting.normalMaps && b.normalMap;
@@ -1129,6 +1164,7 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
             GLsizei count=m.material->batches.size()==1 ? m.mesh->indexCount : GLsizei(b.count);
             const auto* start=reinterpret_cast<const void*>(std::uintptr_t(b.first)*sizeof(std::uint32_t));
             ++stats.draws3D;
+            stats.triangles+=uint64_t(count/3)*std::max(1,int(countInstances));
             if (countInstances) {
                 ++stats.instancedDraws;
                 stats.instances+=countInstances;
@@ -1137,17 +1173,19 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
         }
     };
     if (!m.transparent) ranges(-1.f,2.f);
+    else if (m.cutoff>=0) ranges(m.cutoff,2.f);
     else if (lightPass) ranges(0.5f,2.f);
     else if (item.cutout()) ranges(0.99f,2.f);
     else {
-        ranges(0.99f,2.f);
+        if(!m.additive && !m.blend)ranges(0.99f,2.f);
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        glBlendFunc(GL_SRC_ALPHA,m.additive?GL_ONE:GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
-        ranges(0.01f,0.99f);
+        ranges(0.0f,m.additive || m.blend?2.f:0.99f);
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
+    if(query)gl.EndQuery(GL_ANY_SAMPLES_PASSED);
 }
 
 void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr) {
@@ -1162,27 +1200,28 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
         const auto& m=first.model;
         // The light pass uses a single alpha test. In the camera pass only
         // opaque surfaces and verified cutouts can merge without reordering.
-        bool canBatch=instancing && m.material->batches.size()==1 &&
-                      (light || !m.transparent || first.cutout());
+        bool canBatch=instancing && !first.stream && !m.occlusion && m.material->batches.size()==1 &&
+                      (light || !m.transparent || m.additive || first.cutout());
         instanceData.clear();
         if (canBatch) {
             while (i<scene.size() && instanceData.size()<batchLimit) {
                 const auto& next=scene[i];
                 if (selected(next)) {
-                    if (next.image!=first.image || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
+                    if (next.stream || next.model.occlusion || next.image!=first.image || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
                     if (instanceData.empty()) queueInstance(first,light);
                     queueInstance(next,light);
                 }
                 ++i;
             }
         }
-        if (!instanceData.empty()) uploadInstances(*m.mesh);
+        if (first.stream) uploadInstances(*m.mesh,first.stream->id);
+        else if (!instanceData.empty()) uploadInstances(*m.mesh);
         if (sampler!=first.sampler) {
             sampler=first.sampler;
             gl.BindSampler(0,sampler);
         }
         drawSubmission(first,light?lightPass:(lighting.enabled && m.lit?2:0),p,
-                       GLsizei(instanceData.size()));
+                       first.stream?first.stream->count:GLsizei(instanceData.size()));
     }
     if (sampler) gl.BindSampler(0,0);
 }
@@ -1248,6 +1287,19 @@ void flushScene() {
         bindTexture(2,lightTarget.depth);
         bindTexture(3,lightTarget.color);
         bindTexture(4,lightTarget.facing);
+    }
+    if(sortMaterials){
+        // Keep blending barriers and shadow-cache ordering intact.
+        auto safe=[](const Submission& q){return !q.model.transparent || q.cutout();};
+        auto i=scene.begin();
+        while(i!=scene.end()){
+            auto end=std::find_if_not(i,scene.end(),safe);
+            std::stable_sort(i,end,[](const Submission& a,const Submission& b){
+                return std::tie(a.model.mesh,a.model.material,a.sampler)<std::tie(b.model.mesh,b.model.material,b.sampler);
+            });
+            if(end==scene.end())break;
+            i=end+1;
+        }
     }
     drawPass(p,0);
     gl.BindVertexArray(0);
@@ -1322,15 +1374,39 @@ struct DrawBasis {
         projectAxes(camera,view.vp,basis);
         if (cast) projectAxes(light,view.lightVP,basis);
     }
-    void submit(Model_set& m,const anim::SkinBinding* layout) {
+    void submit(Model_set& m,const anim::SkinBinding* layout,const std::shared_ptr<metrics::Stream>& stream={},bool resolved=false) {
+        if(!resolved && (m.facingMode || m.lods)){
+            Model_set pose=m;
+            if(m.lods){
+                double d=std::hypot(m.pos[0]-view.camera.pos[0],m.pos[1]-view.camera.pos[1],m.pos[2]-view.camera.pos[2]);
+                for(auto& pair:m.lods->levels)if(d>=pair.first){
+                    pose.mesh=pair.second.mesh;pose.material=pair.second.material;pose.skin.reset();
+                }
+            }
+            if(m.facingMode){
+                auto target=view.camera.pos;
+                if(m.facingMode==2)target[1]=pose.pos[1];
+                if(m.facingMode==3)pose.rot=Attachment::cameraPose(view.camera).rot;
+                else Attachment::face(pose,target);
+                pose.rot=Attachment::compose(pose.rot,m.rot);
+            }
+            DrawBasis(pose).submit(pose,layout,stream,true);
+            return;
+        }
         phys::Vec pos;
         for (int i=0;i<3;++i) pos[i]=m.pos[i]-view.camera.pos[i];
-        const auto& bounds=m.skin?m.skin->bounds:m.mesh->bounds;
+        const auto& bounds=stream?stream->bounds:(m.skin?m.skin->bounds:m.mesh->bounds);
+        const auto n=stream?stream->count:1;
+        double d=0;
+        if(std::isfinite(m.distanceLimit) || std::isfinite(m.shadowLimit))
+            d=std::hypot(pos[0],pos[1],pos[2]);
         projectPosition(camera,view.vp,pos);
-        const bool visible=inVolume(camera,bounds);
+        const bool visible=d<=m.distanceLimit && inVolume(camera,bounds) && (!m.occlusion || m.occlusion->visible(camera));
+        if(visible)stats.visibleModels+=n;
+        else stats.culledModels+=n;
         blue::ShadowRegion region;
         if (cast) projectPosition(light,view.lightVP,pos);
-        const bool caster=cast && inVolume(light,bounds,&region);
+        const bool caster=cast && d<=m.shadowLimit && inVolume(light,bounds,&region);
         if (!visible && !caster) return;
         if (m.skin && m.skin->pending) m.skin->upload(*layout);
         for (int i=0;i<3;++i) model[12+i]=float(pos[i]);
@@ -1338,8 +1414,8 @@ struct DrawBasis {
         const auto& src=m.material->source;
         auto image=src?src->image:nullptr;
         const GLuint sampler=!image && m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
-        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image});
-        if (caster) shadows.current.push_back({m.skin?m.skin->revision:m.mesh->revision,m.material->revision,image?image->revision:0,m,m.color,shade,m.transparent,sampler,region});
+        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image,stream});
+        if (caster) shadows.current.push_back({stream?stream->revision:m.skin?m.skin->revision:m.mesh->revision,m.material->revision,image?image->revision:0,m,m.color,shade,m.transparent,sampler,region,m.cutoff,m.opacity,m.uv});
         view.lit|=visible && lighting.enabled && m.lit;
         view.opaque&=!m.transparent;
     }
@@ -1498,7 +1574,7 @@ blue::MeshData readGeometry(const Mesh& mesh) {
 }
 std::unordered_set<anim::Player*> playingClips;
 
-#include "src/Attachment.h"
+
 #include "src/HudPhysics.h"
 namespace spatial { void release(Model* model); }
 std::unordered_set<Model*> linkedBodies;
@@ -1759,6 +1835,7 @@ public:
         if (player) playingClips.erase(player.get());
         player.reset();
         binding.reset();
+        data.lods.reset(); data.occlusion.reset();
         data.skin.reset();
         rig.reset();
         data.material.reset();
@@ -1956,7 +2033,7 @@ public:
         if (source) source.reset();
         else if (g_glAlive && data.texture!=0) {
             if (data.texture==hudTexture) flushHud();
-            glDeleteTextures(1,&data.texture);
+            releaseTextures(1,&data.texture);
         }
         data.texture=0;
         data.shape=blue::HudShape::Image;
@@ -2080,7 +2157,11 @@ void setRenderDepth(py::handle value) {
 void configureLighting(const blue::Lighting& config) {
     requireGL();
     flushScene();
-    shadows.valid=false;
+    if(config.direction!=lighting.direction || config.size!=lighting.size ||
+       config.distance!=lighting.distance || config.needsMap()!=lighting.needsMap() ||
+       (config.indirect==0)!=(lighting.indirect==0) || config.sun!=lighting.sun ||
+       config.intensity!=lighting.intensity || config.normalMaps!=lighting.normalMaps ||
+       config.normalStrength!=lighting.normalStrength)shadows.valid=false;
     if (!config.needsMap() || config.size!=lighting.size ||
         (config.indirect==0)!=(lighting.indirect==0)) lightTarget.destroy();
     lighting=config;
@@ -2228,6 +2309,7 @@ void engineQuit(){
     g_camera.zoom=1;
     effects::shutdown();
     scene.clear();
+    metrics::clock.shutdown(); ++metrics::epoch;
     hudItems.clear();
     instanceData.clear();
     stats=lastStats={};
@@ -2483,6 +2565,9 @@ void engineFlip(){
     flushHud();
     effects::finish();
     windows::presentOthers();
+    metrics::clock.finish();
+    stats.collisionChecks=phys::collisionChecks;
+    phys::collisionChecks=0;
     lastStats=stats;
     stats={};
     {
@@ -2586,7 +2671,7 @@ std::string engineGpuName(){
 //transparent=true makes the alpha channel of the texture count (PNG with transparent areas); false ignores it
 std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
                                        py::handle position,const py::object& scale,py::handle angles,std::optional<bool> transparent,py::handle rgb,
-                                       const std::string& normalMap,bool lit,bool castShadow,bool receiveShadow,
+                                       const std::string& normalMap,bool lit,std::optional<bool> castShadow,bool receiveShadow,
                                        std::optional<bool> smooth){
     requireGL();
     const auto obj=argument<std::string>(object,"loadModel().obj","a primitive name or file path as a string");
@@ -2602,13 +2687,13 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
     md->data.pos=finiteValues(pos,"loadModel().pos");
     setModelRotation(md->data,rotation[0],rotation[1],rotation[2]); //0 to 360 each, otherwise ValueError
     setScaleFrom(md->data,scale,"loadModel().scale");
-    md->data.transparent=transparent.value_or(bool(source));
+    md->data.transparent=transparent.value_or(defaultAlpha.value_or(bool(source)));
 
     auto& data = md->data;
     data.material->source=source;
     data.smooth=smooth;
     data.lit=lit;
-    data.castShadow=castShadow;
+    data.castShadow=castShadow.value_or(defaultCast);
     data.receiveShadow=receiveShadow;
     data.color = checkColor(color);
     auto kind = obj.empty() ? blue::Primitive::Plane : blue::modelPrimitive(obj);
@@ -2648,6 +2733,7 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
 std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state,std::shared_ptr<Model> reuse={}) {
     auto copy=reuse?std::move(reuse):std::make_shared<Model>();
     copy->data=state;
+    if(state.occlusion)copy->data.occlusion=std::make_shared<metrics::Occlusion>();
     copy->sphereMesh=original.sphereMesh;
     copy->autoAspect=original.autoAspect;
     copy->rig=original.rig;
@@ -2707,7 +2793,9 @@ std::vector<std::shared_ptr<Model>> repeatModel(Model& model,int count,
 
 #include "src/Gameplay.h"
 #include "src/ModelGroup.h"
-void resetGroups() { rules.clear(); listeners.clear(); }
+#include "src/StaticInstances.h"
+#include "src/RenderControls.h"
+void resetGroups() { rules.clear(); listeners.clear(); staticSets.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
 
 // Validate both parameters before committing either one.
 void setHudRotation(blue::HudGeometry& h, double degrees, const std::optional<blue::Pixel>& pivot) {
@@ -2961,6 +3049,18 @@ NB_MODULE(tre,m){
     m.def("renderStats",[](){
         const auto& s=g_frameStage==FrameStage::Pending?lastStats:stats;
         py::dict d;
+        d["cpuMs"]=s.cpuMs;
+        d["gpuMs"]=s.gpuMs;
+        d["physicsMs"]=physicsMs;
+        d["collisionChecks"]=s.collisionChecks;
+        d["visibleModels"]=s.visibleModels;
+        d["culledModels"]=s.culledModels;
+        d["staticUploads"]=s.staticUploads;
+        d["drawCalls"]=s.draws3D+s.hudDraws;
+        d["triangles"]=s.triangles+s.hudItems*2;
+        size_t bytes=0;
+        for(auto& pair:metrics::bytes)bytes+=pair.second;
+        d["textureMemoryMB"]=bytes/1048576.;
         d["cameraPasses"]=s.cameraPasses;
         d["draws3D"]=s.draws3D;
         d["shadowDraws"]=s.shadowDraws;
@@ -3163,6 +3263,8 @@ NB_MODULE(tre,m){
     //Models
     auto modelClass=py::class_<Model>(m,"Model");
     bindGameplay(modelClass);
+    bindStatic(m,modelClass);
+    bindRenderControls(m,modelClass,camera);
     modelClass.def("_face",[](Model& model,V3 target){model.follow();Attachment::face(model.data,finiteValues(target));});
     modelClass.def("group",[](Model& model){
         requireCopySource(model);
@@ -3411,7 +3513,7 @@ NB_MODULE(tre,m){
           py::arg("rotation").none()=std::make_tuple(0.0,0.0,0.0),
           py::arg("transparent")=py::none(),
           py::arg("color").none()=std::make_tuple(255,255,255),
-          py::arg("normalMap")="",py::arg("lit")=true,py::arg("castShadow")=true,py::arg("receiveShadow")=true,
+          py::arg("normalMap")="",py::arg("lit")=true,py::arg("castShadow")=py::none(),py::arg("receiveShadow")=true,
           py::arg("smooth")=py::none(),
           "Load a model file or a built-in shape such as cube, sphere or cylinder.");
 

@@ -10,7 +10,7 @@ struct LiveFrame {
     ~LiveFrame() {
         if (g_glAlive && id) {
             if (hudTexture==id) flushHud();
-            glDeleteTextures(1,&id);
+            releaseTextures(1,&id);
         }
     }
 };

@@ -202,3 +202,39 @@ class HudGroup:
 
 def hudGroup(items):
     return HudGroup(items)
+
+
+class _Lighting:
+    def direction(self,x,y,z):
+        _light("direction",(x,y,z))
+
+    def intensity(self,value):
+        _light("intensity",(value,0,0))
+
+    def ambient(self,value):
+        _light("ambient",(value,0,0))
+
+    def indirect(self,value):
+        _light("indirect",(value,0,0))
+
+    def specular(self,value):
+        _light("specular",(value,0,0))
+
+    def fromModel(self, source, target=(0,0,0)):
+        center = target.pos() if isinstance(target,(Model,Camera)) else target
+        self.direction(*(a-b for a,b in zip(source.pos(),center,strict=True)))
+
+
+class _Defaults:
+    def smooth(self,on):
+        setSmoothing(on)
+
+    def castShadow(self,on):
+        _defaultCast(on)
+
+    def transparent(self,on):
+        _defaultAlpha(on)
+
+
+defaults = _Defaults()
+lighting = _Lighting()
