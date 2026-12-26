@@ -2,26 +2,26 @@
 
 ### TheRottenEngine (TRE)
 
-**V0.25 · Black Rainbows**
+**V0.30 · Hana · development branch**
 
 A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a native C++17 module for graphics, input, animation, physics and audio. TRE runs on Windows x64 and Linux x86_64 using OpenGL 3.3 and SDL2.
 
-[Get the modules](V0.25%20%28Black%20Rainbows%29/Compilations/) · [V0.25 guide](V0.25%20%28Black%20Rainbows%29/README.md) · [Function reference](API.md) · [Changes since V0.20](V0.25%20%28Black%20Rainbows%29/CHANGES.md) · [Compile](#compile)
+[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [Hana API](V0.30%20%28Hana%29/API.md) · [Base API](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Compile](#compile)
 
 ## Install
 
-Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the files for your system from [Compilations](V0.25%20%28Black%20Rainbows%29/Compilations/) and put them beside your game script. Keep their filenames.
+Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the files for your system from [Compilations](V0.30%20%28Hana%29/Compilations/) and put them beside your game script. Keep their filenames.
 
 | CPython | Windows x64 | Linux x86_64 |
 | --- | --- | --- |
-| 3.11 | [tre.cp311-win_amd64.pyd](V0.25%20%28Black%20Rainbows%29/Compilations/tre.cp311-win_amd64.pyd) and [SDL2.dll](V0.25%20%28Black%20Rainbows%29/Compilations/SDL2.dll) | [tre.cpython-311-x86_64-linux-gnu.so](V0.25%20%28Black%20Rainbows%29/Compilations/tre.cpython-311-x86_64-linux-gnu.so) |
-| 3.12, 3.13, 3.14, 3.15 | [tre.pyd](V0.25%20%28Black%20Rainbows%29/Compilations/tre.pyd) and [SDL2.dll](V0.25%20%28Black%20Rainbows%29/Compilations/SDL2.dll) | [tre.abi3.so](V0.25%20%28Black%20Rainbows%29/Compilations/tre.abi3.so) |
+| 3.11 | [tre.cp311-win_amd64.pyd](V0.30%20%28Hana%29/Compilations/tre.cp311-win_amd64.pyd) and [SDL2.dll](V0.30%20%28Hana%29/Compilations/SDL2.dll) | [tre.cpython-311-x86_64-linux-gnu.so](V0.30%20%28Hana%29/Compilations/tre.cpython-311-x86_64-linux-gnu.so) |
+| 3.12, 3.13, 3.14, 3.15 | [tre.pyd](V0.30%20%28Hana%29/Compilations/tre.pyd) and [SDL2.dll](V0.30%20%28Hana%29/Compilations/SDL2.dll) | [tre.abi3.so](V0.30%20%28Hana%29/Compilations/tre.abi3.so) |
 
 - **Windows** requires the Microsoft Visual C++ x64 runtime. Keep `SDL2.dll` in the same folder as the selected `.pyd`.
 - **Linux** requires SDL2 2.0.16 or newer and zlib. The `.so` modules include the model, image, font and sound decoders.
 - **Video** requires `ffmpeg` and `ffprobe` on PATH. Silent image sequences and ordinary sound effects run without them. The engine requires no additional Python packages.
 
-Compare your downloads with [SHA256SUMS](V0.25%20%28Black%20Rainbows%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. Keep the [third-party notices](V0.25%20%28Black%20Rainbows%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.25%20%28Black%20Rainbows%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
+Compare your downloads with [SHA256SUMS](V0.30%20%28Hana%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. Keep the [third-party notices](V0.30%20%28Hana%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.30%20%28Hana%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
 
 ## Your first scene
 
@@ -41,9 +41,11 @@ while tre.running() and not tre.keyPressed("escape"):
 tre.quit()
 ```
 
-### Moving from V0.20
+### Moving from V0.25
 
-Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 241 entries including 92 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
+Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 88 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
+
+Try persistent vegetation, a capsule controller and pooled enemies in [BURN](Demos/V0.30/BURN.py). See [zpace](Demos/V0.30/zpace.py) for native particles, billboards and cockpit layers. Each port expects its own original game assets. [Setup and controls](Demos/V0.30/README.md).
 
 ### Moving from BlueEngine V0.15
 
@@ -66,7 +68,7 @@ Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script
 | [Animation and model editing](Demos/V0.25/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
 | [Camera effects](Demos/V0.25/camera_effects_demo.py) | Use 1–3 to shift focus, hold Z to zoom, B for blur, F to cycle presets, G to reload [print_screen.glsl](Demos/V0.25/print_screen.glsl), H to include the HUD and R to reset. |
 | [Independent copies and attachments](Demos/V0.25/copies_demo.py) | A and D select a block, W and S move it and Space flips the marker. |
-| [Lighting and shadows](Demos/V0.25/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.25%20%28Black%20Rainbows%29/lighting.txt). |
+| [Lighting and shadows](Demos/V0.25/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.30%20%28Hana%29/lighting.txt). |
 | [Lighting on one model](Demos/V0.25/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
 | [Physics](Demos/V0.25/physics_demo.py) | A and D move, Space jumps and R resets the ball. |
 | [Positional audio](Demos/V0.25/spatial_audio_demo.py) | W and S change distance, A and D turn the camera, Space pauses or resumes, and R resets the view. Keep [spatial_demo.wav](Demos/V0.25/spatial_demo.wav) alongside the example. |
@@ -76,44 +78,44 @@ Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script
 
 | Topic | Guide |
 | --- | --- |
-| 2D | [HUD instances](V0.25%20%28Black%20Rainbows%29/README.md#hud-instances) · [2D physics](V0.25%20%28Black%20Rainbows%29/README.md#2d-physics) |
-| Media | [Video and animated images](V0.25%20%28Black%20Rainbows%29/README.md#video-and-animated-images) · [Editable text](V0.25%20%28Black%20Rainbows%29/README.md#editable-text) |
-| Placement | [Points along a direction](V0.25%20%28Black%20Rainbows%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.25%20%28Black%20Rainbows%29/README.md#attach-a-model-to-an-angle) · [Independent copies](V0.25%20%28Black%20Rainbows%29/README.md#independent-model-copies) |
-| Assets | [3D files and textures](V0.25%20%28Black%20Rainbows%29/README.md#load-models-and-textures) · [Built-in shapes](V0.25%20%28Black%20Rainbows%29/README.md#built-in-shapes) · [HUD and pivots](V0.25%20%28Black%20Rainbows%29/README.md#hud-shapes) · [Pixel art](V0.25%20%28Black%20Rainbows%29/README.md#pixel-art-and-image-filtering) |
-| Motion | [Animations and mesh editing](V0.25%20%28Black%20Rainbows%29/README.md#model-animation-and-editing) · [Physics](V0.25%20%28Black%20Rainbows%29/README.md#3d-physics) |
-| Graphics | [Camera effects and filters](V0.25%20%28Black%20Rainbows%29/README.md#camera-effects) · [Lights, normals and shadows](V0.25%20%28Black%20Rainbows%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.25%20%28Black%20Rainbows%29/README.md#skinning-instancing-and-hud-batching) |
-| Display | [Multiple windows](V0.25%20%28Black%20Rainbows%29/README.md#multiple-windows) · [Windows and monitors](V0.25%20%28Black%20Rainbows%29/README.md#window-controls) · [Internal resolution](V0.25%20%28Black%20Rainbows%29/README.md#internal-resolution) |
-| Audio | [Loading and controlling sounds](V0.25%20%28Black%20Rainbows%29/README.md#play-sounds) · [Spatial audio](V0.25%20%28Black%20Rainbows%29/README.md#spatial-audio) |
+| 2D | [HUD instances](V0.30%20%28Hana%29/README.md#hud-instances) · [2D physics](V0.30%20%28Hana%29/README.md#2d-physics) |
+| Media | [Video and animated images](V0.30%20%28Hana%29/README.md#video-and-animated-images) · [Editable text](V0.30%20%28Hana%29/README.md#editable-text) |
+| Placement | [Points along a direction](V0.30%20%28Hana%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.30%20%28Hana%29/README.md#attach-a-model-to-an-angle) · [Independent copies](V0.30%20%28Hana%29/README.md#independent-model-copies) |
+| Assets | [3D files and textures](V0.30%20%28Hana%29/README.md#load-models-and-textures) · [Built-in shapes](V0.30%20%28Hana%29/README.md#built-in-shapes) · [HUD and pivots](V0.30%20%28Hana%29/README.md#hud-shapes) · [Pixel art](V0.30%20%28Hana%29/README.md#pixel-art-and-image-filtering) |
+| Motion | [Animations and mesh editing](V0.30%20%28Hana%29/README.md#model-animation-and-editing) · [Physics](V0.30%20%28Hana%29/README.md#3d-physics) |
+| Graphics | [Camera effects and filters](V0.30%20%28Hana%29/README.md#camera-effects) · [Lights, normals and shadows](V0.30%20%28Hana%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.30%20%28Hana%29/README.md#skinning-instancing-and-hud-batching) |
+| Display | [Multiple windows](V0.30%20%28Hana%29/README.md#multiple-windows) · [Windows and monitors](V0.30%20%28Hana%29/README.md#window-controls) · [Internal resolution](V0.30%20%28Hana%29/README.md#internal-resolution) |
+| Audio | [Loading and controlling sounds](V0.30%20%28Hana%29/README.md#play-sounds) · [Spatial audio](V0.30%20%28Hana%29/README.md#spatial-audio) |
 
 ### Game loop and input
 
 - Call `start()` once, create reusable assets, draw 3D models followed by the HUD and call `flip()` once per frame. For multiple views, call `useWindow(id)` before each view and `flip()` once after drawing all views. The engine clears the background with `windowColor((r,g,b))`, presents the frame, reads events and advances automatic simulation. `stop()` ends the loop and `quit()` releases resources.
-- Use [model groups](V0.25%20%28Black%20Rainbows%29/README.md#persistent-model-groups) to move clones together, give instances individual colliders and remove only members touching a target.
+- Use [model groups](V0.30%20%28Hana%29/README.md#persistent-model-groups) to move clones together, give instances individual colliders and remove only members touching a target.
 - `deltaTime()` returns seconds, initially 1/60 and capped at 0.1. `setFPS()` uses vsync, `setFPS(0)` removes the limit and a positive value sets a cap. Use `setGPU()` to list adapters. On Linux, call `setGPU("discrete")` before startup to prefer a dedicated GPU with automatic fallback, or `setGPU(index)` for an explicit request. On Windows with multiple GPUs, select the Python executable in Settings → System → Display → Graphics and restart the game. Read `gpuName()` after startup.
 - `keyDown("w")` checks whether a key is held. `keyPressed("space")` detects a new press. Use `mouseBTDown("left")` and `mouseBTPressed("left")` for buttons. Other names include `middle`, `right`, `x1` and `x2`.
 - `mousePos()` reads relative movement, `mousePosXY()` reads absolute HUD coordinates and `mouseScroll()` reads horizontal and vertical wheel motion. The cursor starts free. Use `setMouseGrab(True)` to keep it visible inside the window, `setMouseLock(True)` to lock to its center, `setMouseCap(True)` for mouse look or `setMouseCap(False)` to release it. Use `setMouseLock(False, restore=True)` to unlock to the previous position or `restore=False` to unlock at the center, on platforms that support cursor warping.
 
 ### Camera and objects
 
-- Use `camera.zoom(1.5)` to magnify the view and `camera.focus(8, range=3, blur=6)` to focus eight world units ahead. Select a preset with `camera.filter("sepia", 0.6)` or supply [your own filter](V0.25%20%28Black%20Rainbows%29/README.md#write-a-custom-filter).
+- Use `camera.zoom(1.5)` to magnify the view and `camera.focus(8, range=3, blur=6)` to focus eight world units ahead. Select a preset with `camera.filter("sepia", 0.6)` or supply [your own filter](V0.30%20%28Hana%29/README.md#write-a-custom-filter).
 - Use `setRenderDepth(20000)` to extend the camera's far clipping plane beyond the default 5000 world units. Call before drawing. Longer ranges automatically use logarithmic depth to separate nearby layers in the distance.
 - The camera starts at `(0, 0, 5)` with a 60-degree field of view. Use `camera.pos()`, `camera.yaw()`, `camera.pitch()` and `camera.fov()` as getters or pass a value to set them. `camera.rotate(yaw, pitch)` adds a relative turn. Positive pitch looks down and vertical movement stops at 89 degrees in either direction.
 - Absolute angles use degrees from 0 to 360, with 360 wrapping to zero. Relative rotation accepts signed values. A model supports `pos()`, `move()`, `rotation()`, `rotate()`, `scale()`, `transparent()` and `color()`. Positive model scales multiply, negative values divide by their magnitude and zero uses the original size.
-- Spheres and HUD circles with dynamic physics roll on surfaces with friction. See [rolling on a ramp](V0.25%20%28Black%20Rainbows%29/README.md#rolling-on-a-ramp) for 3D and 2D examples. Use `rotationLocked(False)` to let a box tip and `angularVelocity()` to read its spin in degrees per second.
+- Spheres and HUD circles with dynamic physics roll on surfaces with friction. See [rolling on a ramp](V0.30%20%28Hana%29/README.md#rolling-on-a-ramp) for 3D and 2D examples. Use `rotationLocked(False)` to let a box tip and `angularVelocity()` to read its spin in degrees per second.
 - A model’s `move()` follows its rotated axes. Use `player.move(z=-4, perSecond=True)` once per frame for four units per second along local −Z. Use `local=False` for the previous world axes. The position returned by `player.pos()` is always in world space.
 - For crisp pixel art, pass `smooth=False` to `loadHud()` or `loadModel()`. Call `sprite.smooth(True)` to switch back. Use `tre.setSmoothing(False)` for the whole game, including scaled internal resolutions.
 - HUD positions use pixels from the top left. Use `hud.size()`, `hud.imageSize()`, `hud.opacity()` and `hud.render()`. A model or HUD can release its resources early with `unload()`. The 3D controls `setShade((r,g,b))` and `setWireframe(True)` leave the HUD unchanged.
 
 ## Compile
 
-### TheRottenEngine V0.25
+### TheRottenEngine V0.30
 
-Follow the [build guide](V0.25%20%28Black%20Rainbows%29/README.md#build) for the compiler, dependencies and Python headers. Run the commands from the repository root. Each builder uses CPython 3.11 and 3.12 and writes the modules to `Compilations/` inside the version directory.
+Follow the [build guide](V0.30%20%28Hana%29/README.md#build) for the compiler, dependencies and Python headers. Run the commands from the repository root. Each builder uses CPython 3.11 and 3.12 and writes the modules to `Compilations/` inside the version directory.
 
 **Windows x64** with PowerShell 7 and Visual Studio 2022
 
 ```powershell
-cd "V0.25 (Black Rainbows)"
+cd "V0.30 (Hana)"
 py -3.12 -m pip install nanobind==3.1.0
 ./Build.ps1
 py -3.12 -ISB smoke.py --events
@@ -122,7 +124,7 @@ py -3.12 -ISB smoke.py --events
 **Linux x86_64**
 
 ```bash
-cd "V0.25 (Black Rainbows)"
+cd "V0.30 (Hana)"
 python3.12 -m pip install nanobind==3.1.0
 bash Build.sh
 python3.12 -ISB smoke.py --events
@@ -130,7 +132,7 @@ python3.12 -ISB smoke.py --events
 
 Both scripts validate the Python interpreters and nanobind, test the compiled modules and refresh `SHA256SUMS` for all binaries present in the version directory.
 
-The [V0.25 workflow](.github/workflows/v025.yml) checks the packaged modules and builds from source on Windows and Linux. It exercises CPython 3.11 through 3.15. See the [benchmark](V0.25%20%28Black%20Rainbows%29/README.md#benchmark) and [API checks](V0.25%20%28Black%20Rainbows%29/README.md#api-checks-and-diagnostics) for details.
+The [V0.30 workflow](.github/workflows/v030.yml) checks the packaged modules and builds from source on Windows and Linux. It exercises CPython 3.11 through 3.15. See the [benchmark](V0.30%20%28Hana%29/README.md#benchmark) and [API checks](V0.30%20%28Hana%29/README.md#api-checks-and-diagnostics) for details.
 
 ### TheRottenEngine V0.20
 

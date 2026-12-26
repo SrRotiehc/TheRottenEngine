@@ -1,5 +1,6 @@
 """Compare CPU submission costs for the two demo workloads on one machine."""
 from pathlib import Path
+import ctypes
 import math
 import random
 import statistics
@@ -12,17 +13,25 @@ import tre as be
 
 
 def benchmark(label, submit):
-    samples = []
+    samples, frames = [], []
+    finish = ctypes.CDLL("opengl32.dll" if sys.platform=="win32" else "libGL.so.1").glFinish
     for frame in range(70):
+        start = time.perf_counter_ns()
         then = time.thread_time_ns()
         submit()
         elapsed = (time.thread_time_ns()-then)/1e6
         be.flip()
+        # Wait only in this benchmark to include deferred rendering.
+        finish()
+        total = (time.perf_counter_ns()-start)/1e6
         if frame>=10:
             samples.append(elapsed)
+            frames.append(total)
     stats = be.renderStats()
-    print(label, "median ms", round(statistics.median(samples),4),
-          "p95 ms", round(sorted(samples)[56],4),
+    print(label, "submission median ms", round(statistics.median(samples),4),
+          "submission p95 ms", round(sorted(samples)[56],4),
+          "frame median ms", round(statistics.median(frames),4),
+          "frame p95 ms", round(sorted(frames)[56],4),
           "draw calls", stats["drawCalls"], "static uploads", stats["staticUploads"])
 
 

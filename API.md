@@ -1,5 +1,7 @@
 # TheRottenEngine V0.25 function reference
 
+For the development branch, also see the [V0.30 Hana additions](V0.30%20%28Hana%29/API.md).
+
 [Project](README.md) · [V0.25 guide](V0.25%20%28Black%20Rainbows%29/README.md) · [Alphabetical index](#alphabetical-index) · [Compatibility helpers](#compatibility-helpers)
 
 Use `import tre` or `import tre as be`. With the alias, replace `tre.` with `be.` in the calls below. The names `model`, `hud` and `sound` stand for objects returned by `tre.loadModel()`, `tre.loadHud()` and `tre.loadSound()`. The names `font`, `text` and `video` refer to the objects returned by `tre.loadFont()`, `tre.loadText()` and `tre.loadVideo()` or `tre.loadAnimation()`.

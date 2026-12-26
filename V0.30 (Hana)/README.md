@@ -1,10 +1,44 @@
-# TheRottenEngine (TRE) V0.25 · Black Rainbows
+# TheRottenEngine (TRE) V0.30 · Hana
 
-[Example programs](../Demos/V0.25/) load this version’s module from `Compilations/`. From the repository root, run `python3 Demos/V0.25/animation_demo.py`.
+[Modules](Compilations/) · [Hana API](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Game ports](../Demos/V0.30/) · [Build](#build) · [CI](../.github/workflows/v030.yml)
 
-Black Rainbows adds Windows x64 support, 2D physics, editable text, video playback and multiple views. Existing V0.20 scripts can keep both Python import styles.
+This branch develops Hana alongside Black Rainbows. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
 
-[Prebuilt modules](Compilations/) · [Function reference](../API.md) · [Changes since V0.20](CHANGES.md) · [Build from source](#build) · [Benchmark](#benchmark) · [CI builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/v025.yml?query=branch%3Amain)
+## Using Hana
+
+Use a persistent batch for objects with fixed transforms, such as grass. Create the batch once after loading assets. A call to `update` uploads the changed cell on the next draw. Cross-cell moves also invalidate the previous cell. Smaller cells reduce offscreen work at the cost of more draw calls. Check `staticUploads`, `visibleModels` and `drawCalls` on the target machine.
+
+```python
+import tre as be
+
+be.start(960, 540, "Hana")
+leaf = be.loadModel("cube", scale=(.08, .6, .08), color=(58, 145, 85))
+leaf.renderDistance(40)
+leaf.shadowDistance(16)
+positions = [(x * .5, -.5, -z) for x in range(-18, 19) for z in range(2, 42)]
+plants = leaf.staticInstances(positions, cellSize=8)
+while be.running() and not be.keyDown("escape"):
+    plants.render()
+    be.flip()
+be.quit()
+```
+
+Use `model.group()` for moving copies. Call `reserve` once, configure group physics and rules, then `spawn` each member. Collision queries include sensors. A capsule controller expects Y up and world-space walk directions. Send `walk(0,0)` when movement keys are released. The [BURN port](../Demos/V0.30/BURN.py) rotates input into world coordinates and restarts a round using a scene factory.
+
+Use explicit layers for the whole pass. Submit `background` for stars, `world` for models, `hud` for the cockpit and `overlay` for the pointer. Background and world receive camera effects together. `camera.includeHud(True)` adds the HUD to that pass. Overlay stays sharp. `renderScene()`, changing windows or changing lighting can end a batch, so update camera and light settings first.
+
+For many independent files, submit several `loadAsync` tasks before calling `result()`. Up to four CPU workers decode files. The creating thread finalizes graphics in the order in which the game requests results. The per-type caches retain up to 128 entries and use a 64 MiB budget based on estimated payload sizes. Imported mesh dependencies may need `clearCache()` after edits. Large resources that exceed a budget can require another read during finalization.
+
+```python
+stars = be.createParticles("square", 312, mode="2D", size=(5,5))
+stars.wrap(True)
+stars.velocity(10,5)
+stars.angularVelocity(20)
+# Inside the loop, before flip()
+stars.render()
+```
+
+For a reproducible CPU comparison run `python tests/hana_benchmark.py` inside the version directory. It measures updates and submission for 1,080 transforms and 312 stars, excluding presentation and deferred work in `flip()`. The frame columns include presentation and a GPU completion wait to account for deferred work. Only the benchmark forces this wait. On an idle or newly opened view, the asynchronous GPU result can lag behind the submitted frame.
 
 ## Run a game
 
@@ -569,7 +603,7 @@ model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True,
 | `body="dynamic"` | Gravity, force and impacts change velocity. Mass must be positive. |
 | `body="static"` | Fixed solid such as a floor or wall. You can reposition it directly. |
 | `body="kinematic"` | Moves by velocity and can push dynamic bodies. Ignores forces and gravity. |
-| `collider="auto"` | Uses a sphere for the built-in sphere and an oriented bounding box for other models. Override with `"sphere"` or `"box"`. |
+| `collider="auto"` | Uses a sphere for the built-in sphere and an oriented bounding box for other models. Override with `"sphere"`, `"box"` or `"capsule"`. |
 | `size`, `offset` | Optional local triples. Size sets full positive dimensions. Offset sets the center relative to the model origin. Defaults use the mesh bounds, including off-center imported geometry. A sphere uses the largest scaled dimension as its diameter. Zero-thickness geometry gets a thickness of 0.02 world units. |
 | `friction`, `restitution` | Values from 0 to 1. Pair friction is the geometric mean. The greater restitution sets bounce. Slow impacts settle. |
 | `sensor=True` | Detect overlap without blocking movement. Use a static sensor for a stationary pickup or goal. |
@@ -594,7 +628,7 @@ model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True,
 
 The solver estimates both the initial speed and the speed after force and gravity when choosing collision substeps. The normal `flip()` advances physics once after presentation for the next frame. It uses the engine's capped frame delta and a fixed 1/120 s accumulator. For deterministic stepping, call `be.setPhysicsAuto(False)` and then `be.stepPhysics(dt)` with 0 to 1 second per call. Use `be.setPhysicsAuto(True)` to resume. A manual step suppresses automatic advancement at the next `flip()` even if auto mode is enabled. Rendering a model twice never steps it twice.
 
-The native solver uses solid sphere, disk and box inertia. It applies normal and friction impulses at a representative contact point. Dynamic sphere and circle colliders start free to rotate. Dynamic boxes start locked to keep characters upright. Unlock them for off-center impacts. Rotation is about the collider center, including any offset. Box contacts use a single point, so a pile of rotating boxes can wobble. Concave meshes and capsules use simple proxy colliders. The solver takes up to 16 subdivisions per tick for speed. Extreme speeds or teleporting with `pos()` or `move()` can still skip thin obstacles. Use velocity for continuous movement.
+The native solver uses solid sphere, disk and box inertia. It applies normal and friction impulses at a representative contact point. Dynamic sphere and circle colliders start free to rotate. Dynamic boxes start locked to keep characters upright. Unlock them for off-center impacts. Rotation is about the collider center, including any offset. Box contacts use a single point, so a pile of rotating boxes can wobble. Concave meshes use simple proxy colliders. Explicit capsules use a swept sphere along local Y. The solver takes up to 16 subdivisions per tick for speed. Extreme speeds or teleporting with `pos()` or `move()` can still skip thin obstacles. Use velocity for continuous movement.
 
 ## Raster lighting and shadows
 
@@ -650,7 +684,7 @@ be.quit()
 ```
 
 - **Animation**. The CPU evaluates the hierarchy and sends the changed transforms to the vertex shader. The same pose drives positions and normals in both passes. Models with more than four influences on any vertex or a palette larger than the OpenGL texture buffer limit keep all their weights and use CPU deformation. `be.setGpuSkinning(False)` forces this path. An explicit `vertices(True)` query still computes posed geometry on the CPU.
-- **Models**. Consecutive opaque submissions can share a draw if they share one mesh, pose, texture and normal map, have a single material and compatible lighting flags. Each instance can have a different transform and tint. The camera can also batch cutouts on built-in meshes when their static texture contains only alpha 0 or 255 and nearest sampling is active. In that case the second transparency pass has no pixels to blend, so TRE skips it. Linear filtering can create intermediate alpha at the edges. TRE keeps ordered blending for those textures and for translucent materials. Compatible single-material shadow casters can batch because their shadow test uses a single threshold. `be.setInstancing(False)` turns off merging. With global lighting disabled, single `render()` calls remain immediate. Use `renderInstances()` to group copies in this mode.
+- **Models**. Consecutive opaque submissions can share a draw if they share one mesh, pose, texture and normal map, have a single material and compatible lighting flags. Each instance can have a different transform and tint. The camera can also batch cutouts on built-in meshes when their static texture contains only alpha 0 or 255 and nearest sampling is active. In that case the second transparency pass has no pixels to blend, so TRE skips it. Linear filtering can create intermediate alpha at the edges. TRE keeps ordered blending for those textures and for translucent materials. Compatible single-material shadow casters can batch because their shadow test uses a single threshold. `be.setInstancing(False)` turns off merging. With global lighting disabled, single `render()` calls remain immediate unless assigned to the explicit world layer. Use `renderInstances()` to group copies in this mode.
 - **Copies**. Call `model.renderInstances(positions, rotations=None, scales=None, colors=None)` to reuse one loaded model, including an imported mesh, in its current pose. Pass absolute XYZ positions and optionally one XYZ rotation in degrees (0 to 360), positive XYZ scale or RGB triple (0 to 255) per position. Omitted values come from the model. The default path creates visual copies only. Use [persistent groups](#persistent-model-groups) for independent animation clocks or colliders.
 - **HUD**. The batch keeps each item's position, rotation, pivot, shape, opacity and color in submission order. Shapes can share a draw. Images can share a draw when they use the same texture object. A texture change, a subsequent 3D draw, `renderScene()`, `flip()` or `be.setHudBatching(False)` flushes pending items. Use `renderScene()` before reading pixels in batched mode. Both 3D and HUD batches split after 4,096 items.
 
@@ -1049,7 +1083,7 @@ CI exercises CPython 3.11 through 3.15 on Windows and Linux x64. Automated Windo
 
 ## Build
 
-Run `Build.sh` or `Build.ps1` inside `V0.25 (Black Rainbows)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.
+Run `Build.sh` or `Build.ps1` inside `V0.30 (Hana)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.
 
 ### Windows x64
 
@@ -1075,7 +1109,7 @@ Use a compiler with C++17 floating-point `std::from_chars`, CMake 3.26+, pkg-con
 
 The first configure downloads the four pinned [dr_libs](https://github.com/mackron/dr_libs) and [stb_vorbis](https://github.com/nothings/stb) source files to `.build/audio-codecs/`. CMake verifies their SHA-256 checksums. For an offline build, cache those files in that directory and pass an existing FreeType source tree to CMake with `FETCHCONTENT_SOURCE_DIR_TRE_FREETYPE`. Both Python modules include the audio decoders. Games require no additional audio libraries beyond SDL2.
 
-From the V0.25 directory, run the following with both Python interpreters available.
+From the V0.30 directory, run the following with both Python interpreters available.
 
 ```bash
 python3.12 -m pip install nanobind==3.1.0
@@ -1097,6 +1131,6 @@ You can also pass two interpreter paths to `bash Build.sh /path/to/python3.11 /p
 
 The audio test opens a small window and captures SDL output to a temporary file. It checks spatial direction, distance, independent emitters, pause continuity, channel reuse and cleanup. Use a display or Xvfb on Linux. CI also generates five short tone fixtures with FFmpeg for the decoder tests. Standalone sounds use the embedded decoders. Streamed video also requires FFmpeg and ffprobe at runtime.
 
-Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v025.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
+Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v030.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 
 This software is based in part on the work of the Independent JPEG Group. See [third-party notices](Compilations/THIRD_PARTY_NOTICES.txt).
