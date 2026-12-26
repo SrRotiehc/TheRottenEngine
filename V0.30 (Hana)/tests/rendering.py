@@ -20,7 +20,12 @@ def capture():
     assert gl.glGetError() == 0
     stats = be.renderStats()
     be.flip()
-    assert stats == be.renderStats()
+    # The timer query completes and the next physics step runs during flip.
+    after = be.renderStats()
+    timings = {"cpuMs", "gpuMs", "physicsMs", "collisionChecks"}
+    assert stats.keys() == after.keys()
+    assert all(after[key] >= 0 for key in timings)
+    assert all(stats[key] == after[key] for key in stats.keys()-timings), (stats, after)
     frame = bytes(data)
     assert max(frame[::4]) > 40
     return frame, stats

@@ -58,6 +58,7 @@ public:
             throw std::runtime_error("TRE invalid font. Use a scalable TTF or OTF file. "+path);
         }
     }
+    size_t memory()const{return bytes.size();}
     ~Font(){ FT_Done_Face(face); FT_Done_FreeType(library); }
     Font(const Font&)=delete;
     blue::Image raster(const std::string& text) {
@@ -129,10 +130,19 @@ struct Text:Canvas {
         font=std::move(next);
     }
 };
+resources::Cache<Font> fonts;
+auto cachedFont(const std::string& path,int size){
+    return fonts.get(path,size,[&]{return std::make_shared<Font>(path,size);},
+        [](Font& font){return font.memory()+8*1024*1024;});
+}
+void clearResourceCache(){
+    fonts.clear();resources::images.clear();resources::models.clear();resources::sounds.clear();
+    resources::hits=resources::misses=0;
+}
 void bindFonts(py::module_& m) {
     py::class_<Font>(m,"Font").def("size",[](Font& f){return f.size;});
     m.def("loadFont",[](const std::string& path,int size){
-        return std::make_shared<Font>(path,size);
+        return cachedFont(path,size);
     },py::arg("path"),py::arg("size")=24);
     py::class_<Text,Canvas>(m,"Text")
         .def("text",[](Text& t){return t.value;})

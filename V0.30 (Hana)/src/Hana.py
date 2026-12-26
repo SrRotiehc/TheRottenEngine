@@ -238,3 +238,98 @@ class _Defaults:
 
 defaults = _Defaults()
 lighting = _Lighting()
+
+
+class Atlas:
+    def __init__(self, image, columns, rows):
+        if columns < 1 or rows < 1:
+            raise ValueError("TRE atlas needs positive grid dimensions")
+        self.source = loadHud(image)
+        self.columns,self.rows = columns,rows
+
+    def sprite(self, index, pos=(0,0), size=None):
+        if not 0 <= index < self.columns*self.rows:
+            raise IndexError("TRE tile outside atlas")
+        h = self.source._sprite()
+        x,y = index % self.columns,index // self.columns
+        h.region(x/self.columns,y/self.rows,1/self.columns,1/self.rows)
+        w,height = self.source.size()
+        h.size(size or (w/self.columns,height/self.rows))
+        h.pos(pos)
+        h.layer("hud")
+        return h
+
+
+def atlas(image, columns, rows):
+    return Atlas(image,columns,rows)
+
+
+def createParticles(image="square", count=100, mode="2D", size=None, seed=1, layer=None, additive=False):
+    if mode=="2D":
+        template=loadHud(image, size=size)
+        template.layer(layer or "background")
+    elif mode=="3D":
+        if isinstance(image,Model):
+            template=image.clone()
+            if size is not None:
+                template.scale(size)
+        elif image in ("square","plane","cube","sphere"):
+            template=loadModel("plane" if image=="square" else image,scale=size or 1)
+        else:
+            template=loadModel("",image,scale=size or 1)
+        template.layer(layer or "world")
+        template.billboard(True)
+        template.lighting(False)
+        template.castShadow(False)
+        template.alphaMode("additive" if additive else "blend")
+    else:
+        raise ValueError("TRE particle mode must be 2D or 3D")
+    return _particles(template,count,seed)
+
+
+_workers = None
+
+
+class AssetTask:
+    def __init__(self, future, loader, path, options):
+        self._future = future
+        self._load = loader
+        self._path = path
+        self._options = options
+        self._asset = None
+
+    def ready(self):
+        return self._future.done()
+
+    def result(self):
+        if not _graphicsThread():
+            raise RuntimeError("TRE call result() on the thread that created the window")
+        if self._asset is None:
+            self._future.result()
+            self._asset = self._load(self._path, **self._options)
+        return self._asset
+
+
+def loadAsync(kind, path, **options):
+    global _workers
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    if kind not in ("model","image","font","sound"):
+        raise ValueError("TRE expected model, image, font or sound")
+    if not _graphicsThread():
+        raise RuntimeError("TRE start the window before loading assets")
+    if _workers is None:
+        _workers = ThreadPoolExecutor(max_workers=4,thread_name_prefix="tre-asset")
+    path = os.path.abspath(path)
+    loader = dict(model=loadModel,image=loadHud,font=loadFont,sound=loadSound)[kind]
+    variant = dict(model=int(not options.get("texture")),image=_textureLimit(),
+                   font=options.get("size",24),sound=0)[kind]
+    return AssetTask(_workers.submit(_preload,kind,path,variant), loader, path, options)
+
+
+def _shutdown():
+    global _workers
+    _leave()
+    if _workers is not None:
+        _workers.shutdown(wait=True,cancel_futures=True)
+        _workers = None

@@ -3,7 +3,7 @@
 // instance so a multi-part model never reorders overlapping surfaces.
 struct Instance {
     ClipMatrix clip;
-    float rows[3][4],normal[3][3],rgb[3];
+    float rows[3][4],normal[3][3],rgb[4];
 };
 std::vector<Instance> instanceData;
 constexpr std::size_t batchLimit=4096;
@@ -26,14 +26,14 @@ void uploadInstances(Mesh& mesh,GLuint buffer=0) {
             attribute(9+i,4,sizeof(Instance),offsetof(Instance,rows)+i*4*sizeof(float));
             attribute(12+i,3,sizeof(Instance),offsetof(Instance,normal)+i*3*sizeof(float));
         }
-        attribute(15,3,sizeof(Instance),offsetof(Instance,rgb));
+        attribute(15,4,sizeof(Instance),offsetof(Instance,rgb));
         mesh.instanced=!buffer;
     }
     gl.BindBuffer(GL_ARRAY_BUFFER,0);
 }
 bool compatible(const Model_set& a,const Model_set& b,bool light) {
     if(a.uv!=b.uv || a.cutoff!=b.cutoff || a.additive!=b.additive || a.blend!=b.blend ||
-       a.opacity!=b.opacity || a.shadowQuality!=b.shadowQuality)return false;
+       a.shadowQuality!=b.shadowQuality)return false;
     if (a.mesh!=b.mesh || a.transparent!=b.transparent || a.skin!=b.skin || b.material->batches.size()!=1) return false;
     if (!light && (a.lit!=b.lit || a.receiveShadow!=b.receiveShadow)) return false;
     const auto& x=a.material->batches.front();
@@ -44,6 +44,7 @@ void queueInstance(const Submission& item,bool light) {
     const auto& m=item.model;
     const auto& batch=m.material->batches.front();
     auto& dst=instanceData.emplace_back();
+    dst.rgb[3]=m.opacity;
     dst.clip=light?item.lightClip:item.cameraClip;
     for (int i=0;i<3;++i) {
         for (int j=0;j<4;++j) dst.rows[i][j]=item.transform[4*j+i];

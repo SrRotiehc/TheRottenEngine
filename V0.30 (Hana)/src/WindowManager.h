@@ -40,8 +40,7 @@ void select(Id id) {
     if (id==current) return;
     auto& next=get(id);
     auto& old=get(current);
-    flushScene();
-    flushHud();
+    finishLayers();
     blue::Window::check(SDL_GL_MakeCurrent(next.properties.handle,g_context));
     old.properties=std::move(win);
     old.camera=g_camera;

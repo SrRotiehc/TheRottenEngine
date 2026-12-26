@@ -681,6 +681,7 @@ layout(location=3) in vec4 aRotationFlags;
 layout(location=4) in vec4 aColor;
 layout(location=5) in vec4 aCorners;
 layout(location=6) in vec2 aLast;
+layout(location=7) in vec4 aUVRect;
 flat out vec2 uSize;
 flat out int uShape, uUseAlpha;
 flat out vec3 uTint;
@@ -713,6 +714,9 @@ void main(){
     vec2 pixel=uCenter+turned;
     gl_Position=vec4(pixel.x/uScreen.x*2.0-1.0, 1.0-pixel.y/uScreen.y*2.0, 0.0, 1.0);
     vUV=aCorner+(2.0*aCorner-1.0)*pad/uSize;
+#ifdef BATCHED
+    vUV=aUVRect.xy+vUV*aUVRect.zw;
+#endif
 }
 )GLSL";
 
@@ -862,12 +866,14 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
 }
 
 #include "src/Canvas.h"
+#include "src/ResourceCache.h"
 #include "src/Text.h"
 #include "src/Media.h"
 
 void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap,
                      bool* binaryAlpha=nullptr) {
-    const auto image = blue::loadImage(path, textureLimit());
+    auto decoded=resources::image(path,textureLimit());
+    const auto& image=*decoded;
     if (binaryAlpha) {
         *binaryAlpha=true;
         for (std::size_t i=3;i<image.rgba.size();i+=4) {
@@ -914,15 +920,16 @@ std::shared_ptr<Mesh> uploadModelMesh(const blue::MeshData& data, const std::str
 
 void loadModel(const std::string& path, Model_set& model, const std::string& overridePath,
                std::shared_ptr<anim::Rig>& rig,std::unique_ptr<anim::Player>& player) {
-    auto mesh = blue::loadMesh(path, overridePath.empty());
+    auto cached=resources::mesh(path,overridePath.empty());
+    const auto& mesh=*cached;
     model.mesh = uploadModelMesh(mesh, path);
-    rig=std::move(mesh.rig);
+    rig=mesh.rig;
     if (rig && (!rig->clips.empty() || !rig->joints.empty())) {
         blue::MeshData geometry;
-        geometry.vertices=std::move(mesh.vertices);
-        geometry.normals=std::move(mesh.normals);
-        geometry.indices=std::move(mesh.indices);
-        player=std::make_unique<anim::Player>(std::move(geometry),std::move(*rig));
+        geometry.vertices=mesh.vertices;
+        geometry.normals=mesh.normals;
+        geometry.indices=mesh.indices;
+        player=std::make_unique<anim::Player>(std::move(geometry),anim::Rig(*rig));
         rig.reset();
     }
     const auto limit = textureLimit();
@@ -939,7 +946,7 @@ void loadModel(const std::string& path, Model_set& model, const std::string& ove
                     throw std::runtime_error("Embedded texture exceeds the GPU size limit");
                 it->second = uploadImage(source.raw, wrap, source.key);
             } else {
-                auto img = source.encoded.empty() ? blue::loadImage(source.key, limit)
+                auto img = source.encoded.empty() ? *resources::image(source.key, limit)
                                                   : blue::decodeImage(source.encoded, limit);
                 it->second = uploadImage(img, wrap, source.key);
             }
@@ -1152,7 +1159,7 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
             float rgb[3];
             for (int i=0;i<3;++i) rgb[i]=float(item.shade[i]*b.color[i]*m.color[i]/255);
             gl.Uniform3f(p.uShade,rgb[0],rgb[1],rgb[2]);
-            gl.Uniform1f(p.uSurfaceAlpha,b.color[3]*m.opacity);
+            gl.Uniform1f(p.uSurfaceAlpha,b.color[3]*(countInstances && !item.stream?1.f:m.opacity));
             GLuint texture=item.image?item.image->id:b.texture;
             gl.Uniform1i(p.uUseTex,texture!=0);
             bool mapped=(pass==1 || pass==2) && lighting.normalMaps && b.normalMap;
@@ -1201,7 +1208,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
         // The light pass uses a single alpha test. In the camera pass only
         // opaque surfaces and verified cutouts can merge without reordering.
         bool canBatch=instancing && !first.stream && !m.occlusion && m.material->batches.size()==1 &&
-                      (light || !m.transparent || m.additive || first.cutout());
+                      (light || !m.transparent || m.additive || m.blend || first.cutout());
         instanceData.clear();
         if (canBatch) {
             while (i<scene.size() && instanceData.size()<batchLimit) {
@@ -1226,7 +1233,9 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
     if (sampler) gl.BindSampler(0,0);
 }
 
+void flushBackground();
 void flushScene() {
+    flushBackground();
     view.active=false;
     if (scene.empty()) return;
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Scene);
@@ -1431,6 +1440,12 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout) {
 //A HUD is not a 3D model: it has no vertices of its own, ignores the camera and the depth buffer, and goes through its own
 //pipeline (g_hudPipeline). Coordinates are window pixels with (0,0) at the top-left and y going down, the same as mousePosXY()
 struct Hud_set : blue::HudGeometry {
+    std::array<float,4> uv{0,0,1,1};
+    blue::Pixel anchor{};
+    int layer=0;
+    std::shared_ptr<LiveFrame> storage;
+    std::weak_ptr<LiveFrame> live;
+
     std::optional<bool> smooth;
     GLuint texture=0;             // image only, shapes use the shared quad directly
     Color color{255,255,255};
@@ -1443,6 +1458,7 @@ struct Hud_set : blue::HudGeometry {
 //what is rendered later is on top, so render the HUD after the 3D models of the frame
 struct HudInstance {
     float rect[4],rotationFlags[4],color[4],corners[6];
+    std::array<float,4> uv;
 };
 std::vector<HudInstance> hudItems;
 GLuint hudTexture=0,hudSampler=0;
@@ -1480,6 +1496,7 @@ void flushHud() {
         attribute(4,4,sizeof(HudInstance),offsetof(HudInstance,color));
         attribute(5,4,sizeof(HudInstance),offsetof(HudInstance,corners));
         attribute(6,2,sizeof(HudInstance),offsetof(HudInstance,corners)+4*sizeof(float));
+        attribute(7,4,sizeof(HudInstance),offsetof(HudInstance,uv));
         g_hudQuad.instanced=true;
     }
     gl.BindBuffer(GL_ARRAY_BUFFER,0);
@@ -1489,26 +1506,35 @@ void flushHud() {
     hudItems.clear();
     endHudDraw(hudSampler);
 }
-void drawHud(const Hud_set& h,bool forceBatch=false){
+std::array<std::vector<Hud_set>,3> layers;
+void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
     if (!g_glAlive) return;
     if ((h.texture==0 && h.shape==blue::HudShape::Image) || g_hudQuad.vao==0) {
         clearFrame();
         return;
     }
-    beginFrame(true);
+    if(h.layer && !draining){
+        clearFrame();
+        auto& copy=layers[h.layer-1].emplace_back(h);
+        if(!copy.storage)copy.storage=h.live.lock();
+        return;
+    }
+    beginFrame(h.layer!=1);
     double w=h.size[0], hgt=h.size[1];
     if (w<=0.0 || hgt<=0.0 || h.opacity<=0.0f) return; //nothing to see
 
-    const auto t=h.transform();
+    auto t=h.transform();
+    t.center[0]+=w_x*h.anchor[0];
+    t.center[1]+=w_y*h.anchor[1];
     // The quad includes a one-pixel antialiasing fringe. Rotate the padded
     // extents around the actual pivot before rejecting an offscreen HUD.
     double dx=std::abs(t.cosine)*(.5*w+1)+std::abs(t.sine)*(.5*hgt+1);
     double dy=std::abs(t.sine)*(.5*w+1)+std::abs(t.cosine)*(.5*hgt+1);
     if (t.center[0]+dx<0 || t.center[0]-dx>w_x ||
         t.center[1]+dy<0 || t.center[1]-dy>w_y) return;
-    if (hudItems.empty()) { flushScene(); effects::finish(true); }
+    if (!draining && hudItems.empty()) { flushScene(); effects::finish(true); }
     GLuint sampler=h.texture ? imageSamplers.select(h.smooth) : 0;
-    if (hudBatching || forceBatch) {
+    if (hudBatching || forceBatch || h.uv!=std::array<float,4>{0,0,1,1}) {
         if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit) flushHud();
         hudSampler=sampler;
         hudTexture=h.texture;
@@ -1517,6 +1543,7 @@ void drawHud(const Hud_set& h,bool forceBatch=false){
                          {float(h.color[0]/255),float(h.color[1]/255),float(h.color[2]/255),h.opacity},{}};
         if (h.shape==blue::HudShape::Polygon) for (int i=0;i<3;++i)
             for (int j=0;j<2;++j) item.corners[2*i+j]=float(h.corners[i][j]);
+        item.uv=h.uv;
         hudItems.push_back(item);
         return;
     }
@@ -1576,6 +1603,28 @@ std::unordered_set<anim::Player*> playingClips;
 
 
 #include "src/HudPhysics.h"
+void drainLayer(int index){
+    auto& items=layers[index];
+    if(items.empty())return;
+    flushHud();
+    for(auto& h:items)drawHud(h,true,true);
+    flushHud();
+    items.clear();
+}
+void flushBackground(){drainLayer(0);}
+void finishLayers(){
+    flushScene();
+    flushHud();
+    if(!layers[1].empty()){
+        effects::finish(true);
+        drainLayer(1);
+    }
+    if(!layers[2].empty()){
+        effects::finish();
+        effects::frame.stage=effects::Frame::Direct;
+        drainLayer(2);
+    }
+}
 namespace spatial { void release(Model* model); }
 std::unordered_set<Model*> linkedBodies;
 void verifyCameraLinks();
@@ -1680,7 +1729,7 @@ public:
             auto source=readGeometry(*data.mesh);
             anim::Rig skeleton;
             if (rig) {
-                if (rig.unique()) skeleton=std::move(*rig);
+                if (rig.unique()) skeleton=anim::Rig(*rig);
                 else skeleton=*rig;
             }
             player=std::make_unique<anim::Player>(std::move(source),std::move(skeleton));
@@ -1939,6 +1988,7 @@ public:
         data.imgW=source->width;
         data.imgH=source->height;
         data.texture=source->image->id;
+        data.live=source->image;
         if (naturalSize) data.size={double(data.imgW),double(data.imgH)};
     }
     std::unique_ptr<hudPhysics::Sprite> sprite;
@@ -2031,10 +2081,8 @@ public:
     void unload(){
         sprite.reset();
         if (source) source.reset();
-        else if (g_glAlive && data.texture!=0) {
-            if (data.texture==hudTexture) flushHud();
-            releaseTextures(1,&data.texture);
-        }
+        data.storage.reset();
+        data.live.reset();
         data.texture=0;
         data.shape=blue::HudShape::Image;
     }
@@ -2300,6 +2348,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 
 //Frees the models and closes the window. Safe to call more than once
 void engineQuit(){
+    clearResourceCache();
     paused=false; timeScale=1; rawDelta=physicsMs=0;
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
     centerLock.release();
@@ -2309,6 +2358,7 @@ void engineQuit(){
     g_camera.zoom=1;
     effects::shutdown();
     scene.clear();
+    for(auto& layer:layers)layer.clear();
     metrics::clock.shutdown(); ++metrics::epoch;
     hudItems.clear();
     instanceData.clear();
@@ -2561,8 +2611,7 @@ void engineFlip(){
     }
     requireGL();
     clearFrame(); //a frame where nothing was drawn still shows the window color
-    flushScene();
-    flushHud();
+    finishLayers();
     effects::finish();
     windows::presentOthers();
     metrics::clock.finish();
@@ -2793,6 +2842,8 @@ std::vector<std::shared_ptr<Model>> repeatModel(Model& model,int count,
 
 #include "src/Gameplay.h"
 #include "src/ModelGroup.h"
+std::uint64_t simulationFrame=1;
+#include "src/Particles.h"
 #include "src/StaticInstances.h"
 #include "src/RenderControls.h"
 void resetGroups() { rules.clear(); listeners.clear(); staticSets.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
@@ -2854,7 +2905,9 @@ std::shared_ptr<Hud> engineLoadHud(py::handle source,py::handle position,
         hud->naturalSize=!size;
         hud->refresh();
     } else if (d.shape == blue::HudShape::Image) {
-        loadTextureInto(image, d.texture, d.imgW, d.imgH, GL_CLAMP_TO_EDGE);
+        d.storage=std::make_shared<LiveFrame>();
+        loadTextureInto(image, d.storage->id, d.imgW, d.imgH, GL_CLAMP_TO_EDGE);
+        d.texture=d.storage->id;
     } else {
         d.imgW = preset.width;
         d.imgH = preset.height;
@@ -2897,6 +2950,7 @@ NB_MODULE(tre,m){
         if ((w && *w<1) || (h && *h<1)) throw py::value_error("TRE start() needs a positive width and height in pixels, for example tre.start(1280, 720).");
         engineInit(w.value_or(desktop?0:1600),h.value_or(desktop?0:800),title,resizable,
                    mode,monitor,maximized,bordered,refresh);
+        resources::graphics=std::this_thread::get_id();
         frame = {};
         updateFrame(true);
         stallTrace.start();
@@ -2907,17 +2961,34 @@ NB_MODULE(tre,m){
         .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
         .def("unload",&Canvas::unload);
     bindFonts(m);
+    m.def("clearCache",&clearResourceCache);
+    m.def("cacheStats",[](){
+        py::dict d;
+        d["hits"]=resources::hits.load();d["misses"]=resources::misses.load();
+        return d;
+    });
+    m.def("_textureLimit",[](){requireGL();return textureLimit();});
+    m.def("_graphicsThread",[](){return resources::graphics==std::this_thread::get_id();});
+    m.def("_preload",[](std::string kind,std::string path,int variant){
+        py::gil_scoped_release release;
+        if(kind=="model")resources::mesh(path,variant!=0);
+        else if(kind=="image")resources::image(path,variant);
+        else if(kind=="sound")resources::sound(path);
+        else if(kind=="font")cachedFont(path,variant);
+        else throw std::invalid_argument("TRE expected image, model, font or sound");
+    });
     media::bind(m);
     windows::bind(m);
     m.def("quit", []() {
         auto module=py::module_::import_("tre");
-        module.attr("_leave")();
+        module.attr("_shutdown")();
         module.attr("_scene")=py::none();
         cameraShake={};
         frame.stopped=true; engineQuit();
     });
     m.def("stop", []() { frame.stopped = true; });
     m.def("running", []() { return g_glAlive && !frame.stopped; });
+    bindParticles(m);
     bindQueries(m);
     m.def("pause",[](bool on){paused=on;frame.delta=on?0:rawDelta*timeScale;},py::arg("on")=true);
     m.def("isPaused",[](){return paused;});
@@ -2930,6 +3001,7 @@ NB_MODULE(tre,m){
     },py::arg("factor"));
     m.def("flip", []() {
         engineFlip();
+        ++simulationFrame;
         {
             blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Events);
             updateFrame(false);
@@ -2980,7 +3052,7 @@ NB_MODULE(tre,m){
     m.def("loadSound", [](py::handle input){
         auto path=argument<std::string>(input,"loadSound().path","an audio file path as a string");
         py::gil_scoped_release release;
-        return audio::loadSound(path);
+        return resources::sound(path);
     }, py::arg("path").none(),
           "Decode a mono or stereo WAV, AIFF, MP3, FLAC or Ogg Vorbis file.");
     m.def("playSound", [](py::handle sound,py::handle volume,bool loop,py::handle source,
@@ -3024,8 +3096,7 @@ NB_MODULE(tre,m){
     m.def("renderScene",[](){
         requireGL();
         if (g_camera.effects.enabled() && g_frameStage==FrameStage::Pending) clearFrame();
-        flushScene();
-        flushHud();
+        finishLayers();
         effects::finish();
     });
     m.def("setInstancing",[](bool on){
@@ -3518,7 +3589,34 @@ NB_MODULE(tre,m){
           "Load a model file or a built-in shape such as cube, sphere or cylinder.");
 
     //HUD: 2D images over the screen. Positions and sizes are in window pixels, (0,0) = top-left corner, y goes down (like mousePosXY)
+    auto region=[](float x,float y,float w,float h){
+        if(!(x>=0 && y>=0 && w>0 && h>0 && x+w<=1.000001f && y+h<=1.000001f))
+            throw py::value_error("Expected normalized UV coordinates in [0,1].");
+        return std::array<float,4>{x,y,w,h};
+    };
+    modelClass.def("region",[region](Model& m,float x,float y,float w,float h){m.data.uv=region(x,y,w,h);},
+        py::arg("x"),py::arg("y"),py::arg("width"),py::arg("height"));
     py::class_<Hud>(m,"Hud")
+        .def("region",[region](Hud& m,float x,float y,float w,float h){m.data.uv=region(x,y,w,h);},
+             py::arg("x"),py::arg("y"),py::arg("width"),py::arg("height"))
+        .def("_sprite",[](Hud& m){
+            m.refresh();
+            auto h=std::make_shared<Hud>();
+            h->data=m.data;h->source=m.source;
+            forgetReleasedHuds();
+            g_huds.push_back(h);
+            return h;
+        })
+        .def("layer",[](Hud& h,const std::string& s){
+            if(s=="background")h.data.layer=1;
+            else if(s=="hud")h.data.layer=2;
+            else if(s=="overlay")h.data.layer=3;
+            else if(s=="auto")h.data.layer=0;
+            else throw py::value_error("Expected background, hud, overlay or auto.");
+        },py::arg("name"))
+        .def("anchor",[](Hud& h,double x,double y){
+            h.data.anchor=finiteValues<2>({x,y},"anchor");
+        },py::arg("x"),py::arg("y"))
         .def("addPhysics",&Hud::addPhysics,
              py::arg("body")="dynamic",py::arg("collider")="auto",py::arg("mass")=1.,
              py::arg("gravity")=true,py::arg("friction")=.5,py::arg("restitution")=0.,

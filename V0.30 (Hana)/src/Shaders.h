@@ -10,7 +10,7 @@ layout(location=4) in vec4 aWeights;
 layout(location=5) in mat4 iClip;
 layout(location=9) in mat3x4 iModelRows;
 layout(location=12) in mat3 iNormal;
-layout(location=15) in vec3 iShade;
+layout(location=15) in vec4 iShade;
 uniform mat4 uMVP, uModel, uNormal, uLightView;
 uniform bool uInstanced, uSkinned, uStatic;
 uniform vec2 uUVBase,uUVScale;
@@ -19,6 +19,7 @@ uniform vec3 uShade;
 out vec2 vUV;
 out vec3 vP, vN, vLight;
 flat out vec3 vShade;
+flat out float vOpacity;
 #ifdef EXTENDED_DEPTH
 uniform vec3 uDepthRange;
 #endif
@@ -45,13 +46,14 @@ void main(){
         float len=length(n);
         if (len>1e-12) n/=len;
     }
+    vOpacity=uInstanced && !uStatic?iShade.a:1.0;
     if (uInstanced) {
         gl_Position=iClip*p;
         if(uStatic)gl_Position=uMVP*gl_Position;
         vP=transpose(iModelRows)*p;
         if(uStatic)vP+=uModel[3].xyz;
         vN=iNormal*n;
-        vShade=uStatic?iShade*uShade:iShade;
+        vShade=uStatic?iShade.rgb*uShade:iShade.rgb;
     } else {
         gl_Position=uMVP*p;
         vP=(uModel*p).xyz;
@@ -74,6 +76,7 @@ in vec3 vP, vN, vLight;
 uniform sampler2D uTex, uNormals, uDepth, uFlux, uFacing;
 uniform int uUseTex, uUseNormal, uPass, uFilter, uSamples;
 flat in vec3 vShade;
+flat in float vOpacity;
 #ifdef EXTENDED_DEPTH
 uniform vec3 uDepthRange; // near, 1/far, 1/log2(far/near)
 #endif
@@ -193,7 +196,7 @@ void main(){
 #ifdef OPAQUE
     if (uPass==3) return;
 #endif
-    vec4 color=vec4(vShade,uSurfaceAlpha);
+    vec4 color=vec4(vShade,uSurfaceAlpha*vOpacity);
     if (uUseTex!=0) color*=texture(uTex,vUV);
 #ifndef OPAQUE
     if (uPass==3) {
