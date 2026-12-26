@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ENGINE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+CHECKS="$ENGINE_DIR/cmake/BuildChecks.py"
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    echo "Usage: ./Build.sh [python3.11 [python3.12]]"
+    echo "Build TRE V0.30 into Compilations/ with CMake 3.26+ and nanobind==3.1.0."
+    exit 0
+fi
+[[ $# -le 2 ]] || { echo "[TRE] Expected at most two Python executables." >&2; exit 2; }
+OUTPUT_DIR="$ENGINE_DIR/Compilations"
+BUILD_ROOT="$ENGINE_DIR/.build"
+
+PY311="${1:-${PYTHON311:-python3.11}}"
+PY312="${2:-${PYTHON312:-python3.12}}"
+NB_PYTHON="${NANOBIND_PYTHON:-$PY312}"
+
+die() {
+    echo "[error] $*" >&2
+    exit 1
+}
+
+for command in cmake pkg-config; do
+    command -v "$command" >/dev/null 2>&1 || die "$command is required."
+done
+
+cmake_version="$(cmake --version | awk 'NR==1 {print $3}')"
+if [ "$(printf '%s\n' "3.26" "$cmake_version" | sort -V | head -n1)" != "3.26" ]; then
+    die "CMake 3.26 or newer is required (found $cmake_version)."
+fi
+
+check_python() {
+    local interpreter="$1"
+    local expected="$2"
+    command -v "$interpreter" >/dev/null 2>&1 || die "$interpreter not found."
+
+    "$interpreter" -ISB "$CHECKS" python "$expected"
+}
+
+check_python "$PY311" "3.11"
+check_python "$PY312" "3.12"
+
+command -v "$NB_PYTHON" >/dev/null 2>&1 || die "NANOBIND_PYTHON=$NB_PYTHON not found."
+NB_IMPL="$("$NB_PYTHON" -c 'import sys; print(sys.implementation.name)' 2>/dev/null)" ||
+    die "Could not query NANOBIND_PYTHON=$NB_PYTHON."
+[ "$NB_IMPL" = "cpython" ] || die "NANOBIND_PYTHON must be CPython."
+
+pkg-config --exists 'sdl2 >= 2.0.16' || die "SDL2 2.0.16+ development files were not found by pkg-config."
+NB_VERSION="$("$NB_PYTHON" -c 'import nanobind; print(nanobind.__version__)' 2>/dev/null)" || NB_VERSION=missing
+[[ "$NB_VERSION" == 3.1.0 ]] || die "TRE needs nanobind==3.1.0 (found $NB_VERSION). Run $NB_PYTHON -m pip install nanobind==3.1.0"
+
+NB_CMAKE_DIR="$("$NB_PYTHON" -m nanobind --cmake_dir)" ||
+    die "Could not locate nanobind's CMake package."
+
+mkdir -p "$OUTPUT_DIR" "$BUILD_ROOT"
+
+build_target() {
+    local python="$1"
+    local target="$2"
+    local build_dir="$BUILD_ROOT/python-$target"
+    local python_path
+
+    python_path="$("$python" -ISB -c 'import sys; print(sys.executable)')"
+
+    echo
+    echo "[configure] CPython $target using $python"
+    cmake -S "$ENGINE_DIR" -B "$build_dir" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DTRE_STATIC_JPEG="${TRE_STATIC_JPEG:-OFF}" \
+        -DCMAKE_CXX_COMPILER="${CXX:-c++}" \
+        -DPython_EXECUTABLE="$python_path" \
+        -Dnanobind_DIR="$NB_CMAKE_DIR" \
+        -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$OUTPUT_DIR" \
+        -DTRE_PYTHON_TARGET="$target"
+
+    echo "[compile] CPython $target"
+    cmake --build "$build_dir" --config Release --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
+}
+
+build_target "$PY311" "3.11"
+build_target "$PY312" "3.12"
+
+# Remove old interpreter-specific binaries for Python 3.12+.
+# Otherwise the import system may choose them before tre.abi3.so.
+find "$OUTPUT_DIR" -maxdepth 1 -type f -name 'tre.cpython-312-*.so' -delete
+find "$OUTPUT_DIR" -maxdepth 1 -type f -name 'tre.cpython-313-*.so' -delete
+find "$OUTPUT_DIR" -maxdepth 1 -type f -name 'tre.cpython-314-*.so' -delete
+find "$OUTPUT_DIR" -maxdepth 1 -type f -name 'tre.cpython-315-*.so' -delete
+
+echo
+echo "[done] Built extension files:"
+find "$OUTPUT_DIR" -maxdepth 1 -type f \
+    \( -name 'tre.cpython-311-*.so' -o -name 'tre.abi3.so' \) \
+    -printf '  %f\n' | sort
+
+echo
+echo "[test] Checking the selected interpreters and other installed CPython versions."
+check_extension() {
+    local interpreter="$1"
+    local expected="$2"
+    "$interpreter" -ISB "$CHECKS" module "$OUTPUT_DIR" "$expected"
+}
+
+suffix="$("$PY311" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')"
+check_extension "$PY311" "tre$suffix"
+check_extension "$PY312" "tre.abi3.so"
+for minor in 13 14 15; do
+    interpreter="python3.$minor"
+    if ! command -v "$interpreter" >/dev/null 2>&1; then
+        echo "  [skip] $interpreter is not installed."
+    elif ! "$interpreter" -c '
+import sys, sysconfig
+sys.exit(sys.implementation.name != "cpython" or bool(sysconfig.get_config_var("Py_GIL_DISABLED")))
+'; then
+        echo "  [skip] $interpreter is not a GIL-enabled CPython."
+    else
+        check_extension "$interpreter" "tre.abi3.so"
+    fi
+done
+
+"$PY312" -ISB "$CHECKS" manifest "$OUTPUT_DIR"
