@@ -4,12 +4,18 @@ Changes since [V0.20](../V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%B
 
 ## Upgrading
 
-Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 226 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
+Replace the extension and keep `import tre` or `import tre as be`. On Windows include `SDL2.dll`. The public API grows from 149 to 241 functions and methods. All V0.20 names remain available. Inherited methods and overloads count once.
 
 - `windowTitle()` now reads the selected window title. The existing positional setter still works.
 - `loadHud(image=...)` and `loadModel(texture=...)` accept editable text and video sources. For models, `transparent=None` selects alpha for live sources and opaque rendering for ordinary textures. An explicit boolean takes precedence.
 - Install FFmpeg and ffprobe on PATH for video files or external animation soundtracks. Silent image sequences, text and ordinary sounds do not require FFmpeg.
 - Call `flip()` once after drawing all views. Windows share assets and simulation, with separate cameras, render resolutions, background colors and per-frame input.
+
+### V0.25 camera effects
+
+- Set zoom independently of FOV. Use depth of field, Gaussian blur, color adjustments, vignetting and preset filters on each window. The HUD stays sharp by default.
+- Load and reload [custom GLSL filters](README.md#write-a-custom-filter) with live parameters. See the [interactive example](../Demos/V0.25/camera_effects_demo.py).
+- Read `renderStats()["cameraPasses"]` to count the extra full-screen draws. The default camera keeps the original rendering path.
 
 ### V0.25 rolling and depth precision update
 
@@ -84,11 +90,11 @@ Replace the extension and keep `import tre` or `import tre as be`. On Windows in
 - Give recovery steps for missing model files, unsupported formats, missing physics bodies, unloaded models, invalid animation names and window or driver errors.
 - Test exception categories, failed-call recovery and paths containing spaces, accented letters and Japanese characters in [tests/diagnostics.py](tests/diagnostics.py).
 
-## All 77 new public entries
+## All 92 new public entries
 
 | Owner | Added calls |
 | --- | --- |
-| `Camera` (5) | [`point()`](../API.md#camera-point) · [`attachTo()`](../API.md#camera-attachto) · [`detach()`](../API.md#camera-detach) · [`isAttached()`](../API.md#camera-isattached) · [`roll()`](../API.md#camera-roll) |
+| `Camera` (20) | [`attachTo()`](../API.md#camera-attachto) · [`blur()`](../API.md#camera-blur) · [`brightness()`](../API.md#camera-brightness) · [`contrast()`](../API.md#camera-contrast) · [`detach()`](../API.md#camera-detach) · [`exposure()`](../API.md#camera-exposure) · [`filter()`](../API.md#camera-filter) · [`filterParams()`](../API.md#camera-filterparams) · [`filterStrength()`](../API.md#camera-filterstrength) · [`focus()`](../API.md#camera-focus) · [`gamma()`](../API.md#camera-gamma) · [`includeHud()`](../API.md#camera-includehud) · [`isAttached()`](../API.md#camera-isattached) · [`loadFilter()`](../API.md#camera-loadfilter) · [`point()`](../API.md#camera-point) · [`resetEffects()`](../API.md#camera-reseteffects) · [`roll()`](../API.md#camera-roll) · [`saturation()`](../API.md#camera-saturation) · [`vignette()`](../API.md#camera-vignette) · [`zoom()`](../API.md#camera-zoom) |
 | `Font` (1) | [`size()`](../API.md#font-size) |
 | `Hud` (13) | [`addPhysics()`](../API.md#hud-addphysics) · [`angularVelocity()`](../API.md#hud-angularvelocity) · [`applyImpulse()`](../API.md#hud-applyimpulse) · [`collidesWith()`](../API.md#hud-collideswith) · [`collision()`](../API.md#hud-collision) · [`force()`](../API.md#hud-force) · [`gravity()`](../API.md#hud-gravity) · [`hasPhysics()`](../API.md#hud-hasphysics) · [`isGrounded()`](../API.md#hud-isgrounded) · [`removePhysics()`](../API.md#hud-removephysics) · [`renderInstances()`](../API.md#hud-renderinstances) · [`rotationLocked()`](../API.md#hud-rotationlocked) · [`velocity()`](../API.md#hud-velocity) |
 | `Model` (11) | [`angularVelocity()`](../API.md#model-angularvelocity) · [`attachmentRotation()`](../API.md#model-attachmentrotation) · [`attachTo()`](../API.md#model-attachto) · [`clone()`](../API.md#model-clone) · [`detach()`](../API.md#model-detach) · [`instances()`](../API.md#model-instances) · [`isAttached()`](../API.md#model-isattached) · [`playSound()`](../API.md#model-playsound) · [`point()`](../API.md#model-point) · [`repeat()`](../API.md#model-repeat) · [`rotationLocked()`](../API.md#model-rotationlocked) |

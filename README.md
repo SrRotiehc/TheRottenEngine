@@ -43,7 +43,7 @@ tre.quit()
 
 ### Moving from V0.20
 
-Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 226 entries including 77 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
+Replace the old extension in your game directory with the matching V0.25 files. Both `import tre` and `import tre as be` still work. All 149 public V0.20 functions and methods remain available. The [function reference](API.md) covers 241 entries including 92 additions. Use the [V0.20 guide](V0.20%20%28%E5%AE%87%E5%AE%99%E3%82%B9%E3%83%86%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%E3%81%AE%E3%83%AC%E3%83%99%E3%83%AB7%29/README.md) and [V0.20 API](https://github.com/SrRotiehc/TheRottenEngine/blob/f0b62d413386c1f38ff7a58c909452587d2c6f12/API.md) for older projects.
 
 ### Moving from BlueEngine V0.15
 
@@ -64,6 +64,7 @@ Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script
 | Example | Controls |
 | --- | --- |
 | [Animation and model editing](Demos/V0.25/animation_demo.py) | 1, 2 and 3 switch clips. Space pauses, E extends the antenna and R resets it. |
+| [Camera effects](Demos/V0.25/camera_effects_demo.py) | Use 1–3 to shift focus, hold Z to zoom, B for blur, F to cycle presets, G to reload [print_screen.glsl](Demos/V0.25/print_screen.glsl), H to include the HUD and R to reset. |
 | [Independent copies and attachments](Demos/V0.25/copies_demo.py) | A and D select a block, W and S move it and Space flips the marker. |
 | [Lighting and shadows](Demos/V0.25/lighting_demo.py) | L toggles lighting and R reloads [lighting.txt](V0.25%20%28Black%20Rainbows%29/lighting.txt). |
 | [Lighting on one model](Demos/V0.25/model_lighting_demo.py) | L, C and R switch lighting, casting and reception on the right robot. |
@@ -80,7 +81,7 @@ Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script
 | Placement | [Points along a direction](V0.25%20%28Black%20Rainbows%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.25%20%28Black%20Rainbows%29/README.md#attach-a-model-to-an-angle) · [Independent copies](V0.25%20%28Black%20Rainbows%29/README.md#independent-model-copies) |
 | Assets | [3D files and textures](V0.25%20%28Black%20Rainbows%29/README.md#load-models-and-textures) · [Built-in shapes](V0.25%20%28Black%20Rainbows%29/README.md#built-in-shapes) · [HUD and pivots](V0.25%20%28Black%20Rainbows%29/README.md#hud-shapes) · [Pixel art](V0.25%20%28Black%20Rainbows%29/README.md#pixel-art-and-image-filtering) |
 | Motion | [Animations and mesh editing](V0.25%20%28Black%20Rainbows%29/README.md#model-animation-and-editing) · [Physics](V0.25%20%28Black%20Rainbows%29/README.md#3d-physics) |
-| Graphics | [Lights, normals and shadows](V0.25%20%28Black%20Rainbows%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.25%20%28Black%20Rainbows%29/README.md#skinning-instancing-and-hud-batching) |
+| Graphics | [Camera effects and filters](V0.25%20%28Black%20Rainbows%29/README.md#camera-effects) · [Lights, normals and shadows](V0.25%20%28Black%20Rainbows%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.25%20%28Black%20Rainbows%29/README.md#skinning-instancing-and-hud-batching) |
 | Display | [Multiple windows](V0.25%20%28Black%20Rainbows%29/README.md#multiple-windows) · [Windows and monitors](V0.25%20%28Black%20Rainbows%29/README.md#window-controls) · [Internal resolution](V0.25%20%28Black%20Rainbows%29/README.md#internal-resolution) |
 | Audio | [Loading and controlling sounds](V0.25%20%28Black%20Rainbows%29/README.md#play-sounds) · [Spatial audio](V0.25%20%28Black%20Rainbows%29/README.md#spatial-audio) |
 
@@ -94,6 +95,7 @@ Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script
 
 ### Camera and objects
 
+- Use `camera.zoom(1.5)` to magnify the view and `camera.focus(8, range=3, blur=6)` to focus eight world units ahead. Select a preset with `camera.filter("sepia", 0.6)` or supply [your own filter](V0.25%20%28Black%20Rainbows%29/README.md#write-a-custom-filter).
 - Use `setRenderDepth(20000)` to extend the camera's far clipping plane beyond the default 5000 world units. Call before drawing. Longer ranges automatically use logarithmic depth to separate nearby layers in the distance.
 - The camera starts at `(0, 0, 5)` with a 60-degree field of view. Use `camera.pos()`, `camera.yaw()`, `camera.pitch()` and `camera.fov()` as getters or pass a value to set them. `camera.rotate(yaw, pitch)` adds a relative turn. Positive pitch looks down and vertical movement stops at 89 degrees in either direction.
 - Absolute angles use degrees from 0 to 360, with 360 wrapping to zero. Relative rotation accepts signed values. A model supports `pos()`, `move()`, `rotation()`, `rotate()`, `scale()`, `transparent()` and `color()`. Positive model scales multiply, negative values divide by their magnitude and zero uses the original size.

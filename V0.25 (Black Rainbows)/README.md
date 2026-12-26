@@ -201,6 +201,71 @@ be.setRenderDepth()  # restore 5000
 
 Call before drawing the frame (or before `start()`). Each window has its own setting. Pass a finite distance greater than 0.1. The near plane stays at 0.1. Distances above 5000 automatically use logarithmic depth for the camera. This improves separation between nearby surfaces around 20000 units and adds per-fragment work. The default distance keeps the standard depth test. Physics, HUD drawing and shadow distance are independent. Avoid placing two faces in exactly the same plane, since they still have identical depth.
 
+## Camera effects
+
+Run [camera_effects_demo.py](../Demos/V0.25/camera_effects_demo.py) from a checkout. Press 1, 2 or 3 to focus on the sphere, ring or cube. Hold Z to zoom. B toggles uniform blur, F cycles presets, G loads or reloads the example shader, H includes the viewfinder guides in the effect and R resets the camera effects.
+
+Set the controls once after `start()` or adjust them before drawing a frame. Each window remembers its settings. The following example assumes the camera starts at Z = 5 looking at a subject centered at the origin.
+
+```python
+cam = be.camera
+cam.zoom(1.3)
+cam.focus(5, range=2, blur=6)
+cam.contrast(1.15)
+cam.saturation(0.9)
+cam.filter("warm", strength=0.4)
+cam.vignette(0.25)
+```
+
+- **Zoom** changes the projection. A factor of 2 doubles an object's projected size. Use `cam.zoom(1)` to restore the view. The base `cam.fov()`, camera position and HUD coordinates stay the same.
+- **Focus** uses forward distance in world units. The example keeps the plane five units ahead sharp and reaches six pixels of blur at distances of three and seven units. A larger `range` widens the transition. Use `cam.focus(0)` to disable depth of field. This works with both regular and logarithmic depth. Partly transparent fragments use the depth of the opaque surface behind them.
+- **Blur** sets a minimum radius everywhere. Use `cam.blur(4)` for an even blur with depth of field disabled or `cam.blur(0)` to remove the minimum. Both radii use internal render pixels.
+- **Color** is applied after softening, in order of exposure, brightness, contrast, saturation, gamma, filter and vignette. Use `cam.filter("none")` to remove just the filter. Choose one preset or custom filter at a time. `cam.filterStrength(0.5)` blends it halfway with the adjusted image.
+- **HUD** stays sharp by default. Draw the 3D scene first, then the HUD. For a 2D game, use `cam.includeHud(True)` to apply color filters and blur to the whole image. HUD elements do not write 3D depth, so use uniform blur for a 2D scene.
+- **Reset** with `cam.resetEffects()`. This restores the defaults without changing the camera pose, attachment, field of view or rendering distance. See [all ranges and getters](../API.md#camera).
+
+Color and custom filters share one full-screen pass. Blur and depth of field add a horizontal pass before it. With the default settings or zoom alone, TRE skips both. The first use can compile a shader and allocate textures. Use `renderScene()` for pixel readback. A preview followed by additional scene draws can require another pass.
+
+### Keep a moving subject in focus
+
+After moving the camera and the subject, project the subject's position onto the camera's forward axis. This keeps the same focal plane as the subject moves across the screen. With the subject behind the camera this example disables depth of field.
+
+```python
+eye = cam.pos()
+ahead = cam.point(1)
+target = ball.pos()
+depth = sum((target[i] - eye[i]) * (ahead[i] - eye[i]) for i in range(3))
+cam.focus(max(0, depth), range=3, blur=8)
+```
+
+### Write a custom filter
+
+Save this function as `swap.glsl`. TRE supplies the GLSL 330 core version, uniforms and main function. The input color is the adjusted RGB value. Texture coordinates start at the bottom left and run from 0 to 1.
+
+```glsl
+vec3 filterColor(vec3 color, vec2 coord) {
+    return mix(color, color.bgr, params.x);
+}
+```
+
+Load the file once after opening the window. Change the parameters during play without recompiling.
+
+```python
+be.camera.loadFilter("swap.glsl")
+be.camera.filterParams(0.8)
+```
+
+| GLSL name | Meaning |
+| --- | --- |
+| `vec3 params` | Values from `filterParams(x, y=0, z=0)`. Start at zero. |
+| `vec2 resolution` | Internal render width and height in pixels. |
+| `float time` | Seconds from the SDL clock. |
+| `sampler2D scene` | Original image before blur and color adjustments. Sample it with `texture(scene, coord).rgb` for effects that need neighboring pixels. |
+| `float cameraDepth(vec2 coord)` | Forward distance in world units reconstructed from the depth buffer. The background uses the far plane. |
+| `float strength` | Filter blend amount. TRE mixes the returned color automatically. |
+
+Use trusted local GLSL files up to 256 KiB. Call `loadFilter()` again after editing. File and shader errors raise an exception with the path and leave the previous filter active. See [print_screen.glsl](../Demos/V0.25/print_screen.glsl) for an adjustable two-ink print effect.
+
 ## Free camera and model attachment
 
 The old `camera.rotate(yaw, pitch)` stays in normal mouse-look mode: yaw wraps, pitch stops at ±89° and roll is zero. To rotate around three axes without the pitch limit:
@@ -595,6 +660,7 @@ Call `be.renderStats()` after `be.flip()` for the completed frame, or after `be.
 | --- | --- |
 | `draws3D`, `instancedDraws`, `instances` | Total 3D draw calls, the subset using instancing, and the number of copies in that subset. Camera and light passes count separately. A cached light map needs no new draw. |
 | `shadowDraws`, `shadowPixels` | Draws in the light pass and texels cleared for its updates, summed over the frame. A reused map adds zero. A full 2048² update adds 4,194,304 texels. |
+| `cameraPasses` | Full-screen draws for all camera effects, including explicit previews and secondary windows. |
 | `hudDraws`, `hudItems` | HUD draw calls and the number of visible items submitted through them. |
 | `gpuPoses`, `cpuPoses`, `poseBytes` | Changed poses uploaded through each path and their combined position/normal or matrix payload in bytes. Excludes static geometry, binding weights, indices and instance streams. |
 
