@@ -119,7 +119,35 @@ void checkHudGeometry() {
     std::cout << "HUD_GEOMETRY_OK\n";
 }
 
+void modularSphere() {
+    SphereOptions o;
+    o.radius=3; o.rings=5; o.segments=7;
+    auto sphere=makeSphere(o);
+    assert(sphere.indices.size()==3*2*7*4);
+    for(size_t i=0;i<sphere.normals.size();++i){
+        auto p=&sphere.vertices[MeshData::stride*i];
+        assert(std::abs(std::hypot(p[0],p[1],p[2])-3)<.00001);
+        for(int k=0;k<3;++k)assert(std::abs(p[k]-sphere.normals[i][k]*3)<.00001);
+    }
+    o.latitude={0,90}; o.longitude={0,180};
+    auto patch=makeSphere(o);
+    assert(patch.indices.size()==3*7*9);
+    o.inside=true;
+    auto inner=makeSphere(o);
+    for(size_t i=0;i<patch.indices.size();i+=3){
+        assert(inner.indices[i+1]==patch.indices[i+2]);
+        auto a=&patch.vertices[MeshData::stride*patch.indices[i]];
+        auto b=&patch.vertices[MeshData::stride*patch.indices[i+1]];
+        auto c=&patch.vertices[MeshData::stride*patch.indices[i+2]];
+        assert(a[0]>=0 && a[1]>=0);
+        assert(a[0]*(b[1]*c[2]-c[1]*b[2])+a[1]*(b[2]*c[0]-c[2]*b[0])+a[2]*(b[0]*c[1]-c[0]*b[1])>0);
+    }
+    o.smoothNormals=false;
+    for(auto n:makeSphere(o).normals)assert(n[0]==0 && n[1]==0 && n[2]==0);
+}
+
 int main() {
+    modularSphere();
     checkHudGeometry();
     assert(modelPrimitive("CuBe") == Primitive::Cube);
     assert(modelPrimitive("cube.obj") == Primitive::File);

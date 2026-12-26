@@ -259,6 +259,60 @@ void HudGeometry::setThickness(double value) {
     for (int axis=0; axis<2; ++axis) pos[axis] += before[axis]-after[axis];
 }
 
+// Y points north. Keep shared borders bit-identical across longitude cuts,
+// with a separate UV seam and one pole vertex per fan triangle.
+MeshData makeSphere(const SphereOptions& options) {
+    const auto& o=options;
+    if(!(o.radius>=1.e-7 && o.radius<=1.e12))
+        throw std::invalid_argument("TRE sphere radius must be finite and in [1e-7,1e12].");
+    if(o.segments<3 || o.segments>2048 || o.rings<2 || o.rings>1024 ||
+       (o.segments+1)*(o.rings+1)>1053000)
+        throw std::invalid_argument("TRE sphere needs 3..2048 segments and 2..1024 rings, up to 1053000 vertices.");
+    double south=o.latitude[0],north=o.latitude[1],west=o.longitude[0],east=o.longitude[1];
+    if(!(south>=-90 && north<=90 && north>south && std::isfinite(west) && east>west && east-west<=360))
+        throw std::invalid_argument("TRE sphere expects increasing latitude in [-90,90] and longitude spanning at most 360 degrees.");
+    Builder b;
+    auto& mesh=b.mesh;
+    size_t vertices=size_t(o.segments+1)*(o.rings+1);
+    mesh.vertices.reserve(vertices*MeshData::stride);
+    mesh.normals.reserve(vertices);
+    mesh.indices.reserve(size_t(o.segments)*o.rings*6);
+    std::vector<Point> circle;
+    for(int i=0;i<=o.segments;++i){
+        double lon=i==o.segments?east:west+(east-west)*double(i)/o.segments;
+        if(i==o.segments && east-west==360)lon=west;
+        double a=std::remainder(lon,360.)*pi/180.;
+        circle.push_back({float(std::sin(a)),0,float(std::cos(a))});
+    }
+    for(int j=0;j<=o.rings;j++){
+        double angle=j==o.rings?north:south+(north-south)*double(j)/o.rings;
+        const bool pole=std::abs(angle)==90;
+        const float ny=float(std::sin(angle*pi/180.));
+        const float r=pole?0:float(std::cos(angle*pi/180.));
+        auto first=Index(mesh.normals.size());
+        for(int i=0;i<o.segments+int(!pole);++i){
+            Point n{r*circle[i][0],ny,r*circle[i][2]};
+            Point pos=n;
+            for(int k=0;k<3;k++){
+                pos[k]*=float(o.radius);
+                n[k]*=o.smoothNormals?(o.inside?-1.f:1.f):0.f;
+            }
+            b.vertex(pos,(i+(pole?.5f:0.f))/o.segments,float(j)/o.rings,n);
+        }
+        if(j)for(int i=0;i<o.segments;++i){
+            if(!b.lastPole)b.tri(b.last+i,b.last+i+1,first+i);
+            if(!pole)b.tri(first+i,b.last+i+int(!b.lastPole),first+i+1);
+        }
+        b.last=first;
+        b.lastPole=pole;
+    }
+    if(o.inside)for(size_t i=0;i<mesh.indices.size();i+=3)std::swap(mesh.indices[i+1],mesh.indices[i+2]);
+    mesh.hasUV=true;
+    mesh.surfaces.emplace_back();
+    mesh.ranges.push_back({0,Index(mesh.indices.size()),0,true});
+    return std::move(mesh);
+}
+
 MeshData makePrimitive(Primitive kind) {
     Builder b;
     switch (kind) {

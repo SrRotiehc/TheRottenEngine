@@ -97,6 +97,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PFNGLUNIFORM1IPROC,Uniform1i) \
     X(PFNGLUNIFORM1FPROC,Uniform1f) \
     X(PFNGLUNIFORM2FPROC,Uniform2f) \
+    X(PFNGLUNIFORM4FVPROC,Uniform4fv) \
     X(PFNGLUNIFORM3FPROC,Uniform3f) \
     X(PFNGLUNIFORMMATRIX4FVPROC,UniformMatrix4fv)
 
@@ -208,6 +209,7 @@ struct RenderStats {
     std::uint64_t shadowPixels=0,shadowDraws=0;
     std::uint64_t gpuPoses=0,cpuPoses=0,poseBytes=0;
     std::uint64_t visibleModels=0,culledModels=0,triangles=0,staticUploads=0,collisionChecks=0;
+    int objectLights=0;
     double cpuMs=0,gpuMs=0;
 } stats,lastStats;
 #include "src/Metrics.h"
@@ -229,6 +231,13 @@ struct Model_set : phys::Transform {
     double distanceLimit=INFINITY,shadowLimit=INFINITY;
     int shadowQuality=-1, facingMode=0;
     float cutoff=-1,opacity=1;
+    float specular=-1,shininess=-1,emission=0;
+    bool overrideDiffuse=false,overrideNormal=false;
+    std::uint64_t mapRevision=0;
+    std::shared_ptr<Canvas> diffuseOverride,normalOverride;
+    const std::shared_ptr<Canvas>& source() const {
+        return overrideDiffuse?diffuseOverride:material->source;
+    }
     bool additive=false,blend=false,ordered=false;
     std::array<float,4> uv{0,0,1,1};
     std::shared_ptr<LodList> lods;
@@ -571,6 +580,7 @@ struct Pipeline{
     GLuint program=0;
     GLint uDepthRange=-1, uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
+    GLint uEmission=-1,uLightCount=-1,uLightPositions=-1,uLightPowers=-1,uLightAxes=-1;
     GLint uStatic=-1,uUVBase=-1,uUVScale=-1;
     GLint uInstanced=-1,uSkinned=-1,uShadowOffset=-1;
     GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSamples,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
@@ -651,6 +661,11 @@ struct Pipeline{
         uUseNormal=gl.GetUniformLocation(program,"uUseNormal");
         uSamples=gl.GetUniformLocation(program,"uSamples");
         uFilter=gl.GetUniformLocation(program,"uFilter");
+        uEmission=gl.GetUniformLocation(program,"uEmission");
+        uLightCount=gl.GetUniformLocation(program,"uLightCount");
+        uLightPositions=gl.GetUniformLocation(program,"uLightPositions[0]");
+        uLightPowers=gl.GetUniformLocation(program,"uLightPowers[0]");
+        uLightAxes=gl.GetUniformLocation(program,"uLightAxes[0]");
         uSun=gl.GetUniformLocation(program,"uSun");
         uSky=gl.GetUniformLocation(program,"uSky");
         uGround=gl.GetUniformLocation(program,"uGround");
@@ -867,6 +882,7 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
 
 #include "src/Canvas.h"
 #include "src/ResourceCache.h"
+#include "src/Textures.h"
 #include "src/Text.h"
 #include "src/Media.h"
 
@@ -1008,14 +1024,17 @@ struct Submission {
     blue::ShadowRegion coverage;
     std::shared_ptr<LiveFrame> image;
     std::shared_ptr<metrics::Stream> stream;
+    std::shared_ptr<LiveFrame> normalImage;
     // Only nearest sampling keeps a binary mask binary. Use the sampler
     // captured on submission, even if the game switches smoothing later.
     bool cutout() const {
-        return model.cutoff>=0 || (!model.additive && !model.blend && sampler!=0 && model.material->binaryAlpha);
+        return model.cutoff>=0 || (!model.additive && !model.blend && sampler!=0 && !image && !model.overrideDiffuse && model.material->binaryAlpha);
     }
 };
 std::vector<Submission> scene;
+#include "src/LocalLights.h"
 struct View {
+    LocalLights lights;
     Camera camera;
     Mat4 projection,vp,light,lightVP;
     blue::ShadowWindow window;
@@ -1034,8 +1053,9 @@ struct Caster {
     blue::ShadowRegion region;
     float cutoff,opacity;
     std::array<float,4> uv;
+    std::uint64_t mapRevision;
     bool operator==(const Caster& b) const {
-        return uv==b.uv && cutoff==b.cutoff && opacity==b.opacity && geometry==b.geometry && material==b.material && frameRevision==b.frameRevision && transparent==b.transparent && sampler==b.sampler &&
+        return mapRevision==b.mapRevision && uv==b.uv && cutoff==b.cutoff && opacity==b.opacity && geometry==b.geometry && material==b.material && frameRevision==b.frameRevision && transparent==b.transparent && sampler==b.sampler &&
                pose.pos==b.pose.pos && pose.rot==b.pose.rot && pose.scale==b.pose.scale &&
                color==b.color && shade==b.shade;
     }
@@ -1108,6 +1128,7 @@ Mat4 lightBasis(const Camera& camera,blue::ShadowWindow& window) {
 
 void setupLighting(Pipeline& p) {
     auto& s=lighting;
+    view.lights.send(p);
     auto rgb=[](GLint location,blue::Lighting::Vector c,float gain) {
         gl.Uniform3f(location,c[0]*gain/255,c[1]*gain/255,c[2]*gain/255);
     };
@@ -1150,6 +1171,9 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
             gl.UniformMatrix4fv(p.uModel,1,GL_FALSE,item.transform.data());
             gl.UniformMatrix4fv(p.uNormal,1,GL_FALSE,item.normal.data());
         }
+        gl.Uniform1f(p.uSpecular,m.specular<0?lighting.specular:m.specular);
+        gl.Uniform1f(p.uGloss,m.shininess<0?lighting.shininess:m.shininess);
+        gl.Uniform1f(p.uEmission,m.emission);
         gl.Uniform1f(p.uStrength,m.receiveShadow && lighting.shadows ? lighting.strength : 0.f);
     }
     gl.BindVertexArray(m.mesh->vao);
@@ -1160,11 +1184,12 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
             for (int i=0;i<3;++i) rgb[i]=float(item.shade[i]*b.color[i]*m.color[i]/255);
             gl.Uniform3f(p.uShade,rgb[0],rgb[1],rgb[2]);
             gl.Uniform1f(p.uSurfaceAlpha,b.color[3]*(countInstances && !item.stream?1.f:m.opacity));
-            GLuint texture=item.image?item.image->id:b.texture;
+            GLuint texture=item.image?item.image->id:(m.overrideDiffuse?0:b.texture);
+            GLuint normalMap=item.normalImage?item.normalImage->id:(m.overrideNormal?0:b.normalMap);
             gl.Uniform1i(p.uUseTex,texture!=0);
-            bool mapped=(pass==1 || pass==2) && lighting.normalMaps && b.normalMap;
+            bool mapped=(pass==1 || pass==2) && lighting.normalMaps && normalMap;
             gl.Uniform1i(p.uUseNormal,mapped);
-            if (mapped) bindTexture(1,b.normalMap);
+            if (mapped) bindTexture(1,normalMap);
             bindTexture(0,texture);
             // A single material can cover a replacement topology. The mesh is
             // snapshotted with each submission, including its index count.
@@ -1214,7 +1239,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
             while (i<scene.size() && instanceData.size()<batchLimit) {
                 const auto& next=scene[i];
                 if (selected(next)) {
-                    if (next.stream || next.model.occlusion || next.image!=first.image || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
+                    if (next.stream || next.model.occlusion || next.image!=first.image || next.normalImage!=first.normalImage || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
                     if (instanceData.empty()) queueInstance(first,light);
                     queueInstance(next,light);
                 }
@@ -1324,7 +1349,7 @@ bool prepareView(const Model_set& m) {
     if (!m.mesh) { clearFrame(); return false; }
     flushHud();
     beginFrame();
-    if (m.blank && m.transparent) return false;
+    if (m.blank && m.transparent && !m.diffuseOverride) return false;
     // Keep a caster and its receiver in the same light pass, even if game
     // logic edits the camera between their render() calls. renderScene()
     // explicitly starts a new view. An empty (fully culled) batch can change.
@@ -1343,7 +1368,10 @@ bool prepareView(const Model_set& m) {
         // Roll is applied in eye space. Keep the legacy two-axis path exact.
         view.vp=c.roll==0 ? g_proj*matRotX(c.pitch)*matRotY(c.yaw) :
             g_proj*matRotZView(c.roll)*matRotX(c.pitch)*matRotY(c.yaw);
-        if (lighting.enabled) view.light=lightBasis(c,view.window);
+        if (lighting.enabled) {
+            view.light=lightBasis(c,view.window);
+            view.lights.collect(c);
+        }
         if (lighting.needsMap()) {
             double s=1./lighting.distance;
             view.lightVP=matScale(s,s,-0.5*s)*view.light;
@@ -1421,13 +1449,22 @@ struct DrawBasis {
         if (m.skin && m.skin->pending) m.skin->upload(*layout);
         for (int i=0;i<3;++i) model[12+i]=float(pos[i]);
         const std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
-        const auto& src=m.material->source;
+        const auto& src=m.source();
+        if(src)src->check();
+        if(m.normalOverride)m.normalOverride->check();
+        auto normalImage=m.normalOverride?m.normalOverride->image:nullptr;
         auto image=src?src->image:nullptr;
-        const GLuint sampler=!image && m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
-        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image,stream});
-        if (caster) shadows.current.push_back({stream?stream->revision:m.skin?m.skin->revision:m.mesh->revision,m.material->revision,image?image->revision:0,m,m.color,shade,m.transparent,sampler,region,m.cutoff,m.opacity,m.uv});
+        const GLuint sampler=!image && !normalImage && m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
+        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image,stream,normalImage});
+        auto& snapshot=scene.back().model;
+        if(src)snapshot.uv=composeUV(m.uv,src->rect);
+        if(m.opacity<1){
+            snapshot.transparent=snapshot.blend=true;
+            snapshot.cutoff=-1;
+        }
+        if (caster) shadows.current.push_back({stream?stream->revision:m.skin?m.skin->revision:m.mesh->revision,m.material->revision,image?image->revision:0,m,m.color,shade,snapshot.transparent,sampler,region,snapshot.cutoff,m.opacity,snapshot.uv,m.mapRevision});
         view.lit|=visible && lighting.enabled && m.lit;
-        view.opaque&=!m.transparent;
+        view.opaque&=!snapshot.transparent;
     }
 };
 
@@ -1441,6 +1478,7 @@ void drawModel(Model_set& m,const anim::SkinBinding* layout) {
 //A HUD is not a 3D model: it has no vertices of its own, ignores the camera and the depth buffer, and goes through its own
 //pipeline (g_hudPipeline). Coordinates are window pixels with (0,0) at the top-left and y going down, the same as mousePosXY()
 struct Hud_set : blue::HudGeometry {
+    Region sourceRect{0,0,1,1};
     std::array<float,4> uv{0,0,1,1};
     blue::Pixel anchor{};
     int layer=0;
@@ -1547,7 +1585,7 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
         t.center[1]+dy<0 || t.center[1]-dy>w_y) return;
     if (!draining && hudItems.empty()) { flushScene(); effects::finish(true); }
     GLuint sampler=h.texture ? imageSamplers.select(h.smooth) : 0;
-    if (hudBatching || forceBatch || h.uv!=std::array<float,4>{0,0,1,1}) {
+    if (hudBatching || forceBatch || h.sourceRect!=Region{0,0,1,1} || h.uv!=std::array<float,4>{0,0,1,1}) {
         if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit) flushHud();
         hudSampler=sampler;
         hudTexture=h.texture;
@@ -1556,7 +1594,7 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
                          {float(h.color[0]/255),float(h.color[1]/255),float(h.color[2]/255),h.opacity},{}};
         if (h.shape==blue::HudShape::Polygon) for (int i=0;i<3;++i)
             for (int j=0;j<2;++j) item.corners[2*i+j]=float(h.corners[i][j]);
-        item.uv=h.uv;
+        item.uv=composeUV(h.uv,h.sourceRect);
         hudItems.push_back(item);
         return;
     }
@@ -1644,8 +1682,10 @@ namespace spatial { void release(Model* model); }
 std::unordered_set<Model*> linkedBodies;
 void verifyCameraLinks();
 struct ModelGroup;
+void forgetLight(Model&);
 class Model:public std::enable_shared_from_this<Model>{
 public:
+    std::optional<ObjectLight> lamp;
     bool registered=false;
     std::weak_ptr<ModelGroup> owner;
     Model_set data;
@@ -1720,11 +1760,11 @@ public:
     float autoAspect=0;
     void refresh() {
         follow(0,view.active && !scene.empty() && lighting.needsMap()?&view.camera:nullptr);
-        if (data.material && data.material->source) {
-            auto& src=*data.material->source;
+        if (data.material && data.source()) {
+            auto& src=*data.source();
             src.check();
             float aspect=float(src.width)/src.height;
-            if (autoAspect && autoAspect!=aspect && !player) {
+            if (!data.overrideDiffuse && autoAspect && autoAspect!=aspect && !player) {
                 data.mesh=primitiveMesh(blue::Primitive::Plane,aspect);
                 autoAspect=aspect;
                 meshEdited();
@@ -1732,6 +1772,7 @@ public:
         }
     }
     bool sphereMesh=false;
+    std::optional<blue::SphereOptions> sphereOptions;
     std::unique_ptr<phys::Body> body;
     std::shared_ptr<anim::Rig> rig;
     std::unique_ptr<anim::Player> player;
@@ -1757,6 +1798,10 @@ public:
         return *player;
     }
     phys::Bounds bounds() const {
+        if(sphereOptions && sphereOptions->full()){
+            double d=sphereOptions->radius*2;
+            return {{},{d,d,d}};
+        }
         if (!player) return data.mesh->bounds;
         const auto& v=player->source().vertices;
         return phys::Bounds::fromVertices(v.data(),v.size()/VERTEX_FLOATS,VERTEX_FLOATS);
@@ -1896,6 +1941,7 @@ public:
     //Textures belong to the model. The final owner releases the shared buffers.
     //After this the model is not drawn anymore
     void unload(){
+        forgetLight(*this);
         spatial::release(this);
         link.reset();
         removePhysics();
@@ -1906,6 +1952,7 @@ public:
         data.skin.reset();
         rig.reset();
         data.material.reset();
+        data.diffuseOverride.reset(); data.normalOverride.reset();
         data.mesh.reset();
     }
 };
@@ -2007,6 +2054,7 @@ public:
         data.imgH=source->height;
         data.texture=source->image->id;
         data.live=source->image;
+        data.sourceRect=source->rect;
         if (naturalSize) data.size={double(data.imgW),double(data.imgH)};
     }
     std::unique_ptr<hudPhysics::Sprite> sprite;
@@ -2395,6 +2443,7 @@ void engineQuit(){
     lightTarget.destroy();
     for (auto& w: g_models) if (auto m=w.lock()) { m->registered=false; m->unload(); }
     resetGroups();
+    lightSources.clear();
     g_models.clear();
     playingClips.clear();
     physicsWorld={};
@@ -2739,7 +2788,8 @@ std::string engineGpuName(){
 std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
                                        py::handle position,const py::object& scale,py::handle angles,std::optional<bool> transparent,py::handle rgb,
                                        const std::string& normalMap,bool lit,std::optional<bool> castShadow,bool receiveShadow,
-                                       std::optional<bool> smooth){
+                                       std::optional<bool> smooth,double radius,int segments,int rings,
+                                       blue::Pixel latitude,blue::Pixel longitude,bool smoothNormals,bool inside){
     requireGL();
     const auto obj=argument<std::string>(object,"loadModel().obj","a primitive name or file path as a string");
     auto source=liveSource(texturePath);
@@ -2764,7 +2814,13 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
     data.receiveShadow=receiveShadow;
     data.color = checkColor(color);
     auto kind = obj.empty() ? blue::Primitive::Plane : blue::modelPrimitive(obj);
-    md->sphereMesh=kind==blue::Primitive::Sphere;
+    blue::SphereOptions options{radius,segments,rings,latitude,longitude,smoothNormals,inside};
+    bool modular=radius!=.5 || segments!=48 || rings!=24 || latitude!=blue::Pixel{-90,90} ||
+                 longitude!=blue::Pixel{-180,180} || !smoothNormals || inside;
+    if(modular && kind!=blue::Primitive::Sphere)
+        throw py::value_error("TRE sphere parameters require loadModel('sphere').");
+    if(kind==blue::Primitive::Sphere)md->sphereOptions=options;
+    md->sphereMesh=kind==blue::Primitive::Sphere && options.full();
     if (kind == blue::Primitive::File) {
         loadModel(obj, data, texture,md->rig,md->player);
     } else {
@@ -2778,7 +2834,7 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
                             &data.material->binaryAlpha);
             if (obj.empty()) aspect = float(w)/h;
         }
-        data.mesh = primitiveMesh(kind, aspect);
+        data.mesh = modular ? uploadModelMesh(blue::makeSphere(options),"sphere") : primitiveMesh(kind, aspect);
         data.material->batches.push_back({0, static_cast<std::uint32_t>(data.mesh->indexCount),
                                 data.material->textures.empty() ? 0u : data.material->textures.front(), {1,1,1,1}});
     }
@@ -2802,6 +2858,7 @@ std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state,st
     copy->data=state;
     if(state.occlusion)copy->data.occlusion=std::make_shared<metrics::Occlusion>();
     copy->sphereMesh=original.sphereMesh;
+    copy->sphereOptions=original.sphereOptions;
     copy->autoAspect=original.autoAspect;
     copy->rig=original.rig;
     if (original.player) {
@@ -2824,7 +2881,7 @@ void requireCopySource(Model& model) {
     requireGL();
     if (!model.data.mesh) throw std::runtime_error("TRE cannot copy an unloaded model.");
     model.follow();
-    if (model.data.material->source) model.data.material->source->check();
+    if (model.data.source()) model.data.source()->check();
 }
 
 std::shared_ptr<Model> cloneModel(Model& model,std::optional<phys::Vec> pos,
@@ -2867,7 +2924,9 @@ std::uint64_t simulationFrame=1;
 #include "src/Particles.h"
 #include "src/StaticInstances.h"
 #include "src/RenderControls.h"
-void resetGroups() { rules.clear(); listeners.clear(); staticSets.clear(); emitters.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
+#include "src/LightBinding.h"
+#include "src/MaterialBinding.h"
+void resetGroups() { clips2D.clear(); rules.clear(); listeners.clear(); staticSets.clear(); emitters.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
 
 // Validate both parameters before committing either one.
 void setHudRotation(blue::HudGeometry& h, double degrees, const std::optional<blue::Pixel>& pivot) {
@@ -2981,6 +3040,7 @@ NB_MODULE(tre,m){
     py::class_<Canvas>(m,"TextureSource")
         .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
         .def("unload",&Canvas::unload);
+    bindTextures(m);
     bindFonts(m);
     m.def("clearCache",&clearResourceCache);
     m.def("cacheStats",[](){
@@ -2993,7 +3053,7 @@ NB_MODULE(tre,m){
     m.def("_preload",[](std::string kind,std::string path,int variant){
         py::gil_scoped_release release;
         if(kind=="model")resources::mesh(path,variant!=0);
-        else if(kind=="image")resources::image(path,variant);
+        else if(kind=="image" || kind=="texture")resources::image(path,variant);
         else if(kind=="sound")resources::sound(path);
         else if(kind=="font")cachedFont(path,variant);
         else throw std::invalid_argument("TRE expected image, model, font or sound");
@@ -3030,6 +3090,7 @@ NB_MODULE(tre,m){
         {
             blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Simulation);
             auto started=std::chrono::steady_clock::now();
+            advanceSprites(frame.delta);
             if(frame.delta)tickGroups(frame.delta);
             if (physicsAuto && !physicsStepped && !physicsWorld.empty()) stepModels(frame.delta);
             if(frame.delta && !physicsStepped && !listeners.empty())sampleContacts();
@@ -3146,6 +3207,7 @@ NB_MODULE(tre,m){
         d["gpuMs"]=s.gpuMs;
         d["physicsMs"]=physicsMs;
         d["collisionChecks"]=s.collisionChecks;
+        d["objectLights"]=s.objectLights;
         d["visibleModels"]=s.visibleModels;
         d["culledModels"]=s.culledModels;
         d["staticUploads"]=s.staticUploads;
@@ -3365,6 +3427,33 @@ NB_MODULE(tre,m){
     });
     bindStatic(m,modelClass);
     bindRenderControls(m,modelClass,camera);
+    bindLights(modelClass);
+    bindMaterials(modelClass);
+    modelClass.def("reshapeSphere",[](Model& model,std::optional<double> radius,std::optional<int> segments,
+                     std::optional<int> rings,std::optional<blue::Pixel> latitude,std::optional<blue::Pixel> longitude,
+                     std::optional<bool> smoothNormals,std::optional<bool> inside){
+        requireCopySource(model);
+        if(!model.sphereOptions || (model.player && !model.player->skeleton().clips.empty()))
+            throw py::value_error("TRE reshapeSphere requires a sphere without animation clips.");
+        auto o=*model.sphereOptions;
+        if(radius)o.radius=*radius;
+        if(segments)o.segments=*segments;
+        if(rings)o.rings=*rings;
+        if(latitude)o.latitude=*latitude;
+        if(longitude)o.longitude=*longitude;
+        if(smoothNormals)o.smoothNormals=*smoothNormals;
+        if(inside)o.inside=*inside;
+        auto next=uploadModelMesh(blue::makeSphere(o),"sphere");
+        if(model.player)playingClips.erase(model.player.get());
+        model.player.reset();
+        model.data.skin.reset();
+        model.data.mesh=std::move(next);
+        model.sphereOptions=o;
+        model.sphereMesh=o.full();
+        model.meshEdited();
+    },py::arg("radius")=py::none(),py::arg("segments")=py::none(),py::arg("rings")=py::none(),
+       py::arg("latitude")=py::none(),py::arg("longitude")=py::none(),
+       py::arg("smoothNormals")=py::none(),py::arg("inside")=py::none());
     modelClass.def("_face",[](Model& model,V3 target){model.follow();Attachment::face(model.data,finiteValues(target));});
     modelClass.def("group",[](Model& model){
         requireCopySource(model);
@@ -3615,6 +3704,9 @@ NB_MODULE(tre,m){
           py::arg("color").none()=std::make_tuple(255,255,255),
           py::arg("normalMap")="",py::arg("lit")=true,py::arg("castShadow")=py::none(),py::arg("receiveShadow")=true,
           py::arg("smooth")=py::none(),
+          py::kw_only(),py::arg("radius")=.5,py::arg("segments")=48,py::arg("rings")=24,
+          py::arg("latitude")=blue::Pixel{-90,90},py::arg("longitude")=blue::Pixel{-180,180},
+          py::arg("smoothNormals")=true,py::arg("inside")=false,
           "Load a model file or a built-in shape such as cube, sphere or cylinder.");
 
     //HUD: 2D images over the screen. Positions and sizes are in window pixels, (0,0) = top-left corner, y goes down (like mousePosXY)
@@ -3626,6 +3718,14 @@ NB_MODULE(tre,m){
     modelClass.def("region",[region](Model& m,float x,float y,float w,float h){m.data.uv=region(x,y,w,h);},
         py::arg("x"),py::arg("y"),py::arg("width"),py::arg("height"));
     py::class_<Hud>(m,"Hud")
+        .def("texture",[](Hud& h,py::handle value){
+            if(!h.data.texture && h.data.shape==blue::HudShape::Image)
+                throw std::runtime_error("TRE cannot change an unloaded HUD.");
+            h.source=textureSource(value,false);
+            h.data.storage.reset();
+            h.data.shape=blue::HudShape::Image;
+            h.refresh();
+        },py::arg("source"))
         .def("region",[region](Hud& m,float x,float y,float w,float h){m.data.uv=region(x,y,w,h);},
              py::arg("x"),py::arg("y"),py::arg("width"),py::arg("height"))
         .def("_sprite",[](Hud& m){

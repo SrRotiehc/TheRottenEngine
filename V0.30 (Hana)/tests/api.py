@@ -406,5 +406,7 @@ finally:
 sys.path.insert(0,str(root/"tests"))
 from hana import verify
 verify(e, call)
+from appearance import verify as verify_appearance
+verify_appearance(e, call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

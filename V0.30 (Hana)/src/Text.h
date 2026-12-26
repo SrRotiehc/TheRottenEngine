@@ -136,6 +136,7 @@ auto cachedFont(const std::string& path,int size){
         [](Font& font){return font.memory()+8*1024*1024;});
 }
 void clearResourceCache(){
+    textureCache.clear();
     fonts.clear();resources::images.clear();resources::models.clear();resources::sounds.clear();
     resources::hits=resources::misses=0;
 }

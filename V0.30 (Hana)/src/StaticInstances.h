@@ -13,6 +13,7 @@ struct StaticInstances {
     std::shared_ptr<Model> base;
     std::map<Key,Cell> cells;
     std::vector<Entry> entries;
+    uint64_t meshRevision=0;
     double width=16;
     V3 origin{};
     Key key(V3 p) const {
@@ -84,6 +85,10 @@ struct StaticInstances {
         if(base->player || base->data.facingMode)throw py::value_error("TRE static instances require fixed geometry and rotation.");
         base->refresh();
         auto model=base->data;
+        if(model.mesh->revision!=meshRevision){
+            for(auto& pair:cells)pair.second.stream.reset();
+            meshRevision=model.mesh->revision;
+        }
         if(!prepareView(model))return;
         model.rot={};model.scale={1,1,1};model.color={255,255,255};
         for(auto& pair:cells){

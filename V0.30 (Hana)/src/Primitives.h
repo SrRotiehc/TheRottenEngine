@@ -44,6 +44,16 @@ struct HudGeometry {
 
 Primitive modelPrimitive(const std::string& name);
 HudPreset hudPrimitive(const std::string& name);
+struct SphereOptions {
+    double radius=.5;
+    int segments=48, rings=24;
+    std::array<double,2> latitude{-90,90},longitude{-180,180};
+    bool smoothNormals=true,inside=false;
+    bool full()const{
+        return latitude[0]==-90 && latitude[1]==90 && longitude[1]-longitude[0]==360;
+    }
+};
+MeshData makeSphere(const SphereOptions&);
 MeshData makePrimitive(Primitive kind);
 
 } // namespace blue

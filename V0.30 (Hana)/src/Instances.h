@@ -32,6 +32,8 @@ void uploadInstances(Mesh& mesh,GLuint buffer=0) {
     gl.BindBuffer(GL_ARRAY_BUFFER,0);
 }
 bool compatible(const Model_set& a,const Model_set& b,bool light) {
+    if(a.overrideDiffuse!=b.overrideDiffuse || a.overrideNormal!=b.overrideNormal ||
+       a.specular!=b.specular || a.shininess!=b.shininess || a.emission!=b.emission)return false;
     if(a.uv!=b.uv || a.cutoff!=b.cutoff || a.additive!=b.additive || a.blend!=b.blend ||
        a.shadowQuality!=b.shadowQuality)return false;
     if (a.mesh!=b.mesh || a.transparent!=b.transparent || a.skin!=b.skin || b.material->batches.size()!=1) return false;

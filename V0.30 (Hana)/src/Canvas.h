@@ -19,6 +19,7 @@ std::unordered_set<Canvas*> canvases;
 struct Canvas {
     std::shared_ptr<LiveFrame> image;
     int width=0,height=0;
+    std::array<float,4> rect{0,0,1,1};
     bool closed=false;
     Canvas(){canvases.insert(this);}
     Canvas(const Canvas&)=delete;
@@ -26,7 +27,7 @@ struct Canvas {
     virtual void advance() {}
     virtual void unload() { closed=true; image.reset(); }
     void check() const {
-        if (closed) throw std::runtime_error("TRE cannot use unloaded text or video. Load it again after quit().");
+        if (closed) throw std::runtime_error("TRE cannot use unloaded text or video or texture. Load it again after quit().");
     }
     void publish(const blue::Image& data) {
         check();

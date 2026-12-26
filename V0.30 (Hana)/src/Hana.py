@@ -321,15 +321,15 @@ def loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None):
         options["pos"]=pos
     if texture is not None:
         options["texture"]=texture
-    if kind not in ("model","image","font","sound"):
-        raise ValueError("TRE expected model, image, font or sound")
+    if kind not in ("model","image","texture","font","sound"):
+        raise ValueError("TRE expected model, image, texture, font or sound")
     if not _graphicsThread():
         raise RuntimeError("TRE start the window before loading assets")
     if _workers is None:
         _workers = ThreadPoolExecutor(max_workers=4,thread_name_prefix="tre-asset")
     path = os.path.abspath(path)
-    loader = dict(model=loadModel,image=loadHud,font=loadFont,sound=loadSound)[kind]
-    variant = dict(model=int(not options.get("texture")),image=_textureLimit(),
+    loader = dict(model=loadModel,image=loadHud,texture=loadTexture,font=loadFont,sound=loadSound)[kind]
+    variant = dict(model=int(not options.get("texture")),image=_textureLimit(),texture=_textureLimit(),
                    font=options.get("size",24),sound=0)[kind]
     return AssetTask(_workers.submit(_preload,kind,path,variant), loader, path, options)
 
@@ -340,3 +340,46 @@ def _shutdown():
     if _workers is not None:
         _workers.shutdown(wait=True,cancel_futures=True)
         _workers = None
+
+
+def loadSphere(texture="", pos=(0,0,0), radius=.5, segments=48, rings=24, *,
+               latitude=(-90,90), longitude=(-180,180), smoothNormals=True, inside=False,
+               scale=1, rotation=(0,0,0), color=(255,255,255), transparent=None, lit=True):
+    return loadModel("sphere",texture,pos,scale,rotation,transparent,color,lit=lit,
+                     radius=radius,segments=segments,rings=rings,latitude=latitude,
+                     longitude=longitude,smoothNormals=smoothNormals,inside=inside)
+
+
+class SpriteSheet:
+    """One cached atlas. Frame indices run left to right from the top row."""
+
+    def __init__(self, image, columns, rows, margin=0, spacing=0):
+        import operator
+        self.texture = image if isinstance(image, TextureSource) else loadTexture(image)
+        if type(self.texture) is not TextureSource:
+            raise TypeError("TRE spriteSheet expects a still image or loadTexture() handle")
+        self.grid = tuple(map(operator.index, (columns, rows, margin, spacing)))
+        cols, rows, margin, spacing = self.grid
+        if margin < 0 or spacing < 0:
+            raise ValueError("TRE negative margin or spacing")
+        for size, count in zip(self.texture.size(), (cols, rows)):
+            inner = size - 2*margin - (count-1)*spacing
+            if count < 1 or inner < count or inner % count:
+                raise ValueError("TRE sprite sheet dimensions must fit the grid exactly")
+        self.count = cols*rows
+
+    def animation(self, frames=None, fps=12, loop=True, autoplay=True):
+        sequence = list(range(self.count) if frames is None else frames)
+        return _sheetAnimation(self.texture, *self.grid, sequence, fps, loop, autoplay)
+
+    def sprite(self, index, pos=(0,0), size=None):
+        return loadHud(self.animation([index], autoplay=False), pos, size, smooth=False)
+
+    def play(self, target, frames=None, fps=12, loop=True):
+        clip = self.animation(frames, fps, loop)
+        target.texture(clip)
+        return clip
+
+
+def spriteSheet(image, columns, rows, margin=0, spacing=0):
+    return SpriteSheet(image, columns, rows, margin, spacing)

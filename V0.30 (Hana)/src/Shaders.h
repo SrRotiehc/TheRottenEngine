@@ -81,8 +81,10 @@ flat in float vOpacity;
 uniform vec3 uDepthRange; // near, 1/far, 1/log2(far/near)
 #endif
 uniform vec3 uSun, uSky, uGround;
+uniform int uLightCount;
+uniform vec4 uLightPositions[16],uLightPowers[16],uLightAxes[16];
 uniform float uSurfaceAlpha, uRadius, uBias, uStrength, uIndirect, uBounce;
-uniform float uSpecular, uGloss, uExposure, uNormalStrength;
+uniform float uEmission, uSpecular, uGloss, uExposure, uNormalStrength;
 uniform vec2 uAlphaRange;
 uniform vec2 uShadowOffset;
 uniform mat4 uLightView;
@@ -236,7 +238,25 @@ void main(){
         spec=pow(max(0.0,dot(n,safeUnit(view+vec3(0,0,1)))),uGloss)*uSpecular;
     }
     vec3 ambient=mix(uGround,uSky,normal.y*0.5+0.5);
-    vec3 rgb=albedo*(ambient+uSun*indirect)+(albedo+vec3(spec))*uSun*light*max(n.z,0.0);
+    vec3 rgb=albedo*(vec3(uEmission)+ambient+uSun*indirect)+(albedo+vec3(spec))*uSun*light*max(n.z,0.0);
+    for(int i=0;i<uLightCount;++i){
+        vec3 delta=uLightPositions[i].xyz-vP;
+        float d2=dot(delta,delta);
+        float weight=1.0-d2*uLightPositions[i].w;
+        if(weight<=0.0)continue;
+        vec3 dir=delta*inversesqrt(max(d2,1e-20));
+        float lambert=dot(normal,dir);
+        if(lambert<=0.0)continue;
+        float falloff=weight*weight;
+        if(uLightPowers[i].w>=-1.0){
+            float cosine=dot(-dir,uLightAxes[i].xyz);
+            falloff*=smoothstep(uLightPowers[i].w,uLightAxes[i].w,cosine);
+        }
+        float highlight=0.0;
+        if(uSpecular>0.0)
+            highlight=pow(max(0.0,dot(normal,safeUnit(dir+safeUnit(-vP)))),uGloss)*uSpecular;
+        rgb+=(albedo+vec3(highlight))*uLightPowers[i].rgb*(lambert*falloff);
+    }
     FragColor=vec4(pow(max(vec3(0),rgb*uExposure),vec3(1.0/2.2)),color.a);
 }
 )GLSL";
