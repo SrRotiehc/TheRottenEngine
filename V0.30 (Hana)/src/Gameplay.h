@@ -125,7 +125,7 @@ void bindGameplay(py::class_<Model>& cls){
        .def("jump",[](Model& self,double v){
            auto& b=self.physics();
            if(!(v>0 && std::isfinite(v))) throw py::value_error("Expected a positive jump speed.");
-           if(!b.controller || paused || b.velocity[1]>0 || !physicsWorld.grounded(b))return false;
+           if(!b.controller || paused || timeScale==0 || !physicsWorld.grounded(b))return false;
            b.velocity[1]=v;
            return true;
        },py::arg("speed")=3.)

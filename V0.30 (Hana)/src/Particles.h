@@ -92,6 +92,7 @@ struct Particles {
         if(!lighting.enabled && !hud)flushScene();
     }
 };
+std::vector<std::weak_ptr<Particles>> emitters;
 void bindParticles(py::module_& m){
     m.def("_particles",[](py::handle templateObject,int count,uint32_t seed){
         if(count<=0 || count>1000000)throw py::value_error("Particle capacity must be in [1,1000000].");
@@ -106,6 +107,8 @@ void bindParticles(py::module_& m){
             p->start=p->end=p->model->data.color;
         }
         p->points.resize(count);
+        emitters.erase(std::remove_if(emitters.begin(),emitters.end(),[](auto& w){return w.expired();}),emitters.end());
+        emitters.push_back(p);
         return p;
     });
     py::class_<Particles>(m,"Particles")

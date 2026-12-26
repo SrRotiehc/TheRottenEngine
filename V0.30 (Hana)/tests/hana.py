@@ -50,10 +50,24 @@ def verify(b, call):
         b.flip()
         assert len(a)==0
         call(other.clear)
+        call(other.spawn(pos).remove)
+        assert not other.activeCount()
+        for i in range(64):
+            other.spawn(pos)
+            assert len(b.overlapSphere(pos,.01))==1
+            other.clear()
+        # A live Python reference must never become a new pooled enemy.
+        old=other.spawn(pos)
+        other.clear()
+        fresh=other.spawn(pos)
+        assert old is not fresh and not old.hasPhysics()
+        other.clear()
         call(b.timeScale,.5)
+        frozen=p.pos()
         call(b.pause,True)
         b.flip()
         assert call(b.isPaused) and call(b.rawDeltaTime)>=0 and not b.deltaTime()
+        assert frozen==p.pos()
         counts=[]
         call(b.setScene,lambda:counts.append(1))
         call(b.restartScene)
@@ -97,6 +111,7 @@ def verify(b, call):
         forest.render()
         b.flip()
         assert b.renderStats()["staticUploads"]==1
+        assert b.renderStats()["culledModels"]>=1
         call(b.rebaseOrigin,(1,2,3))
         assert c.pos()==(-1,-2,-3)
         b.lighting.fromModel(seed,c)

@@ -1,7 +1,6 @@
 """Small orchestration helpers embedded in the extension at build time."""
 import math as _math
 import random as _random
-import weakref as _weakref
 
 _timers = []
 _scene = None
@@ -46,6 +45,7 @@ def _leave():
         cleanup()
     _elapsed = 0.0
     _camera_shake.reset()
+    _cameraShake(0,0)
 
 
 def setScene(factory):
@@ -77,10 +77,10 @@ def _afterFrame():
     _elapsed += dt
     for item in tuple(_timers):
         item.remaining -= dt
-        while item.active and item.remaining <= 0:
+        if item.active and item.remaining <= 0:
             callback = item.callback
             if item.repeat:
-                item.remaining += item.interval
+                item.remaining = item.interval - ((-item.remaining) % item.interval)
             else:
                 item.cancel()
             callback()
@@ -310,10 +310,17 @@ class AssetTask:
         return self._asset
 
 
-def loadAsync(kind, path, **options):
+def loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None):
     global _workers
     import os
     from concurrent.futures import ThreadPoolExecutor
+    options=dict(options or {})
+    if size is not None:
+        options["scale" if kind=="model" else "size"]=size
+    if pos is not None:
+        options["pos"]=pos
+    if texture is not None:
+        options["texture"]=texture
     if kind not in ("model","image","font","sound"):
         raise ValueError("TRE expected model, image, font or sound")
     if not _graphicsThread():

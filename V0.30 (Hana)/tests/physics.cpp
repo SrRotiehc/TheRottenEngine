@@ -30,6 +30,29 @@ int main() {
         assert(w.resizeCharacter(player,1.2) && close(a.pos[1],-.4));
         assert(w.resizeCharacter(player,2) && close(a.pos[1],0));
     }
+    {
+        World w;
+        Transform t,f,step,ceiling;
+        Body actor(t,{{},{.5,1,.5}},Type::Dynamic,false,1,true,0,0,false);
+        actor.controller=actor.capsule=true;
+        actor.accel=actor.brake=50;actor.rise=.2;actor.slopeCos=std::sqrt(.5);
+        f.pos={0,-1,0};step.pos={1,-.425,0};ceiling.pos={0,.65,0};
+        Body floor(f,{{},{12,1,12}},Type::Static,false,1,false,0,0,false);
+        Body stair(step,{{},{1,.15,2}},Type::Static,false,1,false,0,0,false);
+        Body top(ceiling,{{},{2,1,2}},Type::Static,false,1,false,0,0,false);
+        w.attach(actor);w.attach(floor);w.attach(stair);
+        assert(w.resizeCharacter(actor,.55));
+        w.attach(top);
+        assert(!w.resizeCharacter(actor,1));
+        w.detach(top);
+        assert(w.resizeCharacter(actor,1));
+        actor.wish={2,0,0};
+        w.step(.5);
+        assert(t.pos[0]>.75 && close(t.pos[1],.15));
+        actor.wish={};
+        w.step(.1);
+        assert(close(actor.velocity[0],0));
+    }
     const float points[]={1,2,-3,0,0, 3,4,5,1,1};
     auto bounds=Bounds::fromVertices(points,2,5);
     assert((bounds.center==Vec{2,3,1}) && (bounds.size==Vec{2,2,8}));

@@ -191,7 +191,6 @@ void main(){
     // Reciprocal clip W interpolates correctly even across a large tilted
     // triangle. Preserve perspective UVs and reserve 1.0 for cleared pixels.
     if (gl_FragCoord.w<uDepthRange.y) discard;
-    gl_FragDepth=clamp(-log2(gl_FragCoord.w*uDepthRange.x)*uDepthRange.z,0.0,0.99999988);
 #endif
 #ifdef OPAQUE
     if (uPass==3) return;
@@ -209,6 +208,10 @@ void main(){
 #ifndef OPAQUE
     if (color.a<=uAlphaRange.x || color.a>uAlphaRange.y) discard;
 #endif
+#ifdef EXTENDED_DEPTH
+    // Fully discarded texels never need a logarithm.
+    gl_FragDepth=clamp(-log2(gl_FragCoord.w*uDepthRange.x)*uDepthRange.z,0.0,0.99999988);
+#endif
     if (uPass==0) { FragColor=color; return; }
     vec3 n=mat3(uLightView)*normal;
     vec3 albedo=pow(max(color.rgb,vec3(0)),vec3(2.2));
@@ -225,10 +228,13 @@ void main(){
     if (fade>0.0) {
         vec3 geometric=mat3(uLightView)*face;
         if (n.z>0.0) light=mix(1.0,visibility(q,geometric),fade);
-        indirect=bounce(q,n)*fade;
+        if(uIndirect>0.0)indirect=bounce(q,n)*fade;
     }
-    vec3 view=mat3(uLightView)*safeUnit(-vP);
-    float spec=pow(max(0.0,dot(n,safeUnit(view+vec3(0,0,1)))),uGloss)*uSpecular;
+    float spec=0.0;
+    if(uSpecular>0.0){
+        vec3 view=mat3(uLightView)*safeUnit(-vP);
+        spec=pow(max(0.0,dot(n,safeUnit(view+vec3(0,0,1)))),uGloss)*uSpecular;
+    }
     vec3 ambient=mix(uGround,uSky,normal.y*0.5+0.5);
     vec3 rgb=albedo*(ambient+uSun*indirect)+(albedo+vec3(spec))*uSun*light*max(n.z,0.0);
     FragColor=vec4(pow(max(vec3(0),rgb*uExposure),vec3(1.0/2.2)),color.a);

@@ -186,14 +186,23 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
     auto& x=*a.body;
     auto& y=*b.body;
     double sum=x.inverseMass+y.inverseMass;
-    const Vec n=c.normal;
+    Vec n=c.normal;
+    // Steep faces act like walls for an upright controller. Resolve the
+    // penetration horizontally so forward input cannot propel it uphill.
+    double depth=c.depth;
+    double horizontal=std::hypot(n[0],n[2]);
+    if(horizontal>1e-5 && ((x.controller && !y.inverseMass && n[1]<0 && -n[1]<x.slopeCos) ||
+                           (y.controller && !x.inverseMass && n[1]>0 && n[1]<y.slopeCos))){
+        n={n[0]/horizontal,0,n[2]/horizontal};
+        depth/=horizontal;
+    }
     auto move=[](Shape& s,Vec shift) {
         s.center=s.center+shift;
         s.body->transform.pos=s.body->transform.pos+shift;
     };
     const bool overlap=c.depth>1e-10;
     if (overlap) {
-        auto offset=n*(c.depth/sum);
+        auto offset=n*(depth/sum);
         move(a,offset*(-x.inverseMass));
         move(b,offset*y.inverseMass);
     }
@@ -456,7 +465,7 @@ Shape World::shapeOf(Body& b) {
 // Upright characters use Y as the vertical axis. Never climb a wall
 // whose top or clearance is outside the step budget.
 bool World::tryStep(Body& b,Vec motion,double height) {
-    if(height<=0 || !grounded(b))return false;
+    if(height<=0)return false;
     Shape probe(b);
     probe.center=probe.center+motion;
     double rise=0;
@@ -469,10 +478,10 @@ bool World::tryStep(Body& b,Vec motion,double height) {
         if(h>height+eps)return false;
         rise=std::max(rise,h);
     }
-    if(rise<=0)return false;
+    if(rise<=0 || !grounded(b))return false;
     probe.center[1]+=rise;
     for(auto* other:bodies){
-        if(other==&b||other->sensor||!other->collision)continue;
+        if(other==&b||other->sensor||!other->collision||!allowed(b,*other))continue;
         Contact c;
         if(contact(probe,shapeOf(*other),c)&&c.depth>eps)return false;
     }
@@ -485,7 +494,7 @@ bool World::resizeCharacter(Body& b,double height) {
     b.local.size[1]=height;
     b.transform.pos[1]+=delta;
     if(delta>0)for(auto* other:bodies){
-        if(other==&b||other->sensor||!other->collision)continue;
+        if(other==&b||other->sensor||!other->collision||!allowed(b,*other))continue;
         Contact c;
         if(contact(Shape(b),shapeOf(*other),c)&&c.depth>eps){
             b.local.size[1]=old;b.transform.pos[1]-=delta;return false;
@@ -551,6 +560,25 @@ void World::solve(double dt) {
         if (b.spin!=Vec{}) integrateSpin(shape,dt);
     }
     if (!dynamicCount || shapes.size()<2) return;
+    // For large fixed scenes with one moving actor, narrow the sweep to
+    // intersecting world bounds before sorting. Keep the
+    // simulation array intact for the next substep.
+    if(dynamicCount==1 && shapes.size()>=64){
+        candidates.clear();
+        for(auto& other:shapes)if(&other!=dynamic && other.body->collision && !other.body->sensor &&
+                allowed(*dynamic->body,*other.body) && overlaps(*dynamic,other))candidates.push_back(&other);
+        auto left=[](Shape* s){return s->center[0]-s->extent[0];};
+        std::stable_sort(candidates.begin(),candidates.end(),[&](Shape* a,Shape* b){return left(a)<left(b);});
+        for(int i=0;i<8 && !candidates.empty();i++){
+            bool changed=false;
+            for(auto* other:candidates){
+                Contact hit;
+                if(contact(*dynamic,*other,hit))changed|=resolve(*dynamic,*other,hit);
+            }
+            if(!changed)break;
+        }
+        return;
+    }
     // A lone dynamic body in open space needs one linear overlap scan.
     // If there is any candidate, retain the exact ordering of the solver.
     if (dynamicCount==1 && shapes.size()>=16) {

@@ -1332,7 +1332,8 @@ bool prepareView(const Model_set& m) {
     g_camera.follow();
     if (g_camera.dirty) applyProjection();
     const auto& c=view.camera;
-    if (view.active && (c.pos!=g_camera.pos || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch || c.roll!=g_camera.roll ||
+    if (view.active && (c.pos[0]!=g_camera.pos[0]+cameraShake[0] || c.pos[1]!=g_camera.pos[1]+cameraShake[1] ||
+        c.pos[2]!=g_camera.pos[2] || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch || c.roll!=g_camera.roll ||
         c.fov!=g_camera.fov || view.projection.m[0]!=g_proj.m[0])) flushScene();
     if (!view.active) {
         view.camera=g_camera;
@@ -1628,8 +1629,11 @@ void finishLayers(){
 namespace spatial { void release(Model* model); }
 std::unordered_set<Model*> linkedBodies;
 void verifyCameraLinks();
+struct ModelGroup;
 class Model:public std::enable_shared_from_this<Model>{
 public:
+    bool registered=false;
+    std::weak_ptr<ModelGroup> owner;
     Model_set data;
     std::optional<Attachment> link;
     void follow(unsigned depth=0,const Camera* camera=nullptr) {
@@ -2375,7 +2379,7 @@ void engineQuit(){
     shadows={};
     sceneTarget.destroy();
     lightTarget.destroy();
-    for (auto& w: g_models) if (auto m=w.lock()) m->unload();
+    for (auto& w: g_models) if (auto m=w.lock()) { m->registered=false; m->unload(); }
     resetGroups();
     g_models.clear();
     playingClips.clear();
@@ -2794,8 +2798,11 @@ std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state,st
         clip.manualStep=false;
         if (clip.isPlaying()) playingClips.insert(&clip);
     }
-    forgetReleasedModels();
-    g_models.push_back(copy);
+    if(!copy->registered){
+        forgetReleasedModels();
+        g_models.push_back(copy);
+        copy->registered=true;
+    }
     return copy;
 }
 
@@ -2846,7 +2853,7 @@ std::uint64_t simulationFrame=1;
 #include "src/Particles.h"
 #include "src/StaticInstances.h"
 #include "src/RenderControls.h"
-void resetGroups() { rules.clear(); listeners.clear(); staticSets.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
+void resetGroups() { rules.clear(); listeners.clear(); staticSets.clear(); emitters.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
 
 // Validate both parameters before committing either one.
 void setHudRotation(blue::HudGeometry& h, double degrees, const std::optional<blue::Pixel>& pivot) {
@@ -3019,7 +3026,7 @@ NB_MODULE(tre,m){
             physicsMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
             for (auto i=playingClips.begin();i!=playingClips.end();) {
                 auto& a=**i;
-                if (a.automatic && !a.manualStep) a.step(frame.delta);
+                if (a.automatic && !a.manualStep && frame.delta>0) a.step(frame.delta);
                 a.manualStep=false;
                 if (!a.isPlaying()) i=playingClips.erase(i);
                 else ++i;
@@ -3085,6 +3092,7 @@ NB_MODULE(tre,m){
     },py::arg("width"),py::arg("height"));
     m.def("loadLighting",[](const std::string& file){
         configureLighting(blue::Lighting::read(file));
+        shadows.valid=false; // Explicit file reload preserves the legacy full refresh.
     },py::arg("path")="lighting.txt");
     m.def("setLighting",[](bool on){
         auto config=lighting;
@@ -3127,8 +3135,8 @@ NB_MODULE(tre,m){
         d["visibleModels"]=s.visibleModels;
         d["culledModels"]=s.culledModels;
         d["staticUploads"]=s.staticUploads;
-        d["drawCalls"]=s.draws3D+s.hudDraws;
-        d["triangles"]=s.triangles+s.hudItems*2;
+        d["drawCalls"]=s.draws3D+s.hudDraws+s.cameraPasses;
+        d["triangles"]=s.triangles+s.hudItems*2+s.cameraPasses;
         size_t bytes=0;
         for(auto& pair:metrics::bytes)bytes+=pair.second;
         d["textureMemoryMB"]=bytes/1048576.;
@@ -3334,6 +3342,13 @@ NB_MODULE(tre,m){
     //Models
     auto modelClass=py::class_<Model>(m,"Model");
     bindGameplay(modelClass);
+    modelClass.def("remove",[](Model& self){
+        if(auto group=self.owner.lock()){
+            auto index=std::find_if(group->items.begin(),group->items.end(),[&](auto& p){return p.get()==&self;});
+            if(index!=group->items.end()){group->remove(int(index-group->items.begin()));return;}
+        }
+        self.unload();
+    });
     bindStatic(m,modelClass);
     bindRenderControls(m,modelClass,camera);
     modelClass.def("_face",[](Model& model,V3 target){model.follow();Attachment::face(model.data,finiteValues(target));});

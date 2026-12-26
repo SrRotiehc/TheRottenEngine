@@ -135,6 +135,10 @@ void bindStatic(py::module_& m,py::class_<Model>& cls){
             for(auto& e:set->entries)shift(e.pos);
             for(int i=0;i<3;i++)set->origin[i]+=offset[i];
         }
+        for(auto& w:emitters)if(auto p=w.lock();p && p->model){
+            shift(p->position);
+            for(auto& particle:p->points)shift(particle.pos);
+        }
         shift(g_camera.pos);
         for(auto& pair:windows::all)if(pair.first!=windows::current)shift(pair.second.camera.pos);
         shadows.valid=false;

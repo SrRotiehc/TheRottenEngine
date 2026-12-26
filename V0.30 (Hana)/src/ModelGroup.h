@@ -22,7 +22,7 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
         auto copy=seed->data;
         copy.pos=pos;
         Item free;
-        if(!pool.empty() && !seed->player){
+        if(!pool.empty() && !seed->player && pool.back().use_count()==1){
             free=std::move(pool.back());
             pool.pop_back();
         }
@@ -33,14 +33,15 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
             p->body->mask=mask;
             p->body->frozen=suspended;
         }
+        p->owner=shared_from_this();
         items.push_back(p);
         return p;
     }
     void recycle(Item& p){
         listeners.erase(p.get());
+        p->owner.reset();
         p->unload();
-        if(seed && p.use_count()==1){
-            p->data=Model_set{};
+        if(seed && !seed->player && p.use_count()==1){
             pool.push_back(std::move(p));
         }
     }
