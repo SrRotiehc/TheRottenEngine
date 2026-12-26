@@ -184,7 +184,12 @@ struct Selection {
 };
 std::weak_ptr<Selection> active;
 #ifdef _WIN32
+// A graphics ICD can retain callbacks and worker threads after its last
+// context is destroyed. Keep one reference for the lifetime of the process;
+// Windows releases the DLL and its dependencies at process termination.
+// SDL's own GL-library references remain paired at start()/quit().
 HMODULE mesaHandle=nullptr;
+std::string retainedMesaPath;
 bool mesaSdlLoaded=false;
 #endif
 } // namespace
@@ -202,24 +207,38 @@ void closeGpuLibrary() {
 #ifdef _WIN32
     if (mesaSdlLoaded) SDL_GL_UnloadLibrary();
     mesaSdlLoaded=false;
-    if (mesaHandle) FreeLibrary(mesaHandle);
-    mesaHandle=nullptr;
+
 #endif
 }
 
 void openGpuLibrary() {
 #ifdef _WIN32
     auto state=active.lock();
-    if (!state || !state->mesa || state->mesaPath.empty()) return;
-    // Load the exact caller-approved path and its dependencies from the DLL
-    // directory and system/application directories, never the current directory.
-    // No global DLL search-path changes or automatic downloads.
-    auto path=fs::u8path(state->mesaPath);
-    mesaHandle=LoadLibraryExW(path.c_str(),nullptr,
-        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-    if (!mesaHandle) throw std::runtime_error("TRE setGPU('mesa'): could not load the selected Mesa DLL. Windows error "+std::to_string(GetLastError())+".");
-    // SDL acquires its own reference to this exact module.
-    if (SDL_GL_LoadLibrary(state->mesaPath.c_str())<0) {
+    if (!state || !state->mesa) {
+        // Windows can resolve a bare opengl32.dll name to the already loaded
+        // Mesa library. Never silently use that driver for native selection.
+        if (mesaHandle)
+            throw std::runtime_error("TRE setGPU(): restart Python to switch from an explicitly loaded Mesa DLL to a native OpenGL driver.");
+        return;
+    }
+    const auto& requested=state->mesaPath;
+    if (requested.empty() && !mesaHandle) return;
+    if (mesaHandle && !requested.empty()) {
+        std::error_code ec;
+        if (!fs::equivalent(fs::u8path(requested),fs::u8path(retainedMesaPath),ec) || ec)
+            throw std::runtime_error("TRE setGPU('mesa'): restart Python to select a different Mesa DLL.");
+    }
+    if (!mesaHandle) {
+        // Load the exact caller-approved path and its dependencies from the
+        // DLL directory and system/application directories, never the cwd.
+        auto path=fs::u8path(requested);
+        mesaHandle=LoadLibraryExW(path.c_str(),nullptr,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        if (!mesaHandle) throw std::runtime_error("TRE setGPU('mesa'): could not load the selected Mesa DLL. Windows error "+std::to_string(GetLastError())+".");
+        retainedMesaPath=requested;
+    }
+    // SDL acquires and later releases its own reference to the retained DLL.
+    if (SDL_GL_LoadLibrary(retainedMesaPath.c_str())<0) {
         std::string error=SDL_GetError();
         closeGpuLibrary();
         throw std::runtime_error("TRE setGPU('mesa'): SDL could not use the selected Mesa DLL: "+error);

@@ -409,7 +409,7 @@ be.start(960, 540)
 print(be.gpuName())
 ```
 
-The default hardware path and the existing discrete/adapter selection remain available. The explicit Mesa mode validates the actual OpenGL implementation and raises an error if unavailable or incompatible. Mesa is not downloaded or bundled by TRE. Software rendering may be slower than a dedicated GPU. On Linux the mode requires a system Mesa software driver; the requested environment is local to the process.
+The default hardware path and the existing discrete/adapter selection remain available. After loading an explicit Windows Mesa DLL, restart Python before switching to a different renderer or DLL; the library stays loaded for the process to preserve driver lifetime, while windows and GL contexts still close normally. The explicit Mesa mode validates the actual OpenGL implementation and raises an error if unavailable or incompatible. Mesa is not downloaded or bundled by TRE. Software rendering may be slower than a dedicated GPU. On Linux the mode requires a system Mesa software driver; the requested environment is local to the process.
 
 For integrated graphics, try `indirect_samples = 4` in the lighting file. The default is 12. Fewer samples can make indirect lighting less even. The direct light and shadow filter remain active.
 

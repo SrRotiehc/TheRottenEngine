@@ -25,7 +25,7 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 
 ## GPU selection
 
-In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", path=None)`. On Linux this requests the system Mesa software renderer (llvmpipe). On Windows use `path` with a trusted absolute path to a compatible Mesa `opengl32.dll`; TRE resolves OpenGL through the selected SDL library. Both modes require OpenGL 3.3 and verify the renderer on startup. Selecting a renderer is only allowed before `start()`. No argument resets the choice before startup and lists adapters; an active context may only list adapters. Mesa is external, not part of the compiled package.
+In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", path=None)`. On Linux this requests the system Mesa software renderer (llvmpipe). On Windows use `path` with a trusted absolute path to a compatible Mesa `opengl32.dll`; TRE resolves OpenGL through the selected SDL library. Both modes require OpenGL 3.3 and verify the renderer on startup. Selecting a renderer is only allowed before `start()`. No argument resets the choice before startup and lists adapters; an active context may only list adapters. Mesa is external, not part of the compiled package. After loading an explicit Windows Mesa DLL, restart Python before switching to another renderer or DLL.
 
 ## Loading
 

@@ -60,4 +60,14 @@ try:
 finally:
     tre.quit()
 tre.setGPU()
+# The process retains the explicit ICD for safe driver teardown. Do not
+# silently switch to the native driver using an ambiguous bare DLL name.
+if selection:
+    try:
+        tre.start(96,64)
+    except RuntimeError as exc:
+        assert "restart Python" in str(exc), exc
+    else:
+        tre.quit()
+        raise AssertionError("native startup unexpectedly accepted after explicit Mesa")
 print("MESA_OK", renderer)

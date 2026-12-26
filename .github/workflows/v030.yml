@@ -290,7 +290,7 @@ jobs:
             & $python -ISB -c "import sys; sys.path.insert(0,'Compilations'); import tre; print(sys.version,tre.__file__,tre.setGPU())"
             if ($LASTEXITCODE) { throw "Import failed on $python" }
             & $python -ISBu -X faulthandler tests/mesa.py "$mesa/opengl32.dll"
-            if ($LASTEXITCODE) { throw "Direct Mesa selection failed on $python" }
+            if ($LASTEXITCODE) { throw "Direct Mesa selection failed on $python (exit $LASTEXITCODE)" }
             foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py') {
               & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
               if ($LASTEXITCODE) { throw "$test failed on $python" }
