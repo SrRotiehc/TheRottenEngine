@@ -1295,6 +1295,32 @@ Argument errors include the TRE function name, accepted signatures and received 
 
 CI exercises CPython 3.11 through 3.15 on Windows and Linux x64. Automated Windows graphics tests use Mesa. Audio tests use SDL dummy or file output. Physical GPU selection, display switching across adapters and speaker output need separate hardware tests. Put FFmpeg and ffprobe on PATH for the video and full API tests.
 
+## Masks, cuts and frame recording
+
+```python
+# Use a HUD shape as a live mask source.
+target = be.createRenderTarget(256, 256)
+target.capture(mask_hud.render, transparent=True)
+image_hud.mask(target, mode="alpha")
+# Remove with image_hud.mask(None).
+
+positive, negative = model.slicePlane((0, 0, 0), (1, 0, 0))
+if positive is not None:
+    positive.exportOBJ("positive.obj")
+
+w, h, data = be.captureFrame()
+w, h, data = be.cropImage(w, h, data, 0, 0, 32, 32)
+be.saveImage("crop.png", w, h, data)
+
+# Explicitly call append once per chosen frame, before flip.
+recorder = be.recordVideo("scene.mp4", fps=30, maxSeconds=10)
+# recorder.append()  # while drawing
+# recorder.finish()  # encode after capturing
+# recorder.cancel()  # discard instead
+```
+
+Masks cover the complete local HUD rectangle. Transparent targets are HUD-only and reject 3D geometry or camera effects. Plane cutting uses local coordinates and does not cap the open cut or support skinned meshes. The recorder requires FFmpeg/FFprobe and exports **silent TRE frames**, not the system desktop or microphone. FPS is the playback speed, not an automatic capture scheduler. For an existing PCM byte buffer, `saveWave(path, pcm, sampleRate=44100, channels=1, sampleWidth=2)` exports an integer WAV without synthesizing sound.
+
 ## Build
 
 Run `Build.sh` or `Build.ps1` inside `V0.30 (Hana)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.

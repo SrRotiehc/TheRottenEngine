@@ -53,3 +53,14 @@ Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows
 ## Validation
 
 The native solver tests cover capsule contacts, rays, cones, masks, steps and ceiling clearance. The [Python audit](tests/api.py) exercises both versions of the API. The [rendering suite](tests/rendering.py) checks pixels, shadow reuse and transitions between persistent and streamed instance buffers. The [workload benchmark](tests/hana_benchmark.py) uses built-in geometry and requires no game assets.
+
+
+## Roadmap milestone 3 continued
+
+- HUD-local alpha/luminance masks, including live texture sources; HUD-only transparent render targets retain straight alpha.
+- True static mesh plane clipping with interpolated attributes; cut surfaces remain open.
+- In-memory RGBA image cropping and atomic integer PCM WAV writing.
+- Bounded, explicit fixed-FPS recording of rendered TRE frames to silent MP4/WebM using installed FFmpeg.
+- Windows x64 native Unicode launcher with bundled caller-supplied Python runtime, correct argument forwarding, asset cwd and exit status. The ZIP package is not a single-file installer.
+- Fixed captureFrame for a window drawing directly to its drawable (no setResolution FBO).
+- Added camera-origin precision regression for ordinary models, streamed instances and offscreen cameras at 2^40, with logical coordinates preserved.

@@ -247,7 +247,7 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | Call | Behavior |
 | --- | --- |
 | <a name="tre-createrendertarget"></a>`tre.createRenderTarget(width, height)` | Create an independent persistent offscreen render view and completed reusable TextureSource. Requires an active TRE graphics context. |
-| <a name="rendertexture-capture"></a>`RenderTexture.capture(draw, background=(0,0,0))` | Synchronously render a callback into the target with its own persistent camera/effects. Switches be.camera to the target during the callback; restores main view afterwards. Does not flip or advance simulation. Sampling the same target uses previous completed image; nested capture/window operations are rejected. |
+| <a name="rendertexture-capture"></a>`RenderTexture.capture(draw, background=(0,0,0), transparent=False)` | Synchronously render a callback into the target with its own persistent camera/effects. Switches be.camera to the target during the callback; restores main view afterwards. Does not flip or advance simulation. Sampling the same target uses previous completed image; nested capture/window operations are rejected. Transparent=True returns straight-alpha HUD-only output; 3D and camera effects are rejected in this mode. |
 | <a name="rendertexture-resize"></a>`RenderTexture.resize(width, height)` | Reallocate target outside capture; clears completed texture. Inherited size/unload work as on other texture sources. |
 | <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
 | <a name="tre-captureframe"></a>`tre.captureFrame()` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
@@ -256,6 +256,16 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | <a name="model-extracttriangles"></a>`Model.extractTriangles(triangles)` | Create an independent static Model from zero-based triangle indices in requested order, preserving UVs/normals/material ranges. Source unchanged; new body/attachment not inherited; rigged/animated meshes rejected. |
 | <a name="model-exportobj"></a>`Model.exportOBJ(path, overwrite=False)` | Export local static mesh geometry, UVs and normals as OBJ. No world transform, materials/textures, or animation; protects existing path unless overwrite authorized. |
 | <a name="tre-exportmedia"></a>`tre.exportMedia(source, destination, *, start=0, end=None, pitch=1, volume=1, size=None, crop=None, overwrite=False, timeout=120)` | Offline edit/export explicit local audio/video files with optional FFmpeg/FFprobe. Trim seconds, pitch .5–2 (approximately preserve tempo), volume 0–4, video crop (left,top,width,height) and output size. No live recording; format/codec availability depends on installed encoder; atomic output, bounded timeout and no overwrite by default. |
+
+| <a name="hud-mask"></a>`Hud.mask(source, mode="alpha", invert=False)` | Set a HUD-local alpha or luminance mask from an image path or TextureSource (including a live render target); None clears. Mask coordinates cover the full HUD independently of the main crop; invert reverses coverage. |
+| <a name="model-sliceplane"></a>`Model.slicePlane(point, normal, epsilon=1e-6)` | Clip a static local-space mesh against a plane and return independent (positive, negative) models, using None for an empty side. Preserves UVs, interpolated normals and material ranges. Coplanar faces go positive; open cuts, no cap or CSG. |
+| <a name="tre-cropimage"></a>`tre.cropImage(width, height, rgba, x, y, cropWidth, cropHeight)` | Return (width,height,bytes) for an in-bounds top-down RGBA rectangle, retaining alpha; no graphics context required. |
+| <a name="tre-savewave"></a>`tre.saveWave(path, pcm, *, sampleRate=44100, channels=1, sampleWidth=2)` | Atomically write explicitly supplied PCM WAV bytes. Complete mono/stereo frames, 8-bit unsigned or 16/24/32-bit signed little-endian. No audio generation or device capture. |
+| <a name="tre-recordvideo"></a>`tre.recordVideo(destination, fps=30, *, maxSeconds=30, maxFrames=1800, maxBytes=512*1024*1024, overwrite=False, timeout=120)` | Create a bounded silent MP4/WebM FrameRecorder using installed FFmpeg/FFprobe. Caller controls when frames are captured; not a desktop recorder. |
+| <a name="framerecorder-append"></a>`FrameRecorder.append()` | Capture the current TRE view before flip and append one fixed-size frame; returns frame count. Enforces frame/duration/spool limits. |
+| <a name="framerecorder-framecount"></a>`FrameRecorder.frameCount()` | Return recorded frame count. |
+| <a name="framerecorder-finish"></a>`FrameRecorder.finish()` | Synchronously encode silent video at fixed FPS; publish atomically and clean temporary frames on success. Returns absolute destination path. |
+| <a name="framerecorder-cancel"></a>`FrameRecorder.cancel()` | Discard recorded frames and clean temporary files; safe to call repeatedly. Context manager cancels unless finished. |
 
 RenderTexture capture requires a TRE graphics context. A target is not a window or a video recorder. Render HUDs to a texture then use that texture on a 3D model. See the [local packaging tool](tools/PACKAGING.md) for desktop game bundles.
 
@@ -274,11 +284,16 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [Camera.shake](#camera-shake)
 - [Camera.up](#camera-up)
 - [Camera.worldToScreen](#camera-worldtoscreen)
+- [FrameRecorder.append](#framerecorder-append)
+- [FrameRecorder.cancel](#framerecorder-cancel)
+- [FrameRecorder.finish](#framerecorder-finish)
+- [FrameRecorder.frameCount](#framerecorder-framecount)
 - [Hud.airDrag](#hud-airdrag)
 - [Hud.anchor](#hud-anchor)
 - [Hud.collisionLayer](#hud-collisionlayer)
 - [Hud.collisionMask](#hud-collisionmask)
 - [Hud.layer](#hud-layer)
+- [Hud.mask](#hud-mask)
 - [Hud.region](#hud-region)
 - [Hud.texture](#hud-texture)
 - [HudGroup.move](#hudgroup-move)
@@ -315,6 +330,7 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [Model.reshapeSphere](#model-reshapesphere)
 - [Model.shadowDistance](#model-shadowdistance)
 - [Model.shadowQuality](#model-shadowquality)
+- [Model.slicePlane](#model-sliceplane)
 - [Model.staticInstances](#model-staticinstances)
 - [Model.texture](#model-texture)
 - [Model.walk](#model-walk)
@@ -383,6 +399,7 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [tre.createParticles](#tre-createparticles)
 - [tre.createRandom](#tre-createrandom)
 - [tre.createRenderTarget](#tre-createrendertarget)
+- [tre.cropImage](#tre-cropimage)
 - [tre.deviceSensors](#tre-devicesensors)
 - [tre.exportMedia](#tre-exportmedia)
 - [tre.getWind2D](#tre-getwind2d)
@@ -404,10 +421,12 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [tre.raycast2D](#tre-raycast2d)
 - [tre.raycast](#tre-raycast)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
+- [tre.recordVideo](#tre-recordvideo)
 - [tre.remap](#tre-remap)
 - [tre.restartScene](#tre-restartscene)
 - [tre.saveGame](#tre-savegame)
 - [tre.saveImage](#tre-saveimage)
+- [tre.saveWave](#tre-savewave)
 - [tre.screenshot](#tre-screenshot)
 - [tre.sensorData](#tre-sensordata)
 - [tre.setControllerSensor](#tre-setcontrollersensor)

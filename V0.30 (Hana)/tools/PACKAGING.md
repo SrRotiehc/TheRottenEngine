@@ -45,7 +45,7 @@ executable permission, use `chmod +x MyGame.run` first. For extraction in a
 directory mounted noexec, choose a normal executable filesystem because the
 native extension must be loadable.
 
-## Windows x86-64: optional ZIP staging
+## Windows x86-64: ZIP with an optional native launcher
 
 Provide an extracted **trusted** x86-64 CPython embeddable distribution matching
 the chosen Python version. The tool checks the expected runtime files and
@@ -59,13 +59,32 @@ python tools/package_game.py --entry C:\Games\MyGame\main.py --asset assets --en
 ```
 
 Extract the ZIP and launch `run.cmd` (which invokes the actual bundled
-`runtime\python.exe` without needing a system Python installation). This is a
-**bundle, not a generated game EXE or installer**. No synthetic .exe or renamed
-Python script is produced. A compatible Microsoft Visual C++ runtime and OpenGL
-driver are still required. This Windows staging path requires a caller-provided
-distribution and has not yet been verified end-to-end on a clean Windows
-machine. Native installer/.exe generation, Android APK/XAPK and browser
-exports remain separate work.
+`runtime\python.exe` without needing a system Python installation).
+
+For a real native executable launcher, add `--build-launcher` to the same
+packaging command on Windows with CMake and Visual Studio 2022 x64 installed.
+This compiles the small C++ launcher in [tools/launcher](launcher/) and adds
+`Game.exe` to the ZIP. Or supply a trusted executable already compiled from
+that source with `--windows-launcher C:\Path\tre-game-launcher.exe` (also
+works when preparing the Windows archive on Linux). You can build it separately:
+
+```powershell
+cmake -S tools/launcher -B launcher-build -G "Visual Studio 17 2022" -A x64
+cmake --build launcher-build --config Release
+```
+
+Extract the package and double-click `Game.exe`, or pass game arguments to
+it from a terminal. It locates its own directory, starts the bundled Python
+through the native Windows process API (not cmd or PATH search), preserves
+the app-relative asset paths, and returns the game's actual exit code. The
+launcher is a real PE executable, **not** an installer or self-extracting
+single-file executable; the sibling files must remain next to it. The launcher
+uses a static CRT, but the bundled runtime/TRE still require compatible runtime
+libraries and OpenGL. A caller-provided trusted CPython distribution is always
+required. The CI test can use an embeddable-layout fixture built from its
+already installed CPython; that fixture is not distributed or a clean-PC
+compatibility guarantee. Android APK/XAPK and browser exports remain separate
+work.
 
 ## Integrity and restrictions
 

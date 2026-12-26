@@ -120,6 +120,20 @@ def verify(e,call=lambda f,*args,**kw:f(*args,**kw)):
             blank=e.captureFrame()
             close_color(pixel(blank,32,16),(5,10,20,255))
 
+            # A normal drawable (no setResolution FBO) must also be readable,
+            # including after compositing camera effects.
+            e.flip()
+            e.setResolution()
+            e.windowColor((32,64,96))
+            e.camera.filter("invert")
+            direct=e.captureFrame()
+            assert direct[:2]==e.resolution()
+            close_color(pixel(direct,10,5),(223,191,159,255),5)
+            e.flip()
+            e.camera.resetEffects()
+            e.windowColor((16,32,64))
+            direct=e.captureFrame()
+            close_color(pixel(direct,10,5),(16,32,64,255))
             texture.unload()
             fail(RuntimeError,texture.size)
             texture=e.createImage(2,2,rgba)

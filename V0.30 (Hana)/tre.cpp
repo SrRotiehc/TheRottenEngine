@@ -97,6 +97,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PFNGLDELETEPROGRAMPROC,DeleteProgram) \
     X(PFNGLUSEPROGRAMPROC,UseProgram) \
     X(PFNGLGETUNIFORMLOCATIONPROC,GetUniformLocation) \
+    X(PFNGLBLENDFUNCSEPARATEPROC,BlendFuncSeparate) \
     X(PFNGLUNIFORM1IPROC,Uniform1i) \
     X(PFNGLUNIFORM1FPROC,Uniform1f) \
     X(PFNGLUNIFORM2FPROC,Uniform2f) \
@@ -333,7 +334,7 @@ int w_x=1600;
 int w_y=800;
 SDL_Window* g_window=nullptr;
 SDL_GLContext g_context=nullptr;
-bool offscreenCaptureActive=false;
+bool offscreenCaptureActive=false,offscreenAlphaCapture=false;
 void requireWindowView(const char* operation){
     if(offscreenCaptureActive)
         throw std::runtime_error(std::string("TRE ")+operation+" is not available during offscreen capture.");
@@ -383,7 +384,8 @@ void clearFrame(){
     metrics::clock.begin();
     effects::begin();
     bindScene();
-    glClearColor((float)(g_windowColor[0]*mul_color),(float)(g_windowColor[1]*mul_color),(float)(g_windowColor[2]*mul_color),1.0f);
+    if(offscreenAlphaCapture)glClearColor(0,0,0,0);
+    else glClearColor((float)(g_windowColor[0]*mul_color),(float)(g_windowColor[1]*mul_color),(float)(g_windowColor[2]*mul_color),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glPolygonMode(GL_FRONT_AND_BACK,g_wireframe?GL_LINE:GL_FILL);
     g_frameStage=FrameStage::Cleared;
@@ -792,6 +794,9 @@ uniform vec2 uRot;    //cosine and sine of the rotation (counterclockwise) aroun
 #endif
 uniform vec2 uScreen; //size of the window in pixels
 out vec2 vUV;
+#ifdef MASKED
+out vec2 vMaskUV;
+#endif
 void main(){
 #ifdef BATCHED
     vec2 uCenter=aRect.xy, uRot=aRotationFlags.xy;
@@ -811,6 +816,9 @@ void main(){
     vec2 pixel=uCenter+turned;
     gl_Position=vec4(pixel.x/uScreen.x*2.0-1.0, 1.0-pixel.y/uScreen.y*2.0, 0.0, 1.0);
     vUV=aCorner+(2.0*aCorner-1.0)*pad/uSize;
+#ifdef MASKED
+    vMaskUV=vUV;
+#endif
 #ifdef BATCHED
     vUV=aUVRect.xy+vUV*aUVRect.zw;
 #endif
@@ -820,6 +828,12 @@ void main(){
 const char* HUD_FRAGMENT_SHADER_SRC=R"GLSL(#version 330 core
 in vec2 vUV;
 uniform sampler2D uTex;
+#ifdef MASKED
+in vec2 vMaskUV;
+uniform sampler2D uMask;
+uniform vec4 uMaskRect;
+uniform int uMaskMode;
+#endif
 #ifdef BATCHED
 flat in float uOpacity;
 flat in int uUseAlpha, uShape;
@@ -872,6 +886,12 @@ void main(){
     } else {
         FragColor=vec4(uTint,coverage()*uOpacity);
     }
+#ifdef MASKED
+    vec4 sampleMask=texture(uMask,uMaskRect.xy+clamp(vMaskUV,vec2(0),vec2(1))*uMaskRect.zw);
+    float mask=(uMaskMode==1 || uMaskMode==3) ? sampleMask.a : dot(sampleMask.rgb,vec3(0.2126,0.7152,0.0722));
+    if(uMaskMode>=3)mask=1.0-mask;
+    FragColor.a*=mask;
+#endif
 }
 )GLSL";
 
@@ -879,14 +899,22 @@ struct HudPipeline{
     GLuint program=0;
     GLint uCenter=-1, uSize=-1, uRot=-1, uScreen=-1, uTex=-1, uOpacity=-1, uUseAlpha=-1, uShape=-1, uTint=-1;
     GLint uCorners[3]={-1,-1,-1};
+    GLint uMask=-1,uMaskRect=-1,uMaskMode=-1;
 
-    void build(bool batch=false){
+    void build(bool batch=false,bool masked=false){
         std::string vs=HUD_VERTEX_SHADER_SRC,fs=HUD_FRAGMENT_SHADER_SRC;
         if (batch) {
             vs.insert(vs.find('\n')+1,"#define BATCHED\n");
             fs.insert(fs.find('\n')+1,"#define BATCHED\n");
         }
+        if(masked){
+            vs.insert(vs.find('\n')+1,"#define MASKED\n");
+            fs.insert(fs.find('\n')+1,"#define MASKED\n");
+        }
         program=Pipeline::makeProgram(vs.c_str(),fs.c_str());
+        uMask=gl.GetUniformLocation(program,"uMask");
+        uMaskRect=gl.GetUniformLocation(program,"uMaskRect");
+        uMaskMode=gl.GetUniformLocation(program,"uMaskMode");
         uCenter=gl.GetUniformLocation(program,"uCenter");
         uSize=gl.GetUniformLocation(program,"uSize");
         uRot=gl.GetUniformLocation(program,"uRot");
@@ -902,11 +930,12 @@ struct HudPipeline{
         }
         gl.UseProgram(program);
         gl.Uniform1i(uTex,0); //the image is always on texture unit 0
+        if(masked)gl.Uniform1i(uMask,1);
     }
     void use(){ gl.UseProgram(program); }
     void destroy(){ if (program!=0 && g_context) gl.DeleteProgram(program); program=0; }
 };
-HudPipeline g_hudPipeline,g_hudBatch;
+HudPipeline g_hudPipeline,g_hudBatch,g_hudMasked;
 Mesh g_hudQuad; //the square that every HUD is drawn with: 4 vertices and 2 triangles, created once in start()
 
 // The default sampler is the texture's original linear filter. Only override
@@ -1426,6 +1455,7 @@ void flushScene() {
 
 void flushHud();
 bool prepareView(const Model_set& m) {
+    if(offscreenAlphaCapture)throw py::value_error("TRE transparent capture supports HUD drawing only.");
     if (!g_glAlive) return false;
     // Keep background readback valid without locking the resolution on an empty draw.
     if (!m.mesh) { clearFrame(); return false; }
@@ -1566,6 +1596,10 @@ struct Hud_set : blue::HudGeometry {
     int layer=0;
     std::shared_ptr<LiveFrame> storage;
     std::weak_ptr<LiveFrame> live;
+    std::weak_ptr<LiveFrame> maskLive;
+    std::shared_ptr<LiveFrame> maskStorage; // strong only in deferred layer snapshots
+    Region maskRect{0,0,1,1};
+    int maskMode=0;
 
     std::optional<bool> smooth;
     GLuint texture=0;             // image only, shapes use the shared quad directly
@@ -1583,6 +1617,16 @@ struct HudInstance {
 };
 std::vector<HudInstance> hudItems;
 GLuint hudTexture=0,hudSampler=0;
+std::shared_ptr<LiveFrame> hudMaskFrame;
+GLuint hudMaskSampler=0;
+Region hudMaskRect{0,0,1,1};
+int hudMaskMode=0;
+void resetHudMaskBatch(){
+    hudMaskFrame.reset();
+    hudMaskSampler=0;
+    hudMaskMode=0;
+    hudMaskRect={0,0,1,1};
+}
 
 bool backgroundDraw=false;
 void beginHudDraw(GLuint texture,GLuint sampler) {
@@ -1596,7 +1640,9 @@ void beginHudDraw(GLuint texture,GLuint sampler) {
     }else glDisable(GL_DEPTH_TEST);
     glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    if(offscreenAlphaCapture)
+        gl.BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    else glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     gl.ActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,texture);
     gl.BindVertexArray(g_hudQuad.vao);
@@ -1617,9 +1663,19 @@ void endHudDraw(GLuint sampler) {
 void flushHud() {
     if (hudItems.empty()) return;
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Hud);
-    g_hudBatch.use();
-    gl.Uniform2f(g_hudBatch.uScreen,float(w_x),float(w_y));
+    if(hudMaskFrame && !g_hudMasked.program)g_hudMasked.build(true,true);
+    auto& pipeline=hudMaskFrame?g_hudMasked:g_hudBatch;
+    pipeline.use();
+    gl.Uniform2f(pipeline.uScreen,float(w_x),float(w_y));
     beginHudDraw(hudTexture,hudSampler);
+    if(hudMaskFrame){
+        gl.ActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D,hudMaskFrame->id);
+        gl.BindSampler(1,hudMaskSampler);
+        gl.Uniform4fv(pipeline.uMaskRect,1,hudMaskRect.data());
+        gl.Uniform1i(pipeline.uMaskMode,hudMaskMode);
+        gl.ActiveTexture(GL_TEXTURE0);
+    }
     gl.BindBuffer(GL_ARRAY_BUFFER,hudStream);
     gl.BufferData(GL_ARRAY_BUFFER,GLsizeiptr(hudItems.size()*sizeof(HudInstance)),
                   hudItems.data(),GL_STREAM_DRAW);
@@ -1637,7 +1693,14 @@ void flushHud() {
                              GLsizei(hudItems.size()));
     stats.hudItems+=hudItems.size();
     hudItems.clear();
+    if(hudMaskFrame){
+        gl.BindSampler(1,0);
+        gl.ActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D,0);
+        gl.ActiveTexture(GL_TEXTURE0);
+    }
     endHudDraw(hudSampler);
+    resetHudMaskBatch();
 }
 std::array<std::vector<Hud_set>,3> layers;
 void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
@@ -1650,6 +1713,7 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
         clearFrame();
         auto& copy=layers[h.layer-1].emplace_back(h);
         if(!copy.storage)copy.storage=h.live.lock();
+        if(!copy.maskStorage)copy.maskStorage=h.maskLive.lock();
         return;
     }
     beginFrame(h.layer!=1);
@@ -1667,8 +1731,17 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
         t.center[1]+dy<0 || t.center[1]-dy>w_y) return;
     if (!draining && hudItems.empty()) { flushScene(); effects::finish(true); }
     GLuint sampler=h.texture ? imageSamplers.select(h.smooth) : 0;
-    if (hudBatching || forceBatch || h.sourceRect!=Region{0,0,1,1} || h.uv!=std::array<float,4>{0,0,1,1}) {
-        if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit) flushHud();
+    auto mask=h.maskStorage?h.maskStorage:h.maskLive.lock();
+    if(h.maskMode&&!mask)throw std::runtime_error("TRE HUD mask texture was unloaded.");
+    GLuint maskSampler=mask?imageSamplers.select(h.smooth):0;
+    if (mask || hudBatching || forceBatch || h.sourceRect!=Region{0,0,1,1} || h.uv!=std::array<float,4>{0,0,1,1}) {
+        if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit ||
+            hudMaskFrame!=mask || hudMaskMode!=h.maskMode || (mask && (hudMaskRect!=h.maskRect || hudMaskSampler!=maskSampler)))
+            flushHud();
+        hudMaskFrame=std::move(mask);
+        hudMaskMode=h.maskMode;
+        hudMaskRect=h.maskRect;
+        hudMaskSampler=maskSampler;
         hudSampler=sampler;
         hudTexture=h.texture;
         HudInstance item{{float(t.center[0]),float(t.center[1]),float(w),float(hgt)},
@@ -1678,8 +1751,10 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
             for (int j=0;j<2;++j) item.corners[2*i+j]=float(h.corners[i][j]);
         item.uv=composeUV(h.uv,h.sourceRect);
         hudItems.push_back(item);
+        if(h.maskMode && !hudBatching && !forceBatch)flushHud();
         return;
     }
+    flushHud();
     g_hudPipeline.use();
     gl.Uniform2f(g_hudPipeline.uCenter,(float)t.center[0],(float)t.center[1]);
     gl.Uniform2f(g_hudPipeline.uSize,(float)w,(float)hgt);
@@ -2127,9 +2202,14 @@ size_t g_modelsPruneAt=64;                  //when g_models reaches this size th
 class Hud{
 public:
     Hud_set data;
-    std::shared_ptr<Canvas> source;
+    std::shared_ptr<Canvas> source,maskSource;
     bool naturalSize=false;
     void refresh() {
+        if(maskSource){
+            maskSource->check();
+            data.maskLive=maskSource->image;
+            data.maskRect=maskSource->rect;
+        }else data.maskLive.reset();
         if (!source) return;
         source->check();
         data.imgW=source->width;
@@ -2231,6 +2311,7 @@ public:
         if (source) source.reset();
         data.storage.reset();
         data.live.reset();
+        maskSource.reset();data.maskStorage.reset();data.maskLive.reset();data.maskMode=0;
         data.texture=0;
         data.shape=blue::HudShape::Image;
     }
@@ -2473,7 +2554,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
     }catch(...){
         imageSamplers.destroy();
         destroyMesh(g_hudQuad);
-        g_hudPipeline.destroy(); g_hudBatch.destroy();
+        g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
         g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
         destroyWindow();
         blue::closeGpuLibrary();
@@ -2514,10 +2595,12 @@ void engineQuit(){
     g_camera.effects={};
     g_camera.zoom=1;
     effects::shutdown();
+    releaseAlphaCaptureProgram();
     scene.clear();
     for(auto& layer:layers)layer.clear();
     metrics::clock.shutdown(); ++metrics::epoch;
     hudItems.clear();
+    resetHudMaskBatch();
     instanceData.clear();
     stats=lastStats={};
     gpuSkinning=instancing=true;
@@ -2549,7 +2632,7 @@ void engineQuit(){
     hudPhysics::reset();
     g_hudsPruneAt=64;
     if (g_glAlive) destroyMesh(g_hudQuad); else g_hudQuad=Mesh();
-    g_hudPipeline.destroy(); g_hudBatch.destroy();
+    g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
     g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
     g_glAlive=false;
     g_frameStage=FrameStage::Pending;
@@ -3877,6 +3960,18 @@ NB_MODULE(tre,m){
     modelClass.def("region",[region](Model& m,float x,float y,float w,float h){m.data.uv=region(x,y,w,h);},
         py::arg("x"),py::arg("y"),py::arg("width"),py::arg("height"));
     py::class_<Hud>(m,"Hud")
+        .def("mask",[](Hud& h,py::handle value,const std::string& mode,bool invert){
+            checkTextureThread();
+            if(!h.data.texture && h.data.shape==blue::HudShape::Image)
+                throw std::runtime_error("TRE cannot mask an unloaded HUD.");
+            if(mode!="alpha" && mode!="luminance")
+                throw py::value_error("TRE HUD mask mode must be alpha or luminance.");
+            auto next=value.is_none()?std::shared_ptr<Canvas>{}:textureSource(value,false);
+            h.maskSource=std::move(next);
+            h.data.maskMode=h.maskSource?(mode=="alpha"?1:2)+(invert?2:0):0;
+            h.data.maskStorage.reset();h.data.maskLive.reset();
+            if(h.maskSource){h.data.maskLive=h.maskSource->image;h.data.maskRect=h.maskSource->rect;}
+        },py::arg("source").none(),py::arg("mode")="alpha",py::arg("invert")=false)
         .def("texture",[](Hud& h,py::handle value){
             if(!h.data.texture && h.data.shape==blue::HudShape::Image)
                 throw std::runtime_error("TRE cannot change an unloaded HUD.");
@@ -3890,7 +3985,7 @@ NB_MODULE(tre,m){
         .def("_sprite",[](Hud& m){
             m.refresh();
             auto h=std::make_shared<Hud>();
-            h->data=m.data;h->source=m.source;
+            h->data=m.data;h->source=m.source;h->maskSource=m.maskSource;
             forgetReleasedHuds();
             g_huds.push_back(h);
             return h;

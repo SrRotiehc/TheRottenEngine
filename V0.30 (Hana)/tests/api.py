@@ -444,5 +444,17 @@ try:
     target.unload()
 finally:
     e.quit()
+from data_creation import verify as verify_data_creation
+verify_data_creation(e,call)
+from mesh_slice import verify as verify_mesh_slice
+verify_mesh_slice(e,call)
+from frame_recording import verify as verify_frame_recording
+verify_frame_recording(e,call)
+e.start(96,64)
+try:
+    h=e.loadHud("square")
+    call(h.mask,None)
+finally:
+    e.quit()
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

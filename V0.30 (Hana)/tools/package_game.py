@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import shlex
 import shutil
 import stat
+import subprocess
 import struct
 import sys
 import tempfile
@@ -273,6 +274,27 @@ class Payload:
             z.writestr(info,body.encode("utf-8"))
 
 
+def compile_windows_launcher(directory):
+    if os.name!="nt":
+        fail("--build-launcher requires a Windows host with Visual Studio 2022 x64 and CMake; alternatively supply a trusted --windows-launcher.")
+    cmake=shutil.which("cmake")
+    if not cmake:
+        fail("CMake was not found. Install the local build tools or supply --windows-launcher.")
+    source=Path(__file__).resolve().parent/"launcher"
+    build_dir=directory/"launcher-build"
+    commands=(
+        [cmake,"-S",str(source),"-B",str(build_dir),"-G","Visual Studio 17 2022","-A","x64"],
+        [cmake,"--build",str(build_dir),"--config","Release","--target","tre-game-launcher"],
+    )
+    for command in commands:
+        result=subprocess.run(command,capture_output=True,text=True,errors="replace")
+        if result.returncode:
+            fail("Windows launcher build failed:\n"+result.stdout[-5000:]+"\n"+result.stderr[-5000:])
+    executable=build_dir/"Release"/"tre-game-launcher.exe"
+    native_file(executable,"windows")
+    return executable
+
+
 def build(args):
     entry=strict_path(args.entry)
     if not entry.is_file() or entry.suffix.lower()!=".py":
@@ -285,6 +307,10 @@ def build(args):
     if output.suffix.lower()!=wanted_suffix:
         fail(f"Output for {args.platform} must end with {wanted_suffix}.")
     output=output.parent.resolve(strict=True)/output.name
+    if args.platform!="windows" and (args.windows_launcher or args.build_launcher):
+        fail("Windows launcher options require --platform windows.")
+    if args.build_launcher and os.name!="nt":
+        fail("--build-launcher requires Windows; use --windows-launcher for cross-staging a trusted EXE.")
     payload=Payload()
     payload.add("app/"+entry.name,entry)
     for asset in args.asset:
@@ -357,9 +383,17 @@ def build(args):
             fail("Runtime contains a different Python-version _pth file.")
         payload.add("runtime/"+f"python{digits}._pth",f"python{digits}.zip\n.\n../app\n".encode("ascii"))
         payload.add("run.cmd",RUN_CMD.encode("ascii"))
+        if args.windows_launcher:
+            launcher=strict_path(args.windows_launcher)
+            if launcher.suffix.lower()!=".exe" or not launcher.is_file():
+                fail("--windows-launcher must identify a trusted x86-64 launcher EXE.")
+            native_file(launcher,"windows")
+            payload.add("Game.exe",launcher)
     metadata={"format":1,"platform":args.platform,"python":args.python_version,"entry":entry.name}
     # Create an output only after validation; a failed write leaves no partial.
     with tempfile.TemporaryDirectory(prefix=".tre-package-",dir=output.parent) as temporary:
+        if args.build_launcher:
+            payload.add("Game.exe",compile_windows_launcher(Path(temporary)))
         archive=Path(temporary)/"payload.zip"
         payload.archive(archive,metadata)
         staged=Path(temporary)/output.name
@@ -389,6 +423,9 @@ def main():
     parser.add_argument("--platform",choices=("linux","windows"),required=True)
     parser.add_argument("--python-version",choices=VERSIONS,default=f"{sys.version_info.major}.{sys.version_info.minor}")
     parser.add_argument("--runtime",type=Path,help="Extracted trusted Windows CPython embeddable runtime directory")
+    launcher=parser.add_mutually_exclusive_group()
+    launcher.add_argument("--windows-launcher",type=Path,help="Trusted x86-64 native launcher EXE compiled from tools/launcher")
+    launcher.add_argument("--build-launcher",action="store_true",help="Compile a native Game.exe locally (Windows, CMake + VS 2022 x64)")
     parser.add_argument("--output",required=True,type=Path)
     args=parser.parse_args()
     try:

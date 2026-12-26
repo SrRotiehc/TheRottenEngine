@@ -34,10 +34,16 @@ py::tuple captureFrame(){
     clearFrame();
     finishLayers();
     effects::finish();
+    // With no explicit setResolution(), the engine draws directly into the
+    // window framebuffer. A render target (including an offscreen camera)
+    // uses its own dimensions; a window uses its actual drawable size.
+    const GLuint framebuffer=sceneTarget.fbo;
+    int width=sceneTarget.width,height=sceneTarget.height;
+    if(!framebuffer)SDL_GL_GetDrawableSize(g_window,&width,&height);
+    if(width<=0 || height<=0)
+        throw std::runtime_error("TRE captureFrame(): no drawable surface.");
     blue::Image image;
-    image.allocate(unsigned(sceneTarget.width),unsigned(sceneTarget.height),textureLimit());
-    if(!sceneTarget.fbo)
-        throw std::runtime_error("TRE captureFrame(): no scene target.");
+    image.allocate(unsigned(width),unsigned(height),textureLimit());
 
     GLint oldFramebuffer=0, oldReadBuffer=0, oldBuffer=0;
     GLint alignment=0,rowLength=0,skipRows=0,skipPixels=0;
@@ -48,9 +54,11 @@ py::tuple captureFrame(){
     glGetIntegerv(GL_PACK_ROW_LENGTH,&rowLength);
     glGetIntegerv(GL_PACK_SKIP_ROWS,&skipRows);
     glGetIntegerv(GL_PACK_SKIP_PIXELS,&skipPixels);
-    gl.BindFramebuffer(GL_READ_FRAMEBUFFER,sceneTarget.fbo);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
     glGetIntegerv(GL_READ_BUFFER,&oldReadBuffer);
-    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    GLboolean doubleBuffered=GL_FALSE;
+    if(!framebuffer)glGetBooleanv(GL_DOUBLEBUFFER,&doubleBuffered);
+    glReadBuffer(framebuffer?GL_COLOR_ATTACHMENT0:(doubleBuffered?GL_BACK:GL_FRONT));
     gl.BindBuffer(GL_PIXEL_PACK_BUFFER,0);
     glPixelStorei(GL_PACK_ALIGNMENT,1);
     glPixelStorei(GL_PACK_ROW_LENGTH,0);

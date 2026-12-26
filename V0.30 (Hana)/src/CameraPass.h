@@ -61,6 +61,8 @@ std::unique_ptr<Program> standard, blurPass;
 void begin() {
     frame.stage=Frame::Direct;
     const auto& s=g_camera.effects;
+    if(offscreenAlphaCapture && s.enabled())
+        throw py::value_error("TRE transparent capture does not support camera effects.");
     if (!s.enabled()) {
         frame.settings.custom.reset();
         return;

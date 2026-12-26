@@ -1050,3 +1050,236 @@ def exportMedia(source, destination, *, start=0, end=None, pitch=1, volume=1,
                 os.unlink(temporary)
             except OSError:
                 pass
+
+
+def cropImage(width, height, rgba, x, y, cropWidth, cropHeight):
+    """Copy a top-down RGBA rectangle; return (width, height, bytes)."""
+    width, height, _ = _rgba_arguments(width, height, rgba, 90)
+    x, y, cropWidth, cropHeight = map(_int_value, (x, y, cropWidth, cropHeight))
+    if (x < 0 or y < 0 or cropWidth <= 0 or cropHeight <= 0
+            or x+cropWidth > width or y+cropHeight > height):
+        raise _tre_error(ValueError("TRE crop must be entirely inside the source image"), "TRE-E002")
+    if (x,y,cropWidth,cropHeight) == (0,0,width,height):
+        # Bytes are immutable; a full-image crop needs no new allocation.
+        return width,height,rgba
+    stride, row = width*4, cropWidth*4
+    view = memoryview(rgba)
+    result = b"".join(view[j*stride+x*4:j*stride+x*4+row]
+                      for j in range(y,y+cropHeight))
+    return cropWidth,cropHeight,result
+
+
+def saveWave(path, pcm, *, sampleRate=44100, channels=1, sampleWidth=2):
+    """Save caller-supplied interleaved PCM bytes as a local integer PCM WAV."""
+    import os
+    import struct
+    import tempfile
+
+    path = _media_path(path)
+    if path.suffix.lower() != ".wav" or path.is_symlink():
+        raise _tre_error(ValueError("TRE saveWave expects a .wav file, not a symlink"), "TRE-E002")
+    if not isinstance(pcm, bytes):
+        raise _tre_error(TypeError("TRE saveWave expects PCM bytes"), "TRE-E001")
+    sampleRate, channels, sampleWidth = map(_int_value, (sampleRate, channels, sampleWidth))
+    if not 1000 <= sampleRate <= 384000 or channels not in (1,2) or sampleWidth not in (1,2,3,4):
+        raise _tre_error(ValueError("TRE WAV expects 1000..384000 Hz, 1 or 2 channels and 1..4 bytes per sample"),
+                         "TRE-E002")
+    block = channels*sampleWidth
+    size = len(pcm)
+    padding = size & 1
+    # Match the file and decoded-memory limits of the engine sound decoder.
+    if (not size or size % block or size+44+padding > 128*1024*1024
+            or size//sampleWidth > (256*1024*1024)//4):
+        raise _tre_error(ValueError("TRE PCM must contain complete frames within the sound size limit"),
+                         "TRE-E002")
+
+    # Write RIFF explicitly: sample bytes are caller-supplied little-endian,
+    # 8-bit PCM unsigned and 16/24/32-bit PCM signed. RIFF pads odd chunks.
+    header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF",36+size+padding,
+                         b"WAVE",b"fmt ",16,1,channels,sampleRate,
+                         sampleRate*block,block,sampleWidth*8,b"data",size)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb",dir=path.parent,prefix=".tre-wave-",
+                                         suffix=".tmp",delete=False) as stream:
+            temporary = stream.name
+            stream.write(header)
+            stream.write(pcm)
+            if padding:
+                stream.write(b"\0")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary,path)
+        temporary = None
+    except OSError as error:
+        raise _tre_error(error,"TRE-E011")
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+class FrameRecorder:
+    """Explicit fixed-rate recorder of TRE views; no desktop or audio capture."""
+
+    def __init__(self, destination, fps=30, *, maxSeconds=30, maxFrames=1800,
+                 maxBytes=512*1024*1024, overwrite=False, timeout=120):
+        import tempfile
+        from pathlib import Path
+        self._destination = _media_path(destination)
+        if self._destination.suffix.lower() not in (".mp4", ".webm"):
+            raise _tre_error(ValueError("TRE recorder supports .mp4 and .webm"), "TRE-E002")
+        if type(fps) is not int or type(maxFrames) is not int or type(maxBytes) is not int or type(overwrite) is not bool:
+            raise _tre_error(TypeError("TRE fps, maxFrames and maxBytes require integers; overwrite requires bool"), "TRE-E001")
+        if not 1 <= fps <= 120 or not 1 <= maxFrames <= 72000 or not 1 <= maxBytes <= 4*1024**3:
+            raise _tre_error(ValueError("TRE recorder limits: fps 1..120, maxFrames 1..72000, maxBytes 1..4 GiB"), "TRE-E002")
+        seconds = _media_number(maxSeconds, "maxSeconds", 1/fps, 600)
+        self._fps = fps
+        self._maxFrames = min(maxFrames, int(seconds*fps+1e-9))
+        self._maxBytes = maxBytes
+        self._overwrite = overwrite
+        self._timeout = _media_number(timeout, "timeout", 1, 600)
+        self._closed = False
+        self._frames = 0
+        self._bytes = 0
+        self._size = None
+        self._check_destination()
+        _media_tool("ffmpeg")
+        _media_tool("ffprobe")
+        try:
+            self._temp = tempfile.TemporaryDirectory(prefix="tre-frames-")
+            self._folder = Path(self._temp.name)
+        except OSError as error:
+            raise _tre_error(error, "TRE-E011")
+
+    def _check_destination(self):
+        try:
+            if self._destination.is_symlink():
+                raise ValueError("TRE recorder destination cannot be a symlink")
+            if self._destination.exists() and not self._overwrite:
+                raise FileExistsError(str(self._destination))
+            if not self._destination.parent.is_dir():
+                raise FileNotFoundError(str(self._destination.parent))
+            if self._destination.exists() and not self._destination.is_file():
+                raise ValueError("TRE recorder destination must be a regular file")
+        except ValueError as error:
+            raise _tre_error(error, "TRE-E002")
+        except OSError as error:
+            raise _tre_error(error, "TRE-E011")
+
+    def _check_open(self):
+        if self._closed:
+            raise _tre_error(RuntimeError("TRE recorder is closed"), "TRE-E003")
+
+    def frameCount(self):
+        return self._frames
+
+    def append(self):
+        """Capture one active TRE view now, before flip; returns frame count."""
+        self._check_open()
+        if self._frames >= self._maxFrames:
+            raise _tre_error(ValueError("TRE recording reached its frame/duration limit"), "TRE-E002")
+        width,height,rgba = captureFrame()
+        # yuv420p encoders need even dimensions. Refuse rather than silently
+        # crop/scale the view, and keep every frame at the same resolution.
+        if (not 2 <= width <= 4096 or not 2 <= height <= 4096 or width%2 or height%2):
+            raise _tre_error(ValueError("TRE recording requires even dimensions in 2..4096"), "TRE-E002")
+        if self._size is not None and self._size != (width,height):
+            raise _tre_error(ValueError("TRE recording resolution changed"), "TRE-E002")
+        _rgba_arguments(width,height,rgba,90)
+        path = self._folder / f"{self._frames:06d}.png"
+        committed = False
+        try:
+            # Compress each frame once on disk. Never retain frames in Python
+            # memory across calls; byte cap counts actual PNG storage.
+            with path.open("wb") as stream:
+                _write_png(stream,width,height,rgba)
+                nbytes = stream.tell()
+            if self._bytes + nbytes > self._maxBytes:
+                raise _tre_error(ValueError("TRE recording reached its temporary frame byte limit"), "TRE-E002")
+            self._bytes += nbytes
+            self._frames += 1
+            self._size = width,height
+            committed = True
+            return self._frames
+        except OSError as error:
+            raise _tre_error(error, "TRE-E011")
+        finally:
+            if not committed:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+
+    def cancel(self):
+        """Discard stored frames; idempotent, never alters destination."""
+        if not self._closed:
+            try:
+                self._temp.cleanup()
+            except OSError as error:
+                raise _tre_error(error, "TRE-E011")
+            self._closed = True
+
+    def finish(self):
+        """Synchronously encode the accepted frames and atomically publish video."""
+        import os
+        import tempfile
+        self._check_open()
+        if not self._frames:
+            raise _tre_error(RuntimeError("TRE recorder has no frames"), "TRE-E003")
+        self._check_destination()
+        muxer,codec,_ = _media_outputs[self._destination.suffix.lower()]
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(prefix=".tre-record-", suffix=self._destination.suffix,
+                                             dir=self._destination.parent, delete=False) as stream:
+                temporary = stream.name
+            args = [_media_tool("ffmpeg"), "-nostdin", "-v", "error", "-xerror", "-y",
+                    "-protocol_whitelist", "file,pipe", "-filter_threads", "1", "-threads", "2",
+                    "-f", "image2", "-framerate", str(self._fps), "-start_number", "0",
+                    "-i", str(self._folder / "%06d.png"), "-map", "0:v:0",
+                    "-frames:v", str(self._frames), "-c:v", codec, "-threads:v", "2",
+                    "-pix_fmt", "yuv420p", "-an", "-sn", "-dn", "-map_metadata", "-1",
+                    "-map_chapters", "-1"]
+            args += ["-q:v", "3"] if codec == "mpeg4" else ["-crf", "32", "-b:v", "0"]
+            args += ["-f", muxer, temporary]
+            _media_command(args, self._timeout)
+            duration,video,audio = _media_probe(temporary, _media_inputs[self._destination.suffix.lower()], self._timeout)
+            if (video is None or audio is not None or (video.get("width"),video.get("height"))!=self._size
+                    or abs(duration-self._frames/self._fps)>max(.05,1/self._fps)):
+                raise _tre_error(RuntimeError("TRE recording output validation failed"), "TRE-E003")
+            if os.path.getsize(temporary) > self._maxBytes:
+                raise _tre_error(ValueError("TRE recording output exceeds its byte limit"), "TRE-E002")
+            if self._overwrite:
+                os.replace(temporary,self._destination)
+            else:
+                os.link(temporary,self._destination)
+                os.unlink(temporary)
+            temporary = None
+        except OSError as error:
+            raise _tre_error(error, "TRE-E011")
+        finally:
+            if temporary is not None:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+        result = str(self._destination)
+        self.cancel()
+        return result
+
+    def __enter__(self):
+        self._check_open()
+        return self
+
+    def __exit__(self, *_):
+        self.cancel()
+
+
+def recordVideo(destination, fps=30, *, maxSeconds=30, maxFrames=1800,
+                maxBytes=512*1024*1024, overwrite=False, timeout=120):
+    """Start an explicit silent frame recording session, with no frame hooks."""
+    return FrameRecorder(destination, fps, maxSeconds=maxSeconds, maxFrames=maxFrames,
+                         maxBytes=maxBytes, overwrite=overwrite, timeout=timeout)

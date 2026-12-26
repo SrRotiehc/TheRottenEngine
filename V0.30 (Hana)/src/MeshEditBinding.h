@@ -1,4 +1,5 @@
 #pragma once
+#include "MeshSlice.h"
 // Source data is read only on explicit editing/export calls; no persistent
 // CPU copy or readback is added to ordinary rendering/instancing.
 const blue::MeshData& staticGeometry(Model& model,blue::MeshData& readback){
@@ -12,10 +13,8 @@ const blue::MeshData& staticGeometry(Model& model,blue::MeshData& readback){
     return readback;
 }
 
-std::shared_ptr<Model> extractTriangles(Model& source,const std::vector<std::size_t>& triangles){
-    blue::MeshData buffer;
-    const auto& geometry=staticGeometry(source,buffer);
-    auto selected=blue::meshEdit::extract(geometry,triangles);
+std::shared_ptr<Model> createMeshPiece(Model& source,const blue::MeshData& selected,
+                                      const std::vector<std::size_t>& triangles,const char* label){
     source.follow();
     const auto& old=*source.data.material;
     if(old.batches.empty())throw py::value_error("TRE mesh extraction requires material ranges.");
@@ -47,7 +46,7 @@ std::shared_ptr<Model> extractTriangles(Model& source,const std::vector<std::siz
     }
     auto output=std::make_shared<Model>();
     output->data=source.data;
-    output->data.mesh=uploadModelMesh(selected,"extracted triangles");
+    output->data.mesh=uploadModelMesh(selected,label);
     output->data.material=std::move(material);
     output->data.skin.reset();
     output->data.lods.reset();
@@ -56,6 +55,25 @@ std::shared_ptr<Model> extractTriangles(Model& source,const std::vector<std::siz
     g_models.push_back(output);
     output->registered=true;
     return output;
+}
+
+std::shared_ptr<Model> extractTriangles(Model& source,const std::vector<std::size_t>& triangles){
+    blue::MeshData buffer;
+    const auto& geometry=staticGeometry(source,buffer);
+    auto selected=blue::meshEdit::extract(geometry,triangles);
+    return createMeshPiece(source,selected,triangles,"extracted triangles");
+}
+
+py::tuple sliceModel(Model& source,phys::Vec point,phys::Vec normal,double epsilon){
+    blue::MeshData buffer;
+    const auto& geometry=staticGeometry(source,buffer);
+    auto pieces=blue::meshEdit::slice(geometry,point,normal,epsilon);
+    std::shared_ptr<Model> positive,negative;
+    if(!pieces.positive.mesh.indices.empty())
+        positive=createMeshPiece(source,pieces.positive.mesh,pieces.positive.original,"positive slice");
+    if(!pieces.negative.mesh.indices.empty())
+        negative=createMeshPiece(source,pieces.negative.mesh,pieces.negative.original,"negative slice");
+    return py::make_tuple(positive,negative);
 }
 
 void exportModelObj(Model& model,const std::string& path,bool overwrite){
@@ -90,6 +108,8 @@ void exportModelObj(Model& model,const std::string& path,bool overwrite){
 void bindMeshEdit(py::class_<Model>& cls){
     cls.def("extractTriangles",&extractTriangles,py::arg("triangles"),
         "Copy selected zero-based static triangle indices into an independent ordinary Model.")
+       .def("slicePlane",&sliceModel,py::arg("point"),py::arg("normal"),py::arg("epsilon")=1e-6,
+        "Cut static local geometry by a plane. Return (positive, negative) Models or None for an empty half. Open cut: no caps.")
        .def("exportOBJ",&exportModelObj,py::arg("path"),py::arg("overwrite")=false,
         "Export static local geometry, UVs and normals as OBJ (no materials, textures or transforms).");
 }
