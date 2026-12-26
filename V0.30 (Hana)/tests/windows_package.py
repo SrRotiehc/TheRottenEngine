@@ -105,7 +105,7 @@ def main():
         env=dict(os.environ)
         # The launcher's child must use its sibling runtime, even with no
         # installed Python on PATH. The test's Mesa is from existing pinned CI.
-        env["PATH"]=str(Path(env["SystemRoot"])/"System32")
+        env["PATH"]=str(Path(os.environ["SystemRoot"])/"System32")
         env["TRE_TEST_MESA"]=str(mesa)
         env["PYTHONUTF8"]="1"
         output=subprocess.run([str(extracted/"Game.exe"),*expected],cwd=root,

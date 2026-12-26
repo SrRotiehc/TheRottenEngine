@@ -66,7 +66,8 @@ def verify(e,call=lambda f,*a,**kw:f(*a,**kw)):
             audio.writeframes(b"\x00\x00"*800)
         first=root/"demo.tre"
         second=root/"same.tre"
-        assert Path(call(e.packProject,source,first))==first
+        packed=Path(call(e.packProject,source,first))
+        assert packed.is_absolute() and packed.samefile(first)
         call(e.packProject,source,second)
         assert first.read_bytes()==second.read_bytes()
         info=call(e.projectInfo,first)
