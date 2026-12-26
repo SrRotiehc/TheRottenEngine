@@ -242,6 +242,7 @@ jobs:
         run: |
           python3.12 -ISBu tests/web_export.py
           python3.12 -ISBu tests/android_project_builder.py
+          python3.12 -ISBu tests/mesa_bundle.py
           xvfb-run -a python3.12 -ISBu tests/project_extract.py
           python3.12 -ISBu tests/site_links.py
           python3.12 -ISBu tools/networking-local/test_loopback.py
@@ -395,6 +396,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Web export host validation failed' }
           & '${{ steps.py312.outputs.python-path }}' -ISBu tests/android_project_builder.py
           if ($LASTEXITCODE) { throw 'Android export host validation failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/mesa_bundle.py
+          if ($LASTEXITCODE) { throw 'Mesa bundle structural validation failed' }
           & '${{ steps.py312.outputs.python-path }}' -ISBu tests/project_extract.py
           if ($LASTEXITCODE) { throw 'Project extractor/visualizer validation failed' }
           & '${{ steps.py312.outputs.python-path }}' -ISBu tests/site_links.py

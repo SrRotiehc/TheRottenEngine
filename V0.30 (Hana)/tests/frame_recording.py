@@ -59,12 +59,12 @@ def _verify(e,call,draw,folder):
     retry=e.recordVideo(path,10,overwrite=True,timeout=2)
     draw((255,0,0))
     retry.append()
-    run=subprocess.run
+    run=e._media_command
     def process(args,*a,**kw):
         if Path(args[0]).stem.lower()=="ffmpeg":
-            raise subprocess.TimeoutExpired(args,kw["timeout"])
+            raise e._tre_error(TimeoutError("TRE media command timed out"),"TRE-E011")
         return run(args,*a,**kw)
-    with patch.object(subprocess,"run",side_effect=process):
+    with patch.object(e,"_media_command",side_effect=process):
         fail(TimeoutError,retry.finish)
     assert path.read_bytes()==initial and retry.frameCount()==1
     assert not list(folder.glob(".tre-record-*"))

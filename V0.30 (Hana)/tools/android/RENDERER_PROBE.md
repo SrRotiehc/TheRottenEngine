@@ -192,10 +192,36 @@ project exported using package org.tre.probe.project, not arbitrary apps):
   physical mouse/controller/keyboard combinations, sound devices and
   full codec parity require more platform testing. External subprocess
   video/recording deliberately unsupported on Android without native
-  codec backend. Experimental Assimp builder enables selected importers
+  codec backend, including muxMedia (explicit TRE-E003). Android
+  extractProject persistent atomic no-overwrite directory publication
+  is unavailable (explicit TRE-E003). Verified projectInfo and openProject
+  temporary extraction remain available. Android app-private SELinux may deny
+  the hardlinks required by packProject's default atomic no-overwrite path;
+  this fails with TRE-E011 without replacing anything. Use overwrite=True only
+  if replacement is explicitly allowed, or use the desktop exporter.
+  Experimental Assimp builder enables selected importers
   (OBJ, glTF, FBX, Collada, 3DS) only; no other format parity claim.
 - APK proof targets API24 and local debug signature; not modern Play
   Store targeting/signing/distribution pipeline. Full release signing
   requires developer's own key and explicit release configuration.
   XAPK not standardized Android package; this proof creates genuine
   self-contained APK, not renamed ZIP or untested XAPK/OBB/split bundle.
+
+### Current M5C integrated project proof (API24 x86_64 emulator)
+
+The actual signed debug Activity APK imported the current TRE production
+module and activated the verified .tre project, read a nested asset and wrote
+an app-private save. The test passed early platform guards, preserved default
+no-clobber failure when Android API24 denies hardlinks (target absent),
+packed a newly selected private TemporaryDirectory path with explicit
+overwrite=True, opened and verified that temporary .tre, and verified raycast
+batch identity/distance/miss parity. It rendered at 128x96 with exact cube red
+(255,0,0) and HUD blue (0,0,255), handled keyboard input, injected Android
+SOURCE_MOUSE BUTTON_PRIMARY and distinct touchscreen id 0, and completed
+normally. No physical device is claimed from emulator input. Both x86_64 and
+ARM64 full M5C debug APKs were rebuilt, linked, signature v2/v3 verified and
+79 native/stdlib ELFs per ABI aligned at least 16 KiB; ARM64 remains unrun.
+
+Proof APK SHA-256 (not production release binaries):
+- x86_64 (emulator verified): `6832f66e42984cc9920b676aacaa61217499030d3695e4aad9e9253a82414af7`
+- ARM64 (cross-built, not device-tested): `5cda80ee15ca6f1d7a22110d60508c7a4d7a5f732652b12773a26c5c319cb8da`

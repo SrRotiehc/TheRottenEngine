@@ -881,8 +881,10 @@ def _media_dims(value, name, count):
 
 def _media_tool(name):
     import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL media processing requires a browser backend; FFmpeg subprocess is unavailable."), "TRE-E003")
     if sys.platform == "android":
-        raise RuntimeError("TRE Android does not yet have a native video decoder/encoder backend.")
+        raise _tre_error(RuntimeError("TRE Android does not yet have a native video decoder/encoder backend."), "TRE-E003")
     import shutil
     exe = shutil.which(name)
     if exe is None:
@@ -891,21 +893,51 @@ def _media_tool(name):
     return exe
 
 
+def _windows_media_run(args, timeout, stdout, stderr):
+    """Wait for the entire owned Windows process tree, not just a shim."""
+    import subprocess
+    import time
+    process,job=_spawn_media_process(args,stdout,stderr)
+    deadline=time.monotonic()+timeout
+    try:
+        # Output is a temporary file rather than PIPE. Even a shim that exits
+        # before its child cannot deadlock communicate() or publish an output
+        # that a still-running descendant continues writing.
+        while job.active():
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                raise subprocess.TimeoutExpired(args,timeout)
+            time.sleep(min(.02,remaining))
+        return process.wait(timeout=1)
+    finally:
+        # On timeout or error this kills every owned descendant. On success
+        # the job is empty, but close its handle just the same.
+        job.terminate()
+        process.wait(timeout=2)
+
+
 def _media_command(args, timeout, capture=False):
     import subprocess
     import sys
     import tempfile
     try:
         with tempfile.TemporaryFile() as errors:
-            result = subprocess.run(args, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                                    stderr=errors, timeout=timeout, shell=False,
-                                    creationflags=0x08000000 if sys.platform == "win32" else 0)
-            if result.returncode:
+            if sys.platform=="win32":
+                with tempfile.TemporaryFile() as output:
+                    status=_windows_media_run(args,timeout,output if capture else subprocess.DEVNULL,errors)
+                    output.seek(0)
+                    data=output.read() if capture and status==0 else None
+            else:
+                result = subprocess.run(args, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                                        stderr=errors, timeout=timeout, shell=False,
+                                        creationflags=0)
+                status,data=result.returncode,result.stdout
+            if status:
                 errors.seek(0)
                 reason = errors.read(4096).decode("utf-8", errors="replace").strip()
                 raise _tre_error(RuntimeError("TRE media command failed: " + reason), "TRE-E003")
-            return result.stdout if capture else None
+            return data if capture else None
     except subprocess.TimeoutExpired as error:
         raise _tre_error(TimeoutError("TRE media command timed out"), "TRE-E011") from error
     except OSError as error:
@@ -1580,7 +1612,16 @@ def packProject(source, destination, entry="main.py", *, overwrite=False):
             # Atomic create without clobbering a file created by another
             # process after our initial check. Fail on filesystems without
             # hardlink support rather than silently replacing an existing file.
-            os.link(temporary,destination)
+            try:
+                os.link(temporary,destination)
+            except PermissionError as error:
+                import sys
+                if sys.platform == "android":
+                    raise OSError(error.errno,
+                        "TRE Android storage denied hardlink publication required for atomic no-overwrite. "
+                        "Use overwrite=True only when replacement is explicitly allowed, or export on desktop.",
+                        str(destination)) from error
+                raise
         return str(destination)
     except OSError as error:
         raise _tre_error(error, "TRE-E011")
@@ -1817,6 +1858,11 @@ def _publish_project_directory(staging, destination):
 
 def extractProject(path, destination):
     """Verify and persist a .tre project in a new directory; never run its code."""
+    import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL cannot atomically extractProject() into a persistent directory; use openProject() for verified temporary files."), "TRE-E003")
+    if sys.platform == "android":
+        raise _tre_error(RuntimeError("TRE Android persistent project extraction is not available; use openProject() for verified temporary extraction."), "TRE-E003")
     import shutil
     import tempfile
     from pathlib import Path
@@ -1887,7 +1933,7 @@ def _camera_command(device,size,fps,maxSeconds):
 
 
 class _CameraWindowsJob:
-    """Own a Windows capture process and every descendant, including shims.
+    """Own a Windows media process and every descendant, including shims.
 
     Creation is suspended, so the child cannot spawn outside the job before
     assignment. The job is kill-on-close and never targets unrelated PIDs.
@@ -1912,6 +1958,12 @@ class _CameraWindowsJob:
             _fields_=[("BasicLimitInformation",BasicLimits),("IoInfo",IoCounters),
                       ("ProcessMemoryLimit",c.c_size_t),("JobMemoryLimit",c.c_size_t),
                       ("PeakProcessMemoryUsed",c.c_size_t),("PeakJobMemoryUsed",c.c_size_t)]
+        class Accounting(c.Structure):
+            _fields_=[(name,c.c_longlong) for name in
+                      ("TotalUserTime","TotalKernelTime","ThisPeriodTotalUserTime","ThisPeriodTotalKernelTime")]
+            _fields_ += [(name,w.DWORD) for name in
+                         ("TotalPageFaultCount","TotalProcesses","ActiveProcesses","TotalTerminatedProcesses")]
+        self.Accounting=Accounting
         class ThreadEntry(c.Structure):
             _fields_=[("dwSize",w.DWORD),("cntUsage",w.DWORD),("th32ThreadID",w.DWORD),
                       ("th32OwnerProcessID",w.DWORD),("tpBasePri",w.LONG),
@@ -1923,6 +1975,8 @@ class _CameraWindowsJob:
         k.SetInformationJobObject.restype=w.BOOL
         k.AssignProcessToJobObject.argtypes=[w.HANDLE,w.HANDLE]
         k.AssignProcessToJobObject.restype=w.BOOL
+        k.QueryInformationJobObject.argtypes=[w.HANDLE,c.c_int,c.c_void_p,w.DWORD,c.POINTER(w.DWORD)]
+        k.QueryInformationJobObject.restype=w.BOOL
         k.TerminateJobObject.argtypes=[w.HANDLE,w.UINT]
         k.TerminateJobObject.restype=w.BOOL
         k.CloseHandle.argtypes=[w.HANDLE]
@@ -2000,6 +2054,12 @@ class _CameraWindowsJob:
         finally:
             k.CloseHandle(snapshot)
 
+    def active(self):
+        info=self.Accounting()
+        if not self.k.QueryInformationJobObject(self.handle,1,self.c.byref(info),self.c.sizeof(info),None):
+            raise self.c.WinError(self.c.get_last_error())
+        return info.ActiveProcesses
+
     def terminate(self):
         if self.handle:
             # Even if the shim's own process already exited, its children
@@ -2009,6 +2069,44 @@ class _CameraWindowsJob:
             if not self.k.CloseHandle(self.handle):
                 raise self.c.WinError(self.c.get_last_error())
             self.handle=None
+
+    def __del__(self):
+        try:self.terminate()
+        except Exception:pass
+
+
+def _spawn_media_process(args,stdout,stderr,bufsize=0):
+    import subprocess
+    import sys
+    if sys.platform!="win32":
+        try:
+            return subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr,
+                                    bufsize=bufsize,shell=False),None
+        except OSError as error:
+            raise _tre_error(error,"TRE-E011")
+    job=process=None
+    try:
+        job=_CameraWindowsJob()
+        process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr,
+                                 bufsize=bufsize,shell=False,creationflags=0x08000000|0x00000004)
+        job.assign_and_resume(process.pid)
+        return process,job
+    except BaseException as error:
+        # Never resume an unassigned Windows child or leave a suspended shim.
+        if job is not None:
+            try:job.terminate()
+            except OSError:pass
+        if process is not None:
+            if process.poll() is None:
+                try:process.kill()
+                except OSError:pass
+            try:process.wait(timeout=2)
+            except (OSError,subprocess.TimeoutExpired):pass
+            if process.stdout is not None:process.stdout.close()
+            if process.stderr is not None:process.stderr.close()
+        if not isinstance(error,Exception):
+            raise
+        raise _tre_error(RuntimeError("TRE could not establish media process ownership: "+str(error)),"TRE-E003") from error
 
 
 class _CameraSession:
@@ -2035,38 +2133,7 @@ class _CameraSession:
         self.failure=None
         self.stderr=bytearray()
         self.threads=[]
-        self._job=None
-        self.process=None
-        try:
-            if sys.platform=="win32":
-                self._job=_CameraWindowsJob()
-            self.process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-                                          stderr=subprocess.PIPE,bufsize=0,shell=False,
-                                          creationflags=(0x08000000|0x00000004) if self._job is not None else 0)
-            if self._job is not None:
-                self._job.assign_and_resume(self.process.pid)
-        except BaseException as error:
-            if sys.platform!="win32":
-                if isinstance(error,OSError):
-                    raise _tre_error(error,"TRE-E011")
-                raise
-            # Fail closed if Windows will not allow safe job ownership. Do not
-            # ever resume an unassigned process or leave a suspended shim.
-            if self._job is not None:
-                try:self._job.terminate()
-                except OSError:pass
-                self._job=None
-            if self.process is not None:
-                if self.process.poll() is None:
-                    try:self.process.kill()
-                    except OSError:pass
-                try:self.process.wait(timeout=2)
-                except (OSError,subprocess.TimeoutExpired):pass
-                self.process.stdout.close()
-                self.process.stderr.close()
-            if not isinstance(error,Exception):
-                raise
-            raise _tre_error(RuntimeError("TRE could not establish camera process ownership: "+str(error)),"TRE-E003") from error
+        self.process,self._job=_spawn_media_process(args,subprocess.PIPE,subprocess.PIPE)
         try:
             for name,target in (("errors",self._errors),("frames",self._reader),("watch",self._watch)):
                 worker=threading.Thread(target=target,name="tre-camera-"+name,daemon=True)
@@ -2349,6 +2416,11 @@ def muxMedia(video, audio, destination, *, fit="video", overwrite=False, timeout
     Both timelines align their first decoded sample/frame at time zero.
     Video and audio are re-encoded for the destination container.
     """
+    import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL media muxing requires a browser backend; FFmpeg subprocess is unavailable."), "TRE-E003")
+    if sys.platform == "android":
+        raise _tre_error(RuntimeError("TRE Android media muxing requires a native video/audio backend, which is not available yet."), "TRE-E003")
     import os
     import tempfile
     video,audio,destination=map(_media_path,(video,audio,destination))

@@ -32,17 +32,32 @@ std::string decimal(double n) {
 }
 struct Process {
     py::object child;
+#ifdef _WIN32
+    py::object job;
+#endif
     std::unique_ptr<blue::MediaPipe> pipe;
     Process(const Process&)=delete;
     Process()=default;
     void reset() noexcept {
         if (!child.is_valid()) return;
         if (pipe) pipe->cancel();
+#ifdef _WIN32
+        // A package manager may return a launcher rather than FFmpeg itself.
+        // The shared owned job closes all descendants before joining readers.
+        if (job.is_valid()) {
+            try { job.attr("terminate")(); } catch (const py::python_error&) {}
+            job=py::object();
+        }
+#endif
         try { child.attr("kill")(); } catch (const py::python_error&) {}
         pipe.reset();
         try {
             child.attr("stdout").attr("close")();
+#ifdef _WIN32
+            child.attr("wait")(py::arg("timeout")=2);
+#else
             child.attr("wait")();
+#endif
         } catch (const py::python_error&) {}
         child=py::object();
     }
@@ -50,9 +65,15 @@ struct Process {
     void open(Args args,int w,int h,bool alpha,blue::audio::Feed* audio=nullptr) {
         reset();
         auto sp=py::module_::import_("subprocess");
+#ifdef _WIN32
+        auto owned=py::borrow<py::tuple>(py::module_::import_("tre").attr("_spawn_media_process")(args,sp.attr("PIPE"),sp.attr("DEVNULL"),0));
+        child=py::borrow<py::object>(owned[0]);
+        job=py::borrow<py::object>(owned[1]);
+#else
         child=sp.attr("Popen")(args,py::arg("stdin")=sp.attr("DEVNULL"),
             py::arg("stdout")=sp.attr("PIPE"),py::arg("stderr")=sp.attr("DEVNULL"),
             py::arg("bufsize")=0,py::arg("creationflags")=flags);
+#endif
         auto fd=child.attr("stdout").attr("fileno")();
 #ifdef _WIN32
         fd=py::module_::import_("msvcrt").attr("get_osfhandle")(fd);
@@ -94,10 +115,15 @@ struct Video:Canvas {
         Args cmd{executable("ffprobe"),"-v","error","-protocol_whitelist","file,pipe",
             "-show_entries","stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,duration:stream_tags=alpha_mode:format=duration",
             "-of","json",file};
+#ifdef _WIN32
+        auto raw=py::module_::import_("tre").attr("_media_command")(cmd,15,true);
+#else
         auto r=sp.attr("run")(cmd,py::arg("stdout")=sp.attr("PIPE"),py::arg("stderr")=sp.attr("DEVNULL"),
             py::arg("stdin")=sp.attr("DEVNULL"),py::arg("timeout")=15,py::arg("creationflags")=flags);
         if (py::cast<int>(r.attr("returncode"))!=0) throw std::runtime_error("TRE cannot identify the video. "+path);
-        auto info=py::module_::import_("json").attr("loads")(r.attr("stdout"));
+        py::object raw=r.attr("stdout");
+#endif
+        auto info=py::module_::import_("json").attr("loads")(raw);
         auto field=[](py::handle item,const char* key) {
             return py::cast<std::string>(py::str(item.attr("get")(key,"")));
         };
@@ -126,10 +152,15 @@ struct Video:Canvas {
             Args delays{cmd.front(),"-v","error","-protocol_whitelist","file,pipe",
                         "-select_streams","v:0","-show_entries","packet=duration_time",
                         "-of","csv=p=0",file};
+#ifdef _WIN32
+            auto delayBytes=py::module_::import_("tre").attr("_media_command")(delays,15,true);
+#else
             auto scan=sp.attr("run")(delays,py::arg("stdin")=sp.attr("DEVNULL"),
                 py::arg("stdout")=sp.attr("PIPE"),py::arg("stderr")=sp.attr("DEVNULL"),
                 py::arg("timeout")=15,py::arg("creationflags")=flags);
-            std::istringstream rows(py::cast<std::string>(scan.attr("stdout").attr("decode")("ascii")));
+            py::object delayBytes=scan.attr("stdout");
+#endif
+            std::istringstream rows(py::cast<std::string>(delayBytes.attr("decode")("ascii")));
             std::string line;
             while (std::getline(rows,line)) length+=rateOf(line);
         }

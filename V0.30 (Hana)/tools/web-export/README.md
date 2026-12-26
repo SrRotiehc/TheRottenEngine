@@ -35,3 +35,15 @@ keyboard presses/releases, moving cube centroid 160.5 to 203.68. The final
 pre-integration M5 experimental wheel SHA-256 was
 `c9a6796c2c92994f16afc338902b2c0649158aea506d573b49c380125ee7c941`.
 This is not an assertion that every desktop API or game works in a browser.
+
+### Current M5C portability retest
+
+The recompiled integrated M5C WebAssembly module passed the direct Chromium
+checks for real 3D/HUD, SDL key press/release, independent RenderTexture camera,
+invalidated camera handle and raycastBatch parity. The exported verified .tre
+ran 48 frames; the PNG pixel remained (30,200,255) and the yellow cube moved
+from screen centroid x=160.5 to 208.15 with D pressed. Latest experimental wheel
+SHA-256: `43d8feab6cb82044a51e7cc11c81062661223e8736a71e5d69210043f944aae8`.
+Persistent atomic extractProject and FFmpeg muxMedia are explicitly unsupported
+in WebAssembly; openProject remains supported for temporary verified members.
+The browser build retains a limited rendering/input subset, not desktop parity.

@@ -73,12 +73,12 @@ def verify(e,call):
 
         # Failure in the actual conversion (after source probes) must clean
         # its temporary sibling and preserve an existing destination.
-        run=subprocess.run
+        run=e._media_command
         def process(args,*a,**kw):
             if Path(args[0]).stem.lower()=="ffmpeg":
-                raise subprocess.TimeoutExpired(args,kw["timeout"])
+                raise e._tre_error(TimeoutError("TRE media command timed out"),"TRE-E011")
             return run(args,*a,**kw)
-        with patch.object(subprocess,"run",side_effect=process):
+        with patch.object(e,"_media_command",side_effect=process):
             fail(TimeoutError,e.muxMedia,video,short,target,overwrite=True,timeout=1)
         assert target.read_bytes()==original_target
         assert not list(root.glob(".tre-mux-*"))

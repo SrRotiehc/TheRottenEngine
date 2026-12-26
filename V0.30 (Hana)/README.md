@@ -1522,6 +1522,18 @@ release.
 not part of the supported core API. See [system-helpers evaluation](tools/SYSTEM_HELPERS.md)
 for deliberately scoped future work.
 
+## Optional portable Mesa driver (Windows)
+
+For games targeting systems with a missing suitable graphics driver,
+the [desktop packager](tools/PACKAGING.md) can bundle a **developer-supplied,
+curated, redistributable** Mesa x64 runtime and its notices. The packaged
+launcher exposes the absolute local loader in TRE_PACKAGED_MESA so a game can
+explicitly select it with setGPU("mesa", path=...). It never installs a driver
+globally, downloads a runtime, or changes the normal GPU if the option is not
+used. Verify the specific redistribution rights; no universal hardware
+compatibility is promised. Linux may use the system Mesa driver/offscreen
+backend if available.
+
 ## Build
 
 Run `Build.sh` or `Build.ps1` inside `V0.30 (Hana)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.

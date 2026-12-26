@@ -106,3 +106,5 @@ The native solver tests cover capsule contacts, rays, cones, masks, steps and ce
 - Explicit trusted .tre runner and desktop packaging directly from verified project archive.
 - Verified persistent .tre extraction and local project inspector (tree, manifest, text and bounded PNG previews, optional Tk GUI).
 - Guarded experimental Android native GLES backend with local debug APK export for trusted project directory/.tre, real x86_64 emulator Activity rendering and input proof plus ARM64 full native build.
+- Optional developer-supplied curated x64 Mesa runtime bundling with explicit local loader path and redistribution notices; no system install or automatic override.
+- Windows finite FFmpeg/FFprobe and streaming process-tree timeout/cleanup uses private job ownership, including wrapper descendants.
