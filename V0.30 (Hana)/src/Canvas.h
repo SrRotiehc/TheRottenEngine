@@ -7,6 +7,7 @@ extern GLuint hudTexture;
 struct LiveFrame {
     GLuint id=0;
     std::uint64_t revision=0;
+    const char* format="rgba8";
     ~LiveFrame() {
         if (g_glAlive && id) {
             if (hudTexture==id) flushHud();

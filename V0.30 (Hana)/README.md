@@ -1321,6 +1321,43 @@ recorder = be.recordVideo("scene.mp4", fps=30, maxSeconds=10)
 
 Masks cover the complete local HUD rectangle. Transparent targets are HUD-only and reject 3D geometry or camera effects. Plane cutting uses local coordinates and does not cap the open cut or support skinned meshes. The recorder requires FFmpeg/FFprobe and exports **silent TRE frames**, not the system desktop or microphone. FPS is the playback speed, not an automatic capture scheduler. For an existing PCM byte buffer, `saveWave(path, pcm, sampleRate=44100, channels=1, sampleWidth=2)` exports an integer WAV without synthesizing sound.
 
+## Independent cameras, HUD shaders and GPU texture formats
+
+```python
+target = be.createRenderTarget(480, 270)
+view = target.camera()
+view.pos(0, 2, 8)
+view.rotation(0, 0)
+view.fov(75)
+target.capture(draw_scene)
+hud = be.loadHud(target, pos=(0,0))
+
+hud.shader("vec4 hudColor(vec4 color, vec2 uv, vec4 params){return vec4(color.rgb * params.x, color.a);}", (0.8,0,0,0))
+transition = be.createSurfaceTransition(target, pos=(40,40), size=(240,135), depth=3)
+transition.render(0.5)
+print(be.gpuCapabilities())
+print(be.textureFormats())
+```
+
+The target camera is independently persistent. Configure its handle outside capture; inside a callback, use the usual `be.camera`. HUD color functions receive local normalized UV and straight RGBA; masks apply after the function. Surface transitions convert flat camera-parallel representations and do not replace arbitrary meshes. Use `createTexture(width,height,pixels,format=...)` when explicit GPU precision matters. BC1/BC3 accept already encoded blocks only on supporting drivers. Higher texture precision does not imply HDR output. GPU capability data reports actual OpenGL context characteristics, not a guarantee of every engine feature.
+
+## Export and open a project archive (.tre)
+
+```python
+be.packProject("MyGame", "MyGame.tre", entry="main.py")
+print(be.projectInfo("MyGame.tre")["entry"])
+with be.openProject("MyGame.tre") as project:
+    be.start(960,540)
+    try:
+        model = be.loadModel(project.asset("assets/model.obj"))
+        model.render()
+        be.flip()
+    finally:
+        be.quit()
+```
+
+All selected-directory regular files are packed in one portable archive; choose a clean project folder without private credentials or unrelated builds. Paths between assets are preserved. Opening verifies the archive and temporarily extracts it behind the API; it never executes scripts. Keep the handle open while the engine streams media. Save progress outside the temporary directory. See the [format specification and security limits](tools/PROJECT_FORMAT.md).
+
 ## Build
 
 Run `Build.sh` or `Build.ps1` inside `V0.30 (Hana)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.

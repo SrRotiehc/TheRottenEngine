@@ -269,6 +269,39 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 
 RenderTexture capture requires a TRE graphics context. A target is not a window or a video recorder. Render HUDs to a texture then use that texture on a 3D model. See the [local packaging tool](tools/PACKAGING.md) for desktop game bundles.
 
+
+## Independent views, surfaces, shaders and GPU formats
+
+| Call | Behavior |
+| --- | --- |
+| <a name="rendertexture-camera"></a>`RenderTexture.camera()` | Return a persistent RenderCamera handle. Use outside capture; inside callbacks use tre.camera. Handle rejects released owner or access during capture. |
+| <a name="rendercamera-pos"></a>`RenderCamera.pos(x, y, z / xyz / ())` | Set or get independent absolute world position; retains double world coordinates. |
+| <a name="rendercamera-rotation"></a>`RenderCamera.rotation(yaw, pitch, roll=0, free=False / ())` | Set absolute camera control angles, or read them. Legacy pitch limit unless free; free mode permits roll. |
+| <a name="rendercamera-rotate"></a>`RenderCamera.rotate(yaw=0, pitch=0, roll=0, free=False)` | Apply relative camera rotation with existing local free mode. |
+| <a name="rendercamera-fov"></a>`RenderCamera.fov(degrees / ())` | Get or set horizontal-independent vertical field of view (degrees). |
+| <a name="hud-shader"></a>`Hud.shader(source=None, params=(0,0,0,0))` | Inline GLSL 330 vec4 hudColor(vec4 color,vec2 uv,vec4 params). Straight tinted RGBA and local top-left UV; output clamped and HUD mask applied afterward. Four finite bounded parameters. None restores default; compile failure leaves prior shader. |
+| <a name="tre-createsurfacetransition"></a>`tre.createSurfaceTransition(texture, pos=(0,0), size=None, depth=2, *, smooth=None)` | Create independent HUD and world plane sharing a texture source, with projection-aligned transforms. |
+| <a name="surfacetransition-toworld"></a>`SurfaceTransition.toWorld(depth)` | Align 3D plane to current HUD screen rectangle at positive axial depth; returns plane. |
+| <a name="surfacetransition-tohud"></a>`SurfaceTransition.toHud()` | Project a front-facing positive-scale camera-parallel plane to rectangular HUD; return HUD. Reject tilted/back-facing planes. |
+| <a name="surfacetransition-render"></a>`SurfaceTransition.render(progress=0)` | Draw HUD at 0, real world plane at 1, alpha-over blend between; preserve original opacity. |
+| <a name="tre-textureformats"></a>`tre.textureFormats()` | List supported explicit sized texture formats for active GL context. |
+| <a name="tre-createtexture"></a>`tre.createTexture(width, height, pixels, format="rgba8")` | Create GPU texture from exact top-down raw interleaved bytes: r8, rg8, rgb8, rgba8, rgba16 UNORM, rgba16f IEEE half, rgba32f IEEE single (little-endian). Optional BC1/BC3 pre-encoded 4x4 blocks. Verifies GL storage; no fallback/decoding. |
+| <a name="source-textureformat"></a>`TextureSource.textureFormat()` | Return sized storage format (e.g. rgba8, rgba16f or bc3). Existing image/canvas/render targets retain RGBA8. |
+| <a name="tre-gpucapabilities"></a>`tre.gpuCapabilities()` | Return independent dict of actual GL version/profile, vendor, renderer, shader version, limits, timer/occlusion query bits and compression advertised; None without context. Advertised compression is not a promise of decoder support. |
+
+
+## Project archives (.tre)
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-packproject"></a>`tre.packProject(source, destination, entry="main.py", *, overwrite=False)` | Pack regular files from a selected project directory into one deterministic .tre ZIP-based archive with versioned manifest and per-file SHA-256, atomic output; returns absolute path. Reject links, invalid paths, excessive sizes and name collisions. |
+| <a name="tre-projectinfo"></a>`tre.projectInfo(path)` | Verify archive structure, manifest and all file digests and return manifest dict. Does not execute project code. |
+| <a name="tre-openproject"></a>`tre.openProject(path)` | Validate and extract an archive into a private temporary directory; return Project context-manager handle. No script execution or chdir. Keep alive while assets/media are used. |
+| <a name="project-asset"></a>`Project.asset(relative_path)` | Resolve a declared archive member into its absolute temporary path for existing loaders. Reject unknown and invalid paths. |
+| <a name="project-close"></a>`Project.close()` | Release temporary files; idempotent. Project.root and Project.entry are read-only path properties; extracted edits do not change archive. |
+
+See [project archive format and limits](tools/PROJECT_FORMAT.md).
+
 ## Alphabetical index
 
 - [AssetTask.ready](#assettask-ready)
@@ -295,6 +328,7 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [Hud.layer](#hud-layer)
 - [Hud.mask](#hud-mask)
 - [Hud.region](#hud-region)
+- [Hud.shader](#hud-shader)
 - [Hud.texture](#hud-texture)
 - [HudGroup.move](#hudgroup-move)
 - [HudGroup.render](#hudgroup-render)
@@ -359,6 +393,8 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [Particles.spread](#particles-spread)
 - [Particles.velocity](#particles-velocity)
 - [Particles.wrap](#particles-wrap)
+- [Project.asset](#project-asset)
+- [Project.close](#project-close)
 - [RandomStream.choice](#randomstream-choice)
 - [RandomStream.randint](#randomstream-randint)
 - [RandomStream.random](#randomstream-random)
@@ -366,6 +402,11 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [RandomStream.shuffle](#randomstream-shuffle)
 - [RandomStream.state](#randomstream-state)
 - [RandomStream.uniform](#randomstream-uniform)
+- [RenderCamera.fov](#rendercamera-fov)
+- [RenderCamera.pos](#rendercamera-pos)
+- [RenderCamera.rotate](#rendercamera-rotate)
+- [RenderCamera.rotation](#rendercamera-rotation)
+- [RenderTexture.camera](#rendertexture-camera)
 - [RenderTexture.capture](#rendertexture-capture)
 - [RenderTexture.resize](#rendertexture-resize)
 - [SpriteAnimation.fps](#spriteanimation-fps)
@@ -381,6 +422,10 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [SpriteSheet.sprite](#spritesheet-sprite)
 - [StaticInstances.render](#staticinstances-render)
 - [StaticInstances.update](#staticinstances-update)
+- [SurfaceTransition.render](#surfacetransition-render)
+- [SurfaceTransition.toHud](#surfacetransition-tohud)
+- [SurfaceTransition.toWorld](#surfacetransition-toworld)
+- [TextureSource.textureFormat](#source-textureformat)
 - [Timer.cancel](#timer-cancel)
 - [tre.atlas](#tre-atlas)
 - [tre.bugReport](#tre-bugreport)
@@ -399,11 +444,14 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [tre.createParticles](#tre-createparticles)
 - [tre.createRandom](#tre-createrandom)
 - [tre.createRenderTarget](#tre-createrendertarget)
+- [tre.createSurfaceTransition](#tre-createsurfacetransition)
+- [tre.createTexture](#tre-createtexture)
 - [tre.cropImage](#tre-cropimage)
 - [tre.deviceSensors](#tre-devicesensors)
 - [tre.exportMedia](#tre-exportmedia)
 - [tre.getWind2D](#tre-getwind2d)
 - [tre.getWind](#tre-getwind)
+- [tre.gpuCapabilities](#tre-gpucapabilities)
 - [tre.hudGroup](#tre-hudgroup)
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
@@ -413,10 +461,13 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [tre.loadText3D](#tre-loadtext3d)
 - [tre.loadTexture](#tre-loadtexture)
 - [tre.noise2D](#tre-noise2d)
+- [tre.openProject](#tre-openproject)
 - [tre.overlapBox](#tre-overlapbox)
 - [tre.overlapCone](#tre-overlapcone)
 - [tre.overlapSphere](#tre-overlapsphere)
+- [tre.packProject](#tre-packproject)
 - [tre.pause](#tre-pause)
+- [tre.projectInfo](#tre-projectinfo)
 - [tre.rawDeltaTime](#tre-rawdeltatime)
 - [tre.raycast2D](#tre-raycast2d)
 - [tre.raycast](#tre-raycast)
@@ -437,6 +488,7 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 - [tre.setWind](#tre-setwind)
 - [tre.smoothstep](#tre-smoothstep)
 - [tre.spriteSheet](#tre-spritesheet)
+- [tre.textureFormats](#tre-textureformats)
 - [tre.timer](#tre-timer)
 - [tre.timeScale](#tre-timescale)
 - [tre.touchGestures](#tre-touchgestures)

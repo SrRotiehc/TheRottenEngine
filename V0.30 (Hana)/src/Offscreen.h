@@ -47,7 +47,7 @@ void main(){
 struct RenderTexture;
 std::unordered_set<RenderTexture*> offscreenViews;
 Camera* offscreenSavedCamera=nullptr;
-struct RenderTexture:Canvas {
+struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
     Camera camera;
     RenderTarget surface,output;
     effects::Frame effectFrame;
@@ -254,8 +254,74 @@ void verifyOffscreenCameraLinks(){
         validateCameraTarget(offscreenSavedCamera->link->target.lock());
     eachOffscreenCamera([](Camera& c){if(c.link)validateCameraTarget(c.link->target.lock());});
 }
+// A handle changes the target's persistent camera instead of exposing a raw
+// Camera& that could remain alive after its owner has been released. During
+// capture, tre.camera is the live transactional state; prevent this handle
+// from editing a stale snapshot (or another view) inside a callback.
+struct RenderCamera {
+    std::weak_ptr<RenderTexture> owner;
+    std::shared_ptr<RenderTexture> target() const {
+        checkTextureThread();
+        requireWindowView("RenderCamera access");
+        auto view=owner.lock();
+        if(!view)throw std::runtime_error("TRE RenderCamera target no longer exists.");
+        view->check();
+        return view;
+    }
+};
+void bindRenderCamera(py::module_& m){
+    py::class_<RenderCamera>(m,"RenderCamera")
+        .def("pos",[](const RenderCamera& handle){
+            auto view=handle.target();
+            view->camera.follow();
+            return vectorTuple(view->camera.pos);
+        })
+        .def("pos",[](const RenderCamera& handle,double x,double y,double z){
+            auto view=handle.target();
+            view->camera.pos=finiteValues<3>({x,y,z},"RenderCamera.pos()");
+        },py::arg("x"),py::arg("y"),py::arg("z"))
+        .def("pos",[](const RenderCamera& handle,phys::Vec p){
+            auto view=handle.target();
+            view->camera.pos=finiteValues(p,"RenderCamera.pos()");
+        },py::arg("xyz"))
+        .def("rotation",[](const RenderCamera& handle){
+            auto view=handle.target();
+            auto& c=view->camera;
+            c.follow();
+            return std::make_tuple(wrapAngle(c.yaw),wrapAngle(c.pitch),wrapAngle(c.roll));
+        })
+        .def("rotation",[](const RenderCamera& handle,double yaw,double pitch,double roll,bool free){
+            auto view=handle.target();
+            auto& c=view->camera;
+            double y=checkAngle(yaw,"yaw"),p=checkAngle(pitch,"pitch"),r=checkAngle(roll,"roll");
+            if(!free && r!=0)throw py::value_error("TRE RenderCamera.rotation() roll requires free=True.");
+            c.freeRotation=free;
+            c.setControls({float(y),free?float(p):Camera::limitedPitch(p>180?p-360:p),float(r)});
+        },py::arg("yaw"),py::arg("pitch"),py::arg("roll")=0.,py::arg("free")=false)
+        .def("rotate",[](const RenderCamera& handle,double yaw,double pitch,double roll,bool free){
+            auto view=handle.target();
+            view->camera.rotate(checkTurn(yaw,"yaw"),checkTurn(pitch,"pitch"),checkTurn(roll,"roll"),free);
+        },py::arg("yaw")=0.,py::arg("pitch")=0.,py::arg("roll")=0.,py::arg("free")=false)
+        .def("fov",[](const RenderCamera& handle){
+            return handle.target()->camera.fov;
+        })
+        .def("fov",[](const RenderCamera& handle,double degrees){
+            auto view=handle.target();
+            if(!(float(degrees)>0.f && float(degrees)<180.f && std::isfinite(1.f/float(degrees))))
+                throw py::value_error("TRE RenderCamera.fov() needs a number greater than 0 and less than 180.");
+            view->camera.fov=float(degrees);
+            view->camera.dirty=true;
+        },py::arg("degrees"));
+}
 void bindOffscreen(py::module_& m){
+    bindRenderCamera(m);
     py::class_<RenderTexture,Canvas>(m,"RenderTexture")
+        .def("camera",[](RenderTexture& target){
+            checkTextureThread();
+            requireWindowView("RenderTexture.camera()");
+            target.check();
+            return RenderCamera{target.shared_from_this()};
+        }, "Return a persistent camera handle. Use tre.camera inside capture callbacks.")
         .def("capture",&RenderTexture::capture,py::arg("draw"),py::arg("background")=Color{0,0,0},py::arg("transparent")=false)
         .def("resize",&RenderTexture::resize,py::arg("width"),py::arg("height"));
     m.def("createRenderTarget",[](int width,int height){

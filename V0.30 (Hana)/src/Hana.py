@@ -1283,3 +1283,498 @@ def recordVideo(destination, fps=30, *, maxSeconds=30, maxFrames=1800,
     """Start an explicit silent frame recording session, with no frame hooks."""
     return FrameRecorder(destination, fps, maxSeconds=maxSeconds, maxFrames=maxFrames,
                          maxBytes=maxBytes, overwrite=overwrite, timeout=timeout)
+
+
+def _surface_dot(a,b):
+    return sum(x*y for x,y in zip(a,b,strict=True))
+
+
+def _surface_angles(right,up,normal):
+    # Inverse of the engine's Rz * Ry * Rx model rotation convention.
+    h = _math.hypot(right[0],right[1])
+    if h < 1e-9:
+        angles = (0,_math.atan2(-right[2],h),_math.atan2(-up[0],up[1]))
+    else:
+        angles = (_math.atan2(up[2],normal[2]),_math.atan2(-right[2],h),
+                  _math.atan2(right[1],right[0]))
+    return tuple(_math.degrees(v)%360 for v in angles)
+
+
+def _surface_pivot_offset(size,pivot,angle):
+    # Match HudGeometry::transform(), whose positive angle turns
+    # counterclockwise on screen. Preserve a user-defined off-center pivot.
+    w,h = size
+    px,py = pivot
+    x,y = (px-.5)*w,(py-.5)*h
+    c,s = _math.cos(angle),_math.sin(angle)
+    return (1-c)*x-s*y,(1-c)*y+s*x
+
+
+class SurfaceTransition:
+    """A shared texture shown as a HUD and as an actual world-space unit plane.
+
+    Transform conversions preserve the screen rectangle, rotation and HUD
+    pivot for an active camera-parallel plane. They are not mesh conversion.
+    The two objects are independently editable and never auto-rendered.
+    """
+
+    def __init__(self, texture, pos=(0,0), size=None, depth=2, *, smooth=None):
+        # Use a single TextureSource for a still image, video, image canvas or
+        # completed RenderTexture. The explicit plane primitive has unit size,
+        # unlike the aspect-adjusted implicit plane returned by loadModel("").
+        self.texture = loadTexture(texture) if isinstance(texture,str) else texture
+        self.hud = loadHud(self.texture,pos=pos,size=size,transparent=True,smooth=smooth)
+        self.plane = loadModel("plane",self.texture,transparent=True,lit=False,
+                               castShadow=False,receiveShadow=False,smooth=smooth)
+        self.toWorld(depth)
+
+    def toWorld(self, depth):
+        """Align the plane to the active HUD rectangle at positive axial depth."""
+        depth = _finite_number(depth)
+        if depth <= .1:
+            raise _tre_error(ValueError("TRE surface depth must exceed the camera near plane (0.1)"), "TRE-E002")
+        pos,size = self.hud.pos(),self.hud.size()
+        if min(size) <= 0:
+            raise _tre_error(ValueError("TRE surface HUD dimensions must be positive"), "TRE-E002")
+        angle = _math.radians(self.hud.rotation())
+        dx,dy = _surface_pivot_offset(size,self.hud.pivot(),angle)
+        center = (pos[0]+size[0]*.5+dx,pos[1]+size[1]*.5+dy)
+        _,_,f = _projection(camera)
+        r,u,forward = camera.axes()
+        c,s = _math.cos(angle),_math.sin(angle)
+        right = tuple(c*x+s*y for x,y in zip(r,u))
+        up = tuple(-s*x+c*y for x,y in zip(r,u))
+        normal = tuple(-x for x in forward)
+        xyz = camera.screenToWorld(center,depth)
+        dims = tuple(_finite_result(v*depth/f) for v in size)
+        self.plane.pos(xyz)
+        self.plane.scale(dims+(1,))
+        self.plane.rotation(_surface_angles(right,up,normal))
+        return self.plane
+
+    def toHud(self):
+        """Project a positive-scale, camera-parallel plane back into the HUD."""
+        projected = camera.worldToScreen(self.plane.pos())
+        if projected is None or projected[2] <= .1:
+            raise _tre_error(ValueError("TRE surface plane must be in front of the near plane"), "TRE-E002")
+        r,u,forward = camera.axes()
+        pr,pu,pn = self.plane.axes()
+        if _surface_dot(pn,forward) > -1+1e-7:
+            raise _tre_error(ValueError("TRE cannot exactly project a tilted or back-facing plane to a rectangular HUD"), "TRE-E002")
+        scale = self.plane.scale()
+        if min(scale[:2]) <= 0:
+            raise _tre_error(ValueError("TRE surface plane scale must be positive"), "TRE-E002")
+        _,_,f = _projection(camera)
+        x,y,d = projected
+        size = tuple(_finite_result(v*f/d) for v in scale[:2])
+        angle = _math.atan2(_surface_dot(pr,u),_surface_dot(pr,r))
+        dx,dy = _surface_pivot_offset(size,self.hud.pivot(),angle)
+        self.hud.size(size)
+        self.hud.pos(x-size[0]*.5-dx,y-size[1]*.5-dy)
+        self.hud.rotation(_math.degrees(angle)%360)
+        return self.hud
+
+    def render(self, progress=0):
+        """Render HUD at 0, plane at 1, or a normal alpha-over blend between."""
+        progress = _finite_number(progress)
+        if not 0 <= progress <= 1:
+            raise _tre_error(ValueError("TRE surface transition progress must be in [0,1]"), "TRE-E002")
+        # Temporary opacity is captured in the draw submission. Respect the
+        # user's original opacity and restore it even if a render call fails.
+        h,m = self.hud.opacity(),self.plane.opacity()
+        try:
+            if progress > 0:
+                self.plane.opacity(m*progress)
+                self.plane.render()
+            if progress < 1:
+                self.hud.opacity(h*(1-progress))
+                self.hud.render()
+        finally:
+            self.hud.opacity(h)
+            self.plane.opacity(m)
+
+
+def createSurfaceTransition(texture, pos=(0,0), size=None, depth=2, *, smooth=None):
+    """Create a shared HUD/world representation from a local or live texture."""
+    return SurfaceTransition(texture,pos,size,depth,smooth=smooth)
+
+
+# Portable TRE project container v1. ZIP/DEFLATE, not executable and not signed.
+# Strict bounds keep central-directory allocation, extraction and disk usage
+# predictable even for archives supplied by an untrusted party.
+_project_manifest = "TRE-PROJECT.json"
+_project_max_archive = 1024**3 + 32*1024**2
+_project_max_total = 1024**3
+_project_max_file = 256*1024**2
+_project_max_files = 10000
+_project_max_manifest = 4*1024**2
+_project_max_directory = 8*1024**2
+_project_chunk = 1024**2
+
+
+def _project_invalid(message):
+    return _tre_error(ValueError("TRE project: " + message), "TRE-E002")
+
+
+def _project_path(path, archive=False):
+    import os
+    from pathlib import Path
+    try:
+        value = os.fspath(path)
+    except TypeError as error:
+        raise _tre_error(error, "TRE-E001")
+    if not isinstance(value, str):
+        raise _tre_error(TypeError("TRE project requires text paths"), "TRE-E001")
+    if not value or "\0" in value:
+        raise _project_invalid("empty path or null character")
+    result = Path(value)
+    if archive and result.suffix.lower() != ".tre":
+        raise _project_invalid("archive filename must end in .tre")
+    return result
+
+
+def _project_name(name):
+    import unicodedata
+    if not isinstance(name, str) or not name or len(name) > 512:
+        raise _project_invalid("invalid member name")
+    try:
+        if len(name.encode("utf-8")) > 512:
+            raise _project_invalid("member path exceeds 512 UTF-8 bytes")
+    except UnicodeError as error:
+        raise _project_invalid("invalid Unicode member name") from error
+    parts = name.split("/")
+    reserved = {"con", "prn", "aux", "nul", "conin$", "conout$"}
+    reserved |= {a + b for a in ("com", "lpt") for b in "123456789¹²³"}
+    for part in parts:
+        if (part in ("", ".", "..") or part.endswith((" ", ".")) or
+            len(part.encode("utf-8")) > 255 or part.split(".", 1)[0].rstrip(" ").casefold() in reserved or
+            any(ord(c) < 32 or ord(c) == 127 or c in '\\:*?"<>|' for c in part)):
+            raise _project_invalid("unsafe or nonportable member: " + repr(name))
+    return tuple(unicodedata.normalize("NFC", p.casefold()) for p in parts)
+
+
+def _project_names(names):
+    # Reject duplicate files, case/Unicode-normalization aliases, inconsistent
+    # parent directory spelling, and file-vs-directory prefix collisions.
+    seen = {_project_name(_project_manifest): (_project_manifest, True)}
+    for name in names:
+        keys = _project_name(name)
+        parts = name.split("/")
+        for i in range(len(parts)):
+            key = keys[:i+1]
+            value = ("/".join(parts[:i+1]), i==len(parts)-1)
+            old = seen.get(key)
+            if old is not None and (old != value or value[1]):
+                raise _project_invalid("duplicate/colliding member: " + repr(name))
+            seen[key] = value
+
+
+def _project_regular(path, directory=False):
+    import stat
+    metadata = path.lstat()
+    if (stat.S_ISLNK(metadata.st_mode) or
+        getattr(metadata, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400) or
+        not (stat.S_ISDIR(metadata.st_mode) if directory else stat.S_ISREG(metadata.st_mode))):
+        raise _project_invalid("symlink, junction or nonregular source: " + str(path))
+    return metadata
+
+
+def _project_zip_info(name):
+    import zipfile
+    info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+    info.create_system = 3
+    info.external_attr = 0o100644 << 16
+    info.compress_type = zipfile.ZIP_DEFLATED
+    # Level 1 is standard DEFLATE, avoids excessive expansion ratios and is
+    # considerably faster than max compression for game assets.
+    if hasattr(info,"compress_level"):
+        info.compress_level = 1
+    else:
+        info._compresslevel = 1 # CPython 3.11 and 3.12
+    return info
+
+
+def packProject(source, destination, entry="main.py", *, overwrite=False):
+    """Pack a directory's regular files into a deterministic version-1 .tre."""
+    import hashlib
+    import json
+    import os
+    import tempfile
+    import zipfile
+    source = _project_path(source)
+    destination = _project_path(destination, archive=True)
+    _project_name(entry)
+    if not isinstance(overwrite, bool):
+        raise _tre_error(TypeError("TRE overwrite must be bool"), "TRE-E001")
+    temporary = None
+    try:
+        _project_regular(source, directory=True)
+        source = source.resolve(strict=True)
+        destination = destination.parent.resolve(strict=True) / destination.name
+        if destination.is_relative_to(source):
+            raise _project_invalid("destination must be outside the source directory")
+        if not overwrite and (destination.exists() or destination.is_symlink()):
+            raise FileExistsError(str(destination))
+        files = []
+        declared_total = 0
+        def onerror(error):
+            raise error
+        for directory, children, names in os.walk(source, followlinks=False, onerror=onerror):
+            from pathlib import Path
+            directory = Path(directory)
+            for child in children:
+                _project_regular(directory/child, directory=True)
+            for child in names:
+                path = directory/child
+                metadata = _project_regular(path)
+                name = path.relative_to(source).as_posix()
+                _project_name(name)
+                declared_total += metadata.st_size
+                files.append((name, path, metadata.st_size))
+                if (metadata.st_size > _project_max_file or declared_total > _project_max_total
+                    or len(files) > _project_max_files):
+                    raise _project_invalid("project exceeds file/count/total size limit")
+        files.sort()
+        _project_names(name for name, _, _ in files)
+        if entry not in {name for name, _, _ in files}:
+            raise _project_invalid("entry must be an included file with its exact relative name")
+        manifest = {"format":"TRE-project", "version":1, "entry":entry, "files":{}}
+        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".tre-project-",
+                                         suffix=".tmp", delete=False) as stream:
+            temporary = stream.name
+            with zipfile.ZipFile(stream,"w",allowZip64=False) as archive:
+                for name, path, expected in files:
+                    _project_regular(path)
+                    digest, size = hashlib.sha256(), 0
+                    with path.open("rb") as inp, archive.open(_project_zip_info(name),"w") as out:
+                        while chunk := inp.read(_project_chunk):
+                            size += len(chunk)
+                            if size > expected:
+                                raise _project_invalid("source changed during packaging: "+name)
+                            digest.update(chunk)
+                            out.write(chunk)
+                    if size != expected:
+                        raise _project_invalid("source changed during packaging: "+name)
+                    manifest["files"][name] = {"size":size,"sha256":digest.hexdigest()}
+                encoded = json.dumps(manifest, sort_keys=True, ensure_ascii=False,
+                                     separators=(",",":")).encode("utf-8")
+                if len(encoded) > _project_max_manifest:
+                    raise _project_invalid("manifest exceeds size limit")
+                archive.writestr(_project_zip_info(_project_manifest),encoded)
+            stream.flush()
+            if stream.tell() > _project_max_archive:
+                raise _project_invalid("archive exceeds size limit")
+            os.fsync(stream.fileno())
+        if overwrite:
+            os.replace(temporary,destination)
+            temporary = None
+        elif os.name == "nt":
+            # Windows rename refuses to replace an existing destination.
+            os.rename(temporary,destination)
+            temporary = None
+        else:
+            # Atomic create without clobbering a file created by another
+            # process after our initial check. Fail on filesystems without
+            # hardlink support rather than silently replacing an existing file.
+            os.link(temporary,destination)
+        return str(destination)
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+    except (zipfile.LargeZipFile, UnicodeError) as error:
+        raise _project_invalid(str(error)) from error
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def _project_preflight(stream):
+    # Parse the bounded standard ZIP end record BEFORE ZipFile constructs a
+    # list of member objects. V1 deliberately does not accept ZIP64, multi-
+    # disk ZIP, self-extracting/prefixed archive or trailing arbitrary data.
+    import struct
+    stream.seek(0,2)
+    length = stream.tell()
+    if not 22 <= length <= _project_max_archive:
+        raise _project_invalid("archive exceeds size limit or is truncated")
+    stream.seek(max(0,length-65557))
+    tail = stream.read(65557)
+    offset = tail.rfind(b"PK\x05\x06")
+    if offset < 0 or len(tail)-offset < 22:
+        raise _project_invalid("missing ZIP end record")
+    _, disk, cd_disk, disk_count, count, size, start, comment = struct.unpack_from("<4s4H2LH",tail,offset)
+    if (disk or cd_disk or disk_count != count or not 1 <= count <= _project_max_files+1
+        or size > _project_max_directory or not size or start < 0
+        or start+size != length-len(tail)+offset or len(tail)-offset != 22+comment):
+        raise _project_invalid("unsupported ZIP layout or excessive directory size/count")
+    stream.seek(0)
+    if stream.read(4) != b"PK\x03\x04":
+        raise _project_invalid("not a standard project ZIP")
+    # Count actual central records before ZipFile allocates file objects,
+    # including when the end record lies about its member count.
+    stream.seek(start)
+    directory = stream.read(size)
+    position = 0
+    for _ in range(count):
+        if directory[position:position+4] != b"PK\x01\x02" or position+46 > size:
+            raise _project_invalid("invalid ZIP central directory")
+        name_len, extra_len, comment_len = struct.unpack_from("<3H",directory,position+28)
+        position += 46+name_len+extra_len+comment_len
+        if position > size:
+            raise _project_invalid("truncated ZIP central directory")
+    if position != size:
+        raise _project_invalid("ZIP member count mismatch")
+    stream.seek(0)
+
+
+def _project_read(path, target=None):
+    """Verify every file by streaming; if target is present write only there."""
+    import hashlib
+    import json
+    import re
+    import stat
+    import zipfile
+    import zlib
+    path = _project_path(path, archive=True)
+    try:
+        _project_regular(path)
+        with path.open("rb") as stream:
+            _project_preflight(stream)
+            with zipfile.ZipFile(stream) as archive:
+                infos = archive.infolist()
+                names = [item.filename for item in infos]
+                if len(names) != len(set(names)) or _project_manifest not in names:
+                    raise _project_invalid("duplicate members or missing manifest")
+                _project_names(name for name in names if name != _project_manifest)
+                total = 0
+                for item in infos:
+                    system_mode = (item.external_attr >> 16) & 0o170000
+                    if (item.orig_filename != item.filename or item.is_dir() or system_mode not in (0,stat.S_IFREG)
+                        or item.external_attr & 0x410 or item.flag_bits & 1
+                        or item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED)):
+                        raise _project_invalid("unsupported member type/compression: "+repr(item.filename))
+                    limit = _project_max_manifest if item.filename == _project_manifest else _project_max_file
+                    if item.file_size > limit or item.compress_size > _project_max_archive:
+                        raise _project_invalid("member exceeds size limit")
+                    if item.file_size > 16*_project_chunk and item.file_size > 1000*max(1,item.compress_size):
+                        raise _project_invalid("excessive ZIP expansion ratio")
+                    if item.filename != _project_manifest:
+                        total += item.file_size
+                        if total > _project_max_total:
+                            raise _project_invalid("project exceeds total decompressed size limit")
+                def unique_pairs(pairs):
+                    output = {}
+                    for key,value in pairs:
+                        if key in output:
+                            raise _project_invalid("duplicate manifest key")
+                        output[key] = value
+                    return output
+                raw = archive.read(_project_manifest)
+                manifest = json.loads(raw.decode("utf-8"),object_pairs_hook=unique_pairs)
+                if (not isinstance(manifest,dict) or set(manifest)!={"format","version","entry","files"} or
+                    manifest["format"]!="TRE-project" or type(manifest["version"]) is not int or manifest["version"]!=1 or
+                    not isinstance(manifest["entry"],str) or not isinstance(manifest["files"],dict)):
+                    raise _project_invalid("unsupported project manifest/version")
+                files = manifest["files"]
+                if manifest["entry"] not in files or set(files)!=set(names)-{_project_manifest}:
+                    raise _project_invalid("manifest entry or members do not match ZIP")
+                # Validate all metadata before touching the extraction directory.
+                for name, record in files.items():
+                    item = archive.getinfo(name)
+                    if (not isinstance(record,dict) or set(record)!={"size","sha256"} or
+                        type(record["size"]) is not int or record["size"]!=item.file_size or
+                        not isinstance(record["sha256"],str) or not re.fullmatch(r"[0-9a-f]{64}",record["sha256"])):
+                        raise _project_invalid("invalid manifest file metadata: "+repr(name))
+                import contextlib
+                for name, record in files.items():
+                    output = contextlib.nullcontext(None)
+                    if target is not None:
+                        dest = target.joinpath(*name.split("/"))
+                        dest.parent.mkdir(parents=True,exist_ok=True)
+                        output = dest.open("xb")
+                    digest, size = hashlib.sha256(), 0
+                    with output as out, archive.open(name) as inp:
+                        while chunk := inp.read(_project_chunk):
+                            size += len(chunk)
+                            if size > record["size"]:
+                                raise _project_invalid("member expanded beyond declared size")
+                            digest.update(chunk)
+                            if out is not None:
+                                out.write(chunk)
+                    if size != record["size"] or digest.hexdigest()!=record["sha256"]:
+                        raise _project_invalid("member checksum/size mismatch: "+repr(name))
+                return manifest
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, UnicodeError, RuntimeError, EOFError,
+            RecursionError, zlib.error) as error:
+        raise _project_invalid("invalid or damaged archive: "+str(error)) from error
+    except ValueError as error:
+        if getattr(error,"tre_code",None):
+            raise
+        raise _project_invalid("invalid manifest: "+str(error)) from error
+
+
+def projectInfo(path):
+    """Return the verified manifest (every byte checked, no extraction)."""
+    return _project_read(path)
+
+
+class Project:
+    """Verified temporary project files. Does not import or run the entry."""
+    def __init__(self,path):
+        import tempfile
+        from pathlib import Path
+        try:
+            self._temporary = tempfile.TemporaryDirectory(prefix="tre-project-")
+        except OSError as error:
+            raise _tre_error(error,"TRE-E011")
+        self._root = Path(self._temporary.name)
+        try:
+            self._manifest = _project_read(path,self._root)
+        except BaseException:
+            self._temporary.cleanup()
+            self._temporary = None
+            raise
+
+    @property
+    def root(self):
+        if self._temporary is None:
+            raise _tre_error(RuntimeError("TRE project is closed"),"TRE-E003")
+        return str(self._root)
+
+    @property
+    def entry(self):
+        return self.asset(self._manifest["entry"])
+
+    def asset(self,relative_path):
+        """Absolute path to a verified project member; valid until close()."""
+        from pathlib import Path
+        root = Path(self.root)
+        _project_name(relative_path)
+        if relative_path not in self._manifest["files"]:
+            raise _tre_error(FileNotFoundError("TRE project asset not found: "+relative_path),"TRE-E011")
+        return str(root.joinpath(*relative_path.split("/")))
+
+    def close(self):
+        """Release temporary files. Stop streaming media before closing."""
+        if self._temporary is not None:
+            try:
+                self._temporary.cleanup()
+            except OSError as error:
+                raise _tre_error(error,"TRE-E011")
+            self._temporary = None
+
+    def __enter__(self):
+        self.root
+        return self
+
+    def __exit__(self,*args):
+        self.close()
+
+
+def openProject(path):
+    """Verify and safely extract a .tre to a disposable Project handle."""
+    return Project(path)
