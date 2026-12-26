@@ -1,0 +1,204 @@
+"""Small orchestration helpers embedded in the extension at build time."""
+import math as _math
+import random as _random
+import weakref as _weakref
+
+_timers = []
+_scene = None
+_cleanup = None
+_elapsed = 0.0
+
+
+class Timer:
+    def __init__(self, seconds, callback, repeat):
+        if not _math.isfinite(seconds) or seconds <= 0 or not callable(callback):
+            raise ValueError("TRE timer requires a positive duration and a function")
+        self.interval = self.remaining = seconds
+        self.callback = callback
+        self.repeat = repeat
+        self.active = True
+
+    def cancel(self):
+        self.active = False
+        self.callback = None
+        if self in _timers:
+            _timers.remove(self)
+
+
+def timer(seconds, callback, repeat=False):
+    item = Timer(seconds, callback, repeat)
+    _timers.append(item)
+    return item
+
+
+def lerp(start, end, t):
+    if isinstance(start, (tuple, list)):
+        return tuple(lerp(a,b,t) for a,b in zip(start,end,strict=True))
+    return start+(end-start)*t
+
+
+def _leave():
+    global _cleanup, _elapsed
+    for item in tuple(_timers):
+        item.cancel()
+    cleanup, _cleanup = _cleanup, None
+    if cleanup:
+        cleanup()
+    _elapsed = 0.0
+    _camera_shake.reset()
+
+
+def setScene(factory):
+    global _scene
+    if not callable(factory):
+        raise TypeError("TRE setScene expects a scene factory")
+    _scene = factory
+    restartScene()
+
+
+def restartScene():
+    global _cleanup
+    if _scene is None:
+        raise RuntimeError("TRE register the scene first using setScene()")
+    _leave()
+    pause(False)
+    timeScale(1)
+    _cleanup = _scene()
+    if _cleanup is not None and not callable(_cleanup):
+        _cleanup = None
+        raise TypeError("TRE scene should return a cleanup function or None")
+
+
+def _afterFrame():
+    global _elapsed
+    dt = deltaTime()
+    if not dt:
+        return
+    _elapsed += dt
+    for item in tuple(_timers):
+        item.remaining -= dt
+        while item.active and item.remaining <= 0:
+            callback = item.callback
+            if item.repeat:
+                item.remaining += item.interval
+            else:
+                item.cancel()
+            callback()
+            if isPaused():
+                return
+    _cameraShake(*_camera_shake.sample())
+
+
+class _Shake:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.end = -1
+        self.last = -1
+        self.offset = (0,0)
+
+    def start(self, intensity, duration, decay):
+        if not (_math.isfinite(duration+intensity) and duration > 0 and intensity >= 0):
+            raise ValueError("TRE invalid shake")
+        self.duration, self.intensity, self.decay = duration, intensity, decay
+        self.end = _elapsed + duration
+        self.last = -1
+
+    def sample(self):
+        if _elapsed >= self.end:
+            return (0,0)
+        if self.last != _elapsed:
+            a = self.intensity*((self.end-_elapsed)/self.duration if self.decay else 1)
+            self.offset = (_random.uniform(-a,a), _random.uniform(-a,a))
+            self.last = _elapsed
+        return self.offset
+
+
+_camera_shake = _Shake()
+
+
+def _method(cls):
+    def install(f):
+        f.__qualname__ = cls.__name__ + "." + f.__name__
+        setattr(cls, f.__name__, f)
+    return install
+
+
+@_method(Camera)
+def shake(self, intensity=1, duration=.5, decay=True):
+    _camera_shake.start(intensity, duration, decay)
+    _cameraShake(*_camera_shake.sample())
+
+
+@_method(Camera)
+def forward(self):
+    return self.axes()[2]
+
+
+@_method(Camera)
+def right(self):
+    return self.axes()[0]
+
+
+@_method(Camera)
+def up(self):
+    return self.axes()[1]
+
+
+@_method(Camera)
+def distanceTo(self, target):
+    return _math.dist(self.pos(),target.pos() if isinstance(target, Model) else target)
+
+
+def _projection(cam):
+    width,height = resolution()
+    return width/2,height/2,height*.5*cam.zoom()/_math.tan(_math.radians(cam.fov()/2))
+
+
+@_method(Camera)
+def worldToScreen(self, position):
+    x,y,f = _projection(self)
+    diff = tuple(a-b for a,b in zip(position,self.pos(),strict=True))
+    u,v,d = (sum(a*b for a,b in zip(axis,diff)) for axis in self.axes())
+    return (x+u*f/d,y-v*f/d,d) if d>0 else None
+
+
+@_method(Camera)
+def screenToWorld(self, position, depth):
+    x,y,f = _projection(self)
+    a,b = position
+    r,u,v = self.axes()
+    return tuple(c+depth*(i*(a-x)/f+j*(y-b)/f+k) for c,i,j,k in zip(self.pos(),r,u,v))
+
+
+@_method(Model)
+def lookAt(self, target):
+    self._face(target.pos() if isinstance(target,(Camera,Model)) else target)
+
+
+@_method(Model)
+def addLOD(self, distance, model):
+    self._addLOD(distance, model if isinstance(model,Model) else loadModel(model))
+
+
+class HudGroup:
+    def __init__(self, items):
+        self.items = list(items)
+        self.x = self.y = 0
+        self._shake = _Shake()
+
+    def move(self, x, y):
+        self.x += x
+        self.y += y
+
+    def shake(self, intensity=20, duration=.5, decay=True):
+        self._shake.start(intensity,duration,decay)
+
+    def render(self):
+        dx,dy = self._shake.sample()
+        _renderGroup(self.items,self.x+dx,self.y+dy)
+
+
+def hudGroup(items):
+    return HudGroup(items)

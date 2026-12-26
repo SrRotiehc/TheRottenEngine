@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <vector>
 #include <utility>
+#include <cstdint>
+#include <unordered_map>
 
 namespace blue::physics {
 using Vec = std::array<double,3>;
@@ -26,6 +28,12 @@ struct Body {
     double inverseMass, friction, restitution;
     Vec velocity{}, force{}, spin{}; // world radians/s, Z only in 2D
     bool rotationLocked;
+    bool capsule=false;
+    std::uint32_t layer=1,mask=~0u;
+    double slopeCos=.5;
+    bool controller=false,frozen=false;
+    double accel=0,brake=0,rise=0,standing=0;
+    Vec wish{};
 
     Body(Transform& transform, Bounds local, Type type, bool sphere, double mass,
          bool gravity, double friction, double restitution, bool sensor);
@@ -45,7 +53,13 @@ struct Shape {
     explicit Shape(Body& b);
 };
 
+double rayHit(const Shape&,Vec origin,Vec direction,double limit);
+bool coneHit(const Shape&,Vec origin,Vec direction,double angle,double distance);
+inline std::uint64_t collisionChecks=0;
 class World {
+    struct Cached { Transform pose; Bounds local; Shape shape; };
+    std::unordered_map<Body*,Cached> fixed;
+    Shape shapeOf(Body& b);
     std::vector<Body*> bodies;
     std::size_t movingBodies=0;
     std::vector<Shape> shapes;
@@ -65,5 +79,7 @@ public:
     Vec gravity() const { return acceleration; }
     bool grounded(Body& body) const;
     void step(double seconds);
+    bool tryStep(Body&,Vec motion,double height);
+    bool resizeCharacter(Body&,double height);
 };
 } // namespace blue::physics

@@ -4,6 +4,54 @@
 struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
     using Item=std::shared_ptr<Model>;
     std::vector<Item> items;
+    std::vector<Item> pool;
+    Item seed;
+    std::function<void(Model&)> configure;
+    bool suspended=false;
+    uint32_t layer=1,mask=~0u;
+    std::weak_ptr<ModelGroup> against;
+    void reserve(int n){
+        if(!seed || n<0)throw py::value_error("Use model.group() and a nonnegative capacity.");
+        items.reserve(n);
+        while(pool.size()+items.size()<size_t(n))pool.push_back(std::make_shared<Model>());
+    }
+    Item spawn(phys::Vec pos){
+        if(!seed)throw py::value_error("Use model.group() to create a spawnable group.");
+        requireCopySource(*seed);
+        finiteValues(pos,"spawn");
+        auto copy=seed->data;
+        copy.pos=pos;
+        Item free;
+        if(!pool.empty() && !seed->player){
+            free=std::move(pool.back());
+            pool.pop_back();
+        }
+        auto p=copyModel(*seed,copy,std::move(free));
+        if(configure)configure(*p);
+        if(p->body){
+            p->body->layer=layer;
+            p->body->mask=mask;
+            p->body->frozen=suspended;
+        }
+        items.push_back(p);
+        return p;
+    }
+    void recycle(Item& p){
+        listeners.erase(p.get());
+        p->unload();
+        if(seed && p.use_count()==1){
+            p->data=Model_set{};
+            pool.push_back(std::move(p));
+        }
+    }
+    void clear(){
+        for(auto& p:items)recycle(p);
+        items.clear();
+    }
+    void suspend(bool on){
+        suspended=on;
+        for(auto& p:items)if(p->body)p->body->frozen=on;
+    }
     phys::Vec speed{};
     bool local=false;
     std::weak_ptr<Model> target;
@@ -16,24 +64,31 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
     }
     void remove(int i) {
         auto j=index(i);
-        items[j]->unload();
+        recycle(items[j]);
         items.erase(items.begin()+j);
     }
     void unload() {
         for (auto& p:items) p->unload();
         items.clear();
+        pool.clear(); seed.reset(); configure={}; against.reset();
         speed={};
         target.reset();
     }
     void addPhysics(const std::string& kind,const std::string& collider,double mass,bool gravity,
                     double friction,double restitution,bool sensor,
                     const std::optional<phys::Vec>& size,const std::optional<phys::Vec>& offset) {
+        auto init=[=](Model& p){p.addPhysics(kind,collider,mass,gravity,friction,restitution,sensor,size,offset);};
+        if(seed && items.empty()){init(*seed);seed->removePhysics();}
         size_t done=0;
         try {
             for (auto& p:items) {
-                p->addPhysics(kind,collider,mass,gravity,friction,restitution,sensor,size,offset);
+                init(*p);
+                p->body->layer=layer;
+                p->body->mask=mask;
+                p->body->frozen=suspended;
                 ++done;
             }
+            configure=init;
         } catch (...) {
             while (done) items[--done]->removePhysics();
             throw;
@@ -65,14 +120,16 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
         return out;
     }
     void tick(double dt) {
+        if(suspended || !dt)return;
+        auto enemy=against.lock();
         auto other=target.lock();
         if (other && other->body) other->follow();
         else other.reset();
         if (speed!=phys::Vec{}) translate(speed,local,dt);
-        items.erase(std::remove_if(items.begin(),items.end(),[&](const Item& p){
+        items.erase(std::remove_if(items.begin(),items.end(),[&](Item& p){
             if (!p->data.mesh) return true;
-            if (!other || !p->body || !touching(*p,*other)) return false;
-            p->unload();
+            if(!p->body || (!(other && touching(*p,*other)) && !(enemy && enemy->collides(*p))))return false;
+            recycle(p);
             return true;
         }),items.end());
     }
@@ -108,14 +165,14 @@ void groupRule(ModelGroup& self,phys::Vec move,
         auto existing=w.lock();
         return !existing || existing==group;
     }),rules.end());
-    if (other || move!=phys::Vec{}) rules.push_back(group);
+    if (other || move!=phys::Vec{} || !group->against.expired()) rules.push_back(group);
 }
 void tickGroups(double dt) {
     rules.erase(std::remove_if(rules.begin(),rules.end(),[&](auto& w){
         auto g=w.lock();
-        if (!g || g->items.empty()) return true;
+        if (!g) return true;
         g->tick(dt);
-        return g->items.empty();
+        return false;
     }),rules.end());
 }
 
@@ -160,13 +217,37 @@ std::shared_ptr<ModelGroup> makeInstances(Model& m,const Triples& positions,cons
 
 void bindGroups(py::module_& m) {
     py::class_<ModelGroup>(m,"ModelGroup")
+        .def("reserve",&ModelGroup::reserve,py::arg("count"))
+        .def("spawn",&ModelGroup::spawn,py::arg("pos"))
+        .def("activeCount",[](ModelGroup& g){return g.items.size();})
+        .def("pause",[](ModelGroup& g){g.suspend(true);})
+        .def("resume",[](ModelGroup& g){g.suspend(false);})
+        .def("clear",&ModelGroup::clear)
+        .def("collisionLayer",[](ModelGroup& g,uint32_t bits){g.layer=bits;for(auto& p:g.items)p->physics().layer=bits;},py::arg("bits"))
+        .def("collisionMask",[](ModelGroup& g,uint32_t bits){g.mask=bits;for(auto& p:g.items)p->physics().mask=bits;},py::arg("bits"))
+        .def("removeOnCollision",[](ModelGroup& g,ModelGroup& other){
+            if(&g==&other)throw py::value_error("Expected a different group.");
+            g.against=other.shared_from_this();
+            groupRule(g,g.speed,g.target.lock().get(),g.local);
+        },py::arg("other"))
+        .def("hits",[](ModelGroup& g,ModelGroup& other){
+            Members out;
+            for(auto& p:other.items) if(g.collides(*p))out.push_back(p);
+            return out;
+        },py::arg("other"))
+        .def("remove",[](ModelGroup& g,Model& obj){
+            auto it=std::find_if(g.items.begin(),g.items.end(),[&](auto& p){return p.get()==&obj;});
+            if(it==g.items.end())return false;
+            g.remove(int(it-g.items.begin()));
+            return true;
+        },py::arg("model"))
         .def("__len__",[](const ModelGroup& g){return g.items.size();})
         .def("__getitem__",[](const ModelGroup& g,int i){return g.items[g.index(i)];})
         .def("addPhysics",&ModelGroup::addPhysics,
              py::arg("body")="static",py::arg("collider")="auto",py::arg("mass")=1.,
              py::arg("gravity")=true,py::arg("friction")=.5,py::arg("restitution")=0.,
              py::arg("sensor")=false,py::arg("size")=py::none(),py::arg("offset")=py::none())
-        .def("removePhysics",[](ModelGroup& g){for(auto& p:g.items) p->removePhysics(); g.target.reset();})
+        .def("removePhysics",[](ModelGroup& g){for(auto& p:g.items) p->removePhysics(); g.target.reset();g.configure={};g.against.reset();})
         .def("collidesWith",&ModelGroup::collides,py::arg("other"))
         .def("hits",&ModelGroup::hits,py::arg("other"))
         .def("move",[](ModelGroup& g,double x,double y,double z,bool local,bool perSecond){

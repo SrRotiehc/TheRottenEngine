@@ -7,6 +7,29 @@
 using namespace blue::physics;
 static bool close(double a,double b) { return std::abs(a-b)<1e-5; }
 int main() {
+    {
+        Transform a,b;
+        Body player(a,{{},{1,2,1}},Type::Dynamic,false,1,true,0,0,false);
+        player.capsule=true;
+        Body box(b,{},Type::Static,false,1,false,.5,0,false);
+        b.pos={.95,1.4,0};
+        assert(!player.touches(box));
+        b.pos={0,1.4,0};
+        assert(player.touches(box));
+        player.mask=2;
+        assert(!player.touches(box));
+        player.mask=~0u;
+        assert(close(rayHit(Shape(player),{0,0,3},{0,0,-1},6),2.5));
+        assert(close(rayHit(Shape(player),{0,3,0},{0,-1,0},6),2));
+        assert(coneHit(Shape(player),{0,0,3},{0,0,-1},15,3));
+        assert(!coneHit(Shape(player),{0,0,-3},{0,0,-1},15,3));
+        World w;
+        b.pos={0,-1.5,0};
+        w.attach(box);w.attach(player);
+        assert(w.grounded(player));
+        assert(w.resizeCharacter(player,1.2) && close(a.pos[1],-.4));
+        assert(w.resizeCharacter(player,2) && close(a.pos[1],0));
+    }
     const float points[]={1,2,-3,0,0, 3,4,5,1,1};
     auto bounds=Bounds::fromVertices(points,2,5);
     assert((bounds.center==Vec{2,3,1}) && (bounds.size==Vec{2,2,8}));

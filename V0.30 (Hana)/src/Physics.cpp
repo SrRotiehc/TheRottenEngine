@@ -90,8 +90,16 @@ bool sphereBox(const Shape& a,const Shape& b,Contact& c) {
     c=dist>1e-12 ? Contact{delta*(1/dist),radius-dist} : Contact{inward,radius+gap};
     return true;
 }
+#include "Collision.inl"
 bool contact(const Shape& a,const Shape& b,Contact& c) {
+    if(!allowed(*a.body,*b.body))return false;
+    ++collisionChecks;
     if (!overlaps(a,b)) return false;
+    if(a.body->capsule || b.body->capsule){
+        if((a.body->capsule||a.body->sphere)&&(b.body->capsule||b.body->sphere))return rounded(a,b,c);
+        if(a.body->capsule)return capsuleBox(a,b,c);
+        bool hit=capsuleBox(b,a,c);c.normal=c.normal*(-1);return hit;
+    }
     if (!a.body->sphere && !b.body->sphere) return boxes(a,b,c);
     if (!b.body->sphere) return sphereBox(a,b,c);
     if (!a.body->sphere) {
@@ -365,9 +373,10 @@ Vec Transform::toWorld(Vec local) const {
     return a[0]*local[0]+a[1]*local[1]+a[2]*local[2];
 }
 
+#include "Queries.inl"
 Shape::Shape(Body& b):body(&b),center(checked(b.transform.pos)),extent{} {
     auto& t=b.transform;
-    if (t.rot==std::array<float,3>{}) {
+    if (!b.capsule && t.rot==std::array<float,3>{}) {
         for (int i=0;i<3;++i) {
             if (!(std::isfinite(t.scale[i]) && t.scale[i]>0))
                 throw std::invalid_argument("Invalid physics transform");
@@ -391,6 +400,10 @@ Shape::Shape(Body& b):body(&b),center(checked(b.transform.pos)),extent{} {
         for(int j=0;j<3;++j) extent[j]+=half[i]*std::abs(axis[i][j]);
     }
     if (b.sphere) extent.fill(*std::max_element(half.begin(),half.end()));
+    if(b.capsule){
+        auto path=spine(*this);
+        for(int i=0;i<3;i++)extent[i]=std::abs(path[i])+radiusOf(*this);
+    }
     checked(center);
     checked(extent);
 }
@@ -405,6 +418,7 @@ void World::attach(Body& b) {
     if (b.type!=Type::Static) ++movingBodies;
 }
 void World::detach(Body& b) {
+    fixed.erase(&b);
     if (b.slot>=bodies.size() || bodies[b.slot]!=&b) return;
     bodies[b.slot]=bodies.back();
     bodies[b.slot]->slot=b.slot;
@@ -423,10 +437,61 @@ bool World::grounded(Body& b) const {
     for (Body* p:bodies) {
         if (p==&b || !p->collision || p->sensor) continue;
         Contact c;
-        if (contact(a,Shape(*p),c) && dot(c.normal,down)>.5 && dot(b.velocity-p->velocity,c.normal)>=-eps)
+        if (contact(a,Shape(*p),c) && dot(c.normal,down)>=b.slopeCos && dot(b.velocity-p->velocity,c.normal)>=-eps)
             return true;
     }
     return false;
+}
+Shape World::shapeOf(Body& b) {
+    if(b.type!=Type::Static)return Shape(b);
+    auto it=fixed.find(&b);
+    auto& t=b.transform;
+    if(it!=fixed.end()){
+        auto& old=it->second;
+        if(old.pose.pos==t.pos && old.pose.rot==t.rot && old.pose.scale==t.scale &&
+           old.local.size==b.local.size && old.local.center==b.local.center)return old.shape;
+    }
+    return fixed.insert_or_assign(&b,Cached{t,b.local,Shape(b)}).first->second.shape;
+}
+// Upright characters use Y as the vertical axis. Never climb a wall
+// whose top or clearance is outside the step budget.
+bool World::tryStep(Body& b,Vec motion,double height) {
+    if(height<=0 || !grounded(b))return false;
+    Shape probe(b);
+    probe.center=probe.center+motion;
+    double rise=0;
+    for(auto* other:bodies){
+        if(other==&b||other->sensor||!other->collision||!allowed(b,*other))continue;
+        Shape target=shapeOf(*other);
+        Contact c;
+        if(!contact(probe,target,c)||c.depth<=eps||-c.normal[1]>=b.slopeCos)continue;
+        double h=target.center[1]+target.extent[1]-probe.center[1]+probe.extent[1];
+        if(h>height+eps)return false;
+        rise=std::max(rise,h);
+    }
+    if(rise<=0)return false;
+    probe.center[1]+=rise;
+    for(auto* other:bodies){
+        if(other==&b||other->sensor||!other->collision)continue;
+        Contact c;
+        if(contact(probe,shapeOf(*other),c)&&c.depth>eps)return false;
+    }
+    b.transform.pos[1]+=rise;
+    return true;
+}
+bool World::resizeCharacter(Body& b,double height) {
+    auto old=b.local.size[1];
+    auto delta=.5*(height-old)*b.transform.scale[1];
+    b.local.size[1]=height;
+    b.transform.pos[1]+=delta;
+    if(delta>0)for(auto* other:bodies){
+        if(other==&b||other->sensor||!other->collision)continue;
+        Contact c;
+        if(contact(Shape(b),shapeOf(*other),c)&&c.depth>eps){
+            b.local.size[1]=old;b.transform.pos[1]-=delta;return false;
+        }
+    }
+    return true;
 }
 void World::step(double seconds) {
     if (!(seconds>=0 && seconds<=1)) throw std::invalid_argument("Physics step must be in [0, 1] seconds");
@@ -444,7 +509,17 @@ void World::tick(double dt) {
     shapes.reserve(bodies.size());
     double speed=0, width=INFINITY;
     for (auto* b:bodies) {
-        shapes.emplace_back(*b);
+        if(b->frozen)continue;
+        if(b->controller){
+            Vec delta=b->wish-Vec{b->velocity[0],0,b->velocity[2]};
+            double change=(b->wish==Vec{}?b->brake:b->accel)*dt;
+            double n=length(delta);
+            if(n>change)delta=delta*(change/n);
+            b->velocity=b->velocity+delta;
+            Vec travel={b->velocity[0]*dt,0,b->velocity[2]*dt};
+            if(travel!=Vec{} && b->velocity[1]<=0)tryStep(*b,travel,b->rise);
+        }
+        shapes.push_back(shapeOf(*b));
         const auto& s=shapes.back();
         if (b->type==Type::Static || b->sensor || !b->collision) continue;
         // A body can start at rest and cross a thin surface within one
@@ -502,7 +577,7 @@ void World::solve(double dt) {
             auto& b=shapes[j];
             if (left(b)>a.center[0]+a.extent[0]+eps) break;
             if (!b.body->collision || b.body->sensor) continue;
-            if (overlaps(a,b)) pairs.emplace_back(i,j);
+            if (allowed(*a.body,*b.body) && overlaps(a,b)) pairs.emplace_back(i,j);
         }
     }
     for (int iteration=0;iteration<8 && !pairs.empty();++iteration) {

@@ -13,7 +13,9 @@
 #include "src/Lighting.h"
 #include "src/Gpu.h"
 #include "TreIcon.h"
+#include <functional>
 #include <bitset>
+#include "HanaSource.h"
 #include <limits>
 #include <cctype>
 #include <unordered_map>
@@ -447,6 +449,7 @@ struct Camera{
     }
 };
 Camera g_camera;
+std::array<double,2> cameraShake{};
 
 // Angles are relative to the caller's local frame. Match camera controls
 // (+yaw right, +pitch down) and model.move(z=-distance). Scale is irrelevant.
@@ -1272,6 +1275,8 @@ bool prepareView(const Model_set& m) {
         c.fov!=g_camera.fov || view.projection.m[0]!=g_proj.m[0])) flushScene();
     if (!view.active) {
         view.camera=g_camera;
+        view.camera.pos[0]+=cameraShake[0];
+        view.camera.pos[1]+=cameraShake[1];
         view.projection=g_proj;
         // Roll is applied in eye space. Keep the legacy two-axis path exact.
         view.vp=c.roll==0 ? g_proj*matRotX(c.pitch)*matRotY(c.yaw) :
@@ -1719,8 +1724,8 @@ public:
         else if (kind=="static") type=phys::Type::Static;
         else if (kind=="kinematic") type=phys::Type::Kinematic;
         else throw py::value_error("TRE model.addPhysics() accepts dynamic, static or kinematic for body.");
-        if (collider!="auto" && collider!="box" && collider!="sphere")
-            throw py::value_error("TRE model.addPhysics() accepts auto, box or sphere for collider.");
+        if (collider!="auto" && collider!="box" && collider!="sphere" && collider!="capsule")
+            throw py::value_error("TRE model.addPhysics() accepts auto, box, capsule or sphere for collider.");
         auto bounds=this->bounds();
         if (size) {
             for (double x:*size) if (!(x>0)) throw py::value_error("Collider dimensions must be positive");
@@ -1729,6 +1734,7 @@ public:
         if (offset) bounds.center=*offset;
         bool sphere=collider=="sphere" || (collider=="auto" && sphereMesh);
         auto next=std::make_unique<phys::Body>(data,bounds,type,sphere,mass,gravity,friction,restitution,sensor);
+        next->capsule=collider=="capsule";
         (void)phys::Shape(*next);
         physicsWorld.attach(*next);
         autoSize=!size;
@@ -2114,6 +2120,9 @@ struct FrameState {
     Uint64 last = 0;
 };
 FrameState frame;
+bool paused=false;
+double timeScale=1.,rawDelta=0,physicsMs=0;
+
 
 void engineQuit();
 void resetGroups();
@@ -2210,6 +2219,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 
 //Frees the models and closes the window. Safe to call more than once
 void engineQuit(){
+    paused=false; timeScale=1; rawDelta=physicsMs=0;
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
     centerLock.release();
     windows::shutdown();
@@ -2355,6 +2365,8 @@ void updateFrame(bool first) {
     auto now = SDL_GetPerformanceCounter();
     frame.delta = first ? 1.0/60.0 :
         std::min(0.1, double(now - frame.last) / double(SDL_GetPerformanceFrequency()));
+    rawDelta=frame.delta;
+    frame.delta=paused?0.:rawDelta*timeScale;
     frame.last = now;
 }
 
@@ -2633,8 +2645,8 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
 
 // Independent transforms and animation clocks. Static geometry and textures
 // stay shared. syncPose() already makes vertex buffers private on first edit.
-std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state) {
-    auto copy=std::make_shared<Model>();
+std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state,std::shared_ptr<Model> reuse={}) {
+    auto copy=reuse?std::move(reuse):std::make_shared<Model>();
     copy->data=state;
     copy->sphereMesh=original.sphereMesh;
     copy->autoAspect=original.autoAspect;
@@ -2693,8 +2705,9 @@ std::vector<std::shared_ptr<Model>> repeatModel(Model& model,int count,
     return copies;
 }
 
+#include "src/Gameplay.h"
 #include "src/ModelGroup.h"
-void resetGroups() { rules.clear(); }
+void resetGroups() { rules.clear(); listeners.clear(); }
 
 // Validate both parameters before committing either one.
 void setHudRotation(blue::HudGeometry& h, double degrees, const std::optional<blue::Pixel>& pivot) {
@@ -2808,9 +2821,25 @@ NB_MODULE(tre,m){
     bindFonts(m);
     media::bind(m);
     windows::bind(m);
-    m.def("quit", []() { frame.stopped = true; engineQuit(); });
+    m.def("quit", []() {
+        auto module=py::module_::import_("tre");
+        module.attr("_leave")();
+        module.attr("_scene")=py::none();
+        cameraShake={};
+        frame.stopped=true; engineQuit();
+    });
     m.def("stop", []() { frame.stopped = true; });
     m.def("running", []() { return g_glAlive && !frame.stopped; });
+    bindQueries(m);
+    m.def("pause",[](bool on){paused=on;frame.delta=on?0:rawDelta*timeScale;},py::arg("on")=true);
+    m.def("isPaused",[](){return paused;});
+    m.def("rawDeltaTime",[](){return rawDelta;});
+    m.def("timeScale",[](){return timeScale;});
+    m.def("timeScale",[](double factor){
+        if(!(factor>=0 && factor<=10))throw py::value_error("Time scale must be in [0,10].");
+        timeScale=factor;
+        if(!paused)frame.delta=rawDelta*factor;
+    },py::arg("factor"));
     m.def("flip", []() {
         engineFlip();
         {
@@ -2819,12 +2848,15 @@ NB_MODULE(tre,m){
         }
         {
             blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Simulation);
-            tickGroups(frame.delta);
+            auto started=std::chrono::steady_clock::now();
+            if(frame.delta)tickGroups(frame.delta);
             if (physicsAuto && !physicsStepped && !physicsWorld.empty()) stepModels(frame.delta);
+            if(frame.delta && !physicsStepped && !listeners.empty())sampleContacts();
             physicsStepped=false;
             if (hudPhysics::automatic && !hudPhysics::stepped && !hudPhysics::world.empty())
                 hudPhysics::step(frame.delta);
             hudPhysics::stepped=false;
+            physicsMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
             for (auto i=playingClips.begin();i!=playingClips.end();) {
                 auto& a=**i;
                 if (a.automatic && !a.manualStep) a.step(frame.delta);
@@ -2834,17 +2866,18 @@ NB_MODULE(tre,m){
             }
         }
         stallTrace.finishFrame(lastStats.shadowPixels,frame.delta);
+        py::module_::import_("tre").attr("_afterFrame")();
     });
     m.def("setGravity2D",[](blue::Pixel v){ hudPhysics::world.setGravity(hudPhysics::vec(v)); },py::arg("gravity"));
     m.def("getGravity2D",[](){ return hudPhysics::pair(hudPhysics::world.gravity()); });
     m.def("setPhysicsAuto2D",[](bool on){ hudPhysics::automatic=on; },py::arg("on"));
-    m.def("stepPhysics2D",[](double dt){ requireGL(); hudPhysics::step(dt); hudPhysics::stepped=true; },py::arg("dt"));
+    m.def("stepPhysics2D",[](double dt){ requireGL(); if(!paused)hudPhysics::step(dt); hudPhysics::stepped=true; },py::arg("dt"));
     m.def("setGravity",[](phys::Vec v){ physicsWorld.setGravity(v); },py::arg("gravity"));
     m.def("getGravity",[](){ return vectorTuple(physicsWorld.gravity()); });
     m.def("setPhysicsAuto",[](bool on){ physicsAuto=on; },py::arg("on"));
     m.def("stepPhysics",[](double seconds){
         requireGL();
-        stepModels(seconds);
+        if(!paused){stepModels(seconds); sampleContacts();}
         physicsStepped=true;
     },py::arg("dt"));
     m.def("deltaTime", []() { return frame.delta; });
@@ -3076,7 +3109,21 @@ NB_MODULE(tre,m){
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
     auto camera=py::class_<Camera>(m,"Camera");
+    m.def("_cameraShake",[](double x,double y){ cameraShake={x,y}; });
     effects::bind(camera);
+    camera.def("axes",[](Camera& cam){
+        cam.follow();
+        auto a=Attachment::cameraPose(cam).axes();
+        for(double& v:a[2])v=-v;
+        return std::make_tuple(vectorTuple(a[0]),vectorTuple(a[1]),vectorTuple(a[2]));
+    }).def("move",[](Camera& cam,double x,double y,double z,bool rate){
+        cam.follow();
+        auto d=Attachment::cameraPose(cam).toWorld({x,y,z});
+        auto p=cam.pos;
+        for(int i=0;i<3;i++)p[i]+=d[i]*(rate?frame.delta:1.);
+        cam.pos=finiteValues(p,"camera.move");
+    },py::arg("x")=0.,py::arg("y")=0.,py::arg("z")=0.,py::arg("perSecond")=false);
+
     camera
         .def("point",[](Camera& c,py::handle distance,py::handle yaw,py::handle pitch){
             c.follow();
@@ -3114,7 +3161,15 @@ NB_MODULE(tre,m){
     m.attr("camera")=py::cast(&g_camera,py::rv_policy::reference);
 
     //Models
-    py::class_<Model>(m,"Model")
+    auto modelClass=py::class_<Model>(m,"Model");
+    bindGameplay(modelClass);
+    modelClass.def("_face",[](Model& model,V3 target){model.follow();Attachment::face(model.data,finiteValues(target));});
+    modelClass.def("group",[](Model& model){
+        requireCopySource(model);
+        auto group=std::make_shared<ModelGroup>();
+        group->seed=copyModel(model,model.data);
+        return group;
+    })
         .def("playSound",[](Model& model,py::handle sound,py::handle volume,bool loop,
                             double minDistance,double maxDistance) {
             return spatial::play(sound,volume,loop,spatial::source(&model,py::none(),minDistance,maxDistance));
@@ -3457,6 +3512,16 @@ NB_MODULE(tre,m){
              "Batch copies of one HUD in pixel coordinates without changing its transform or physics.")
         .def("unload",&Hud::unload);
 
+    m.def("_renderGroup",[](const std::vector<std::shared_ptr<Hud>>& items,double x,double y){
+        requireGL();
+        for(auto& h:items){
+            h->refresh();
+            auto data=h->data;
+            data.pos[0]+=x; data.pos[1]+=y;
+            drawHud(data,true);
+        }
+        if(!hudBatching)flushHud();
+    });
     m.def("renderHuds",[](const std::vector<std::shared_ptr<Hud>>& items) {
         requireGL();
         for (auto& h:items) if (!h) throw py::type_error("Expected HUD objects");
@@ -3476,4 +3541,5 @@ NB_MODULE(tre,m){
           py::arg("pivot")=py::none(),
           py::arg("smooth")=py::none(),
           "Load a HUD image or shape. Rotation is in degrees around the center or a normalized pivot.");
+    py::module_::import_("builtins").attr("exec")(reinterpret_cast<const char*>(hanaSource),m.attr("__dict__"));
 }

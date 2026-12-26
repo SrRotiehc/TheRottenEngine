@@ -402,5 +402,9 @@ try:
     assert not e.running()
 finally:
     call(e.quit)
+# Hana coverage is collected separately in the same interpreter.
+sys.path.insert(0,str(root/"tests"))
+from hana import verify
+verify(e, call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

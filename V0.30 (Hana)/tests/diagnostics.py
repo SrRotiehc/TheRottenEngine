@@ -107,6 +107,14 @@ def public_api(module):
 
 functions = public_api(tre)
 for qualified, function in functions.items():
-    expect(TypeError, [qualified, "tre_unknown_option"], function, tre_unknown_option=object())
+    if hasattr(function, "__code__"):
+        try:
+            function(tre_unknown_option=object())
+        except TypeError as error:
+            assert "tre_unknown_option" in str(error)
+        else:
+            raise AssertionError(qualified)
+    else:
+        expect(TypeError, [qualified, "tre_unknown_option"], function, tre_unknown_option=object())
 assert not tre.running()
 print("API_ERRORS_OK", sys.version.split()[0], len(functions))

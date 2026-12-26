@@ -65,6 +65,13 @@ string(REGEX REPLACE "(..)" "0x\\1," TRE_ICON_BYTES "${TRE_ICON_BYTES}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/TreIcon.h"
     CONTENT "constexpr unsigned char treIcon[] = {@TRE_ICON_BYTES@};\n" @ONLY)
 
+set(TRE_HANA "${CMAKE_CURRENT_SOURCE_DIR}/src/Hana.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TRE_HANA}")
+file(READ "${TRE_HANA}" TRE_HANA_BYTES HEX)
+string(REGEX REPLACE "(..)" "0x\\1," TRE_HANA_BYTES "${TRE_HANA_BYTES}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/HanaSource.h"
+    CONTENT "constexpr unsigned char hanaSource[] = {@TRE_HANA_BYTES@0};\n" @ONLY)
+
 set(ENGINE_SOURCES tre.cpp src/MediaPipe.cpp src/Audio.cpp src/AudioDecode.cpp src/Gpu.cpp src/Obj.cpp src/Primitives.cpp src/Physics.cpp src/Animation.cpp src/Scene.cpp src/Image.cpp src/Container.cpp src/Png.cpp src/Jpeg.cpp)
 if(TRE_STABLE_ABI)
     nanobind_add_module(tre NOMINSIZE NB_STATIC STABLE_ABI ${ENGINE_SOURCES})
