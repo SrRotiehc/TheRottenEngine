@@ -1,7 +1,7 @@
 name: Test TheRottenEngine V0.30
 on:
   push:
-    branches: [dev/v0.30, dev/v0.30-roadmap-m1]
+    branches: [dev/v0.30]
     paths:
       - 'V0.30 (Hana)/**'
       - 'Demos/V0.30/**'
@@ -126,7 +126,7 @@ jobs:
           echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/codec:$RUNNER_TEMP/formats" >> "$GITHUB_ENV"
           echo "TRE_STATIC_JPEG=ON" >> "$GITHUB_ENV"
       - name: Verify packaged Linux modules and API reference
-        if: github.ref_name == 'dev/v0.30' && hashFiles('V0.30 (Hana)/Compilations/SHA256SUMS') != ''
+        if: hashFiles('V0.30 (Hana)/Compilations/SHA256SUMS') != ''
         run: |
           for v in 3.11 3.12 3.13 3.14 3.15; do
             python$v -ISBu tests/packaged.py
@@ -269,7 +269,7 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - name: Verify packaged Windows modules and API reference
-        if: github.ref_name == 'dev/v0.30' && hashFiles('V0.30 (Hana)/Compilations/SHA256SUMS') != ''
+        if: hashFiles('V0.30 (Hana)/Compilations/SHA256SUMS') != ''
         run: |
           $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
           foreach ($python in $pythons) {
