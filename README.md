@@ -6,7 +6,7 @@
 
 A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a native C++17 module for graphics, input, animation, physics and audio. TRE runs on Windows x64 and Linux x86_64 using OpenGL 3.3 and SDL2.
 
-[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [Hana API](V0.30%20%28Hana%29/API.md) · [Base API](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
+[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [Hana API](V0.30%20%28Hana%29/API.md) · [Base API](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
 
 ## Install
 
@@ -47,7 +47,7 @@ tre.quit()
 
 ### Moving from V0.25
 
-Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 175 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
+Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 194 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
 
 ### Moving from BlueEngine V0.15
 

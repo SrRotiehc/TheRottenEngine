@@ -190,8 +190,14 @@ jobs:
             xvfb-run -a python$v -I -S -u -X faulthandler tests/image_export.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/mesh_edit.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/masks.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/render_camera.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/hud_shader.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/surface_transition.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/texture_formats.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/gl_capabilities.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/mesh_slice.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/data_creation.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/project_archive.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/frame_recording.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/media_export.py
           done
@@ -318,7 +324,7 @@ jobs:
             if ($LASTEXITCODE) { throw "Import failed on $python" }
             & $python -ISBu -X faulthandler tests/mesa.py "$mesa/opengl32.dll"
             if ($LASTEXITCODE) { throw "Direct Mesa selection failed on $python (exit $LASTEXITCODE)" }
-            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py','tests/rebase.py','tests/floating_view.py','tests/input_devices.py','tests/game_saves.py','tests/tools_math.py','tests/raycast2d.py','tests/wind.py','tests/replace_mesh.py','tests/offscreen.py','tests/image_export.py','tests/mesh_edit.py','tests/masks.py','tests/mesh_slice.py','tests/data_creation.py') {
+            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py','tests/rebase.py','tests/floating_view.py','tests/input_devices.py','tests/game_saves.py','tests/tools_math.py','tests/raycast2d.py','tests/wind.py','tests/replace_mesh.py','tests/offscreen.py','tests/image_export.py','tests/mesh_edit.py','tests/masks.py','tests/render_camera.py','tests/hud_shader.py','tests/surface_transition.py','tests/texture_formats.py','tests/gl_capabilities.py','tests/mesh_slice.py','tests/data_creation.py','tests/project_archive.py') {
               & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
               if ($LASTEXITCODE) { throw "$test failed on $python" }
             }

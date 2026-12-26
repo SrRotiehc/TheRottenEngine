@@ -57,7 +57,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PFNGLBEGINQUERYPROC,BeginQuery) \
     X(PFNGLENDQUERYPROC,EndQuery) \
     X(PFNGLGETQUERYOBJECTUIVPROC,GetQueryObjectuiv) \
-    X(PFNGLGETQUERYOBJECTUI64VPROC,GetQueryObjectui64v) \
+    X(PFNGLGETQUERYIVPROC,GetQueryiv) \
     X(ActiveTextureFn,ActiveTexture) \
     X(PFNGLDRAWELEMENTSINSTANCEDPROC,DrawElementsInstanced) \
     X(PFNGLVERTEXATTRIBDIVISORPROC,VertexAttribDivisor) \
@@ -66,6 +66,8 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PFNGLBINDSAMPLERPROC,BindSampler) \
     X(PFNGLSAMPLERPARAMETERIPROC,SamplerParameteri) \
     X(PFNGLTEXBUFFERPROC,TexBuffer) \
+    X(PFNGLCOMPRESSEDTEXIMAGE2DPROC,CompressedTexImage2D) \
+    X(PFNGLGETSTRINGIPROC,GetStringi) \
     X(PFNGLGENFRAMEBUFFERSPROC,GenFramebuffers) \
     X(PFNGLDELETEFRAMEBUFFERSPROC,DeleteFramebuffers) \
     X(PFNGLBINDFRAMEBUFFERPROC,BindFramebuffer) \
@@ -127,6 +129,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(GetError) \
     X(GetIntegerv) \
     X(GetString) \
+    X(GetTexLevelParameteriv) \
     X(PixelStorei) \
     X(PolygonMode) \
     X(ReadBuffer) \
@@ -142,6 +145,7 @@ struct GLFunctions{
 #define X(type,name) type name=nullptr;
     GL_FUNCTION_LIST(X)
 #undef X
+    PFNGLGETQUERYOBJECTUI64VPROC GetQueryObjectui64v=nullptr; // optional GPU timing
 #ifdef _WIN32
 #define X(name) decltype(&::gl##name) Core##name=nullptr;
     TRE_CORE_GL_FUNCTIONS(X)
@@ -160,7 +164,10 @@ void loadGLFunctions(){
 #define X(type,name) gl.name=reinterpret_cast<type>(SDL_GL_GetProcAddress("gl" #name)); if (!gl.name) missing+=" gl" #name;
     GL_FUNCTION_LIST(X)
 #undef X
-    if (!missing.empty()) throw std::runtime_error("The OpenGL driver does not provide:"+missing+" (OpenGL 3.3 is required)");
+    gl.GetQueryObjectui64v=reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(
+        SDL_GL_GetProcAddress("glGetQueryObjectui64v"));
+    if (!missing.empty()) throw std::runtime_error("TRE start() requires OpenGL 3.3 core. "
+        "Install a compatible graphics driver or choose another GPU before start(). Missing:"+missing);
 }
 
 #ifdef _WIN32
@@ -182,6 +189,7 @@ void loadGLFunctions(){
 #define glGetError ::gl.CoreGetError
 #define glGetIntegerv ::gl.CoreGetIntegerv
 #define glGetString ::gl.CoreGetString
+#define glGetTexLevelParameteriv ::gl.CoreGetTexLevelParameteriv
 #define glPixelStorei ::gl.CorePixelStorei
 #define glPolygonMode ::gl.CorePolygonMode
 #define glReadBuffer ::gl.CoreReadBuffer
@@ -192,6 +200,8 @@ void loadGLFunctions(){
 #define glTexSubImage2D ::gl.CoreTexSubImage2D
 #define glViewport ::gl.CoreViewport
 #endif
+
+#include "src/GLCapabilities.h"
 
 //A mesh that lives in the GPU memory
 //  VBO (vertex buffer):  the vertices, VERTEX_FLOATS floats each: x, y, z, u, v
@@ -378,8 +388,10 @@ MaterialSet::~MaterialSet() {
 //Clears the screen with the window color. The python script never has to do it: it happens by itself once per frame,
 //at the first render() of the frame (or at flip() if nothing was drawn, so the window still shows its color).
 //A frame ends with flip(). The polygon mode of setWireframe is also applied here, so it changes at the start of a frame
+void pruneHudShaders();
 void clearFrame(){
     if (g_frameStage!=FrameStage::Pending) return;
+    pruneHudShaders();
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Clear);
     metrics::clock.begin();
     effects::begin();
@@ -849,6 +861,10 @@ uniform vec2 uSize;
 uniform vec2 uCorners[3]; // normalized within the polygon bounds
 #endif
 out vec4 FragColor;
+#ifdef CUSTOM_HUD
+uniform vec4 uHudParams;
+vec4 hudColor(vec4 color, vec2 uv, vec4 params);
+#endif
 
 float cross2(vec2 a, vec2 b) {
     return a.x*b.y-a.y*b.x;
@@ -886,11 +902,20 @@ void main(){
     } else {
         FragColor=vec4(uTint,coverage()*uOpacity);
     }
+#ifdef CUSTOM_HUD
+    FragColor=clamp(hudColor(FragColor,clamp(vMaskUV,vec2(0),vec2(1)),uHudParams),0.0,1.0);
+#endif
 #ifdef MASKED
+#ifdef CUSTOM_HUD
+    if(uMaskMode!=0){
+#endif
     vec4 sampleMask=texture(uMask,uMaskRect.xy+clamp(vMaskUV,vec2(0),vec2(1))*uMaskRect.zw);
     float mask=(uMaskMode==1 || uMaskMode==3) ? sampleMask.a : dot(sampleMask.rgb,vec3(0.2126,0.7152,0.0722));
     if(uMaskMode>=3)mask=1.0-mask;
     FragColor.a*=mask;
+#ifdef CUSTOM_HUD
+    }
+#endif
 #endif
 }
 )GLSL";
@@ -899,9 +924,9 @@ struct HudPipeline{
     GLuint program=0;
     GLint uCenter=-1, uSize=-1, uRot=-1, uScreen=-1, uTex=-1, uOpacity=-1, uUseAlpha=-1, uShape=-1, uTint=-1;
     GLint uCorners[3]={-1,-1,-1};
-    GLint uMask=-1,uMaskRect=-1,uMaskMode=-1;
+    GLint uMask=-1,uMaskRect=-1,uMaskMode=-1,uHudParams=-1;
 
-    void build(bool batch=false,bool masked=false){
+    void build(bool batch=false,bool masked=false,const std::string& custom={}){
         std::string vs=HUD_VERTEX_SHADER_SRC,fs=HUD_FRAGMENT_SHADER_SRC;
         if (batch) {
             vs.insert(vs.find('\n')+1,"#define BATCHED\n");
@@ -911,7 +936,12 @@ struct HudPipeline{
             vs.insert(vs.find('\n')+1,"#define MASKED\n");
             fs.insert(fs.find('\n')+1,"#define MASKED\n");
         }
+        if(!custom.empty()){
+            fs.insert(fs.find('\n')+1,"#define CUSTOM_HUD\n");
+            fs+="\n#line 1\n"+custom+"\n";
+        }
         program=Pipeline::makeProgram(vs.c_str(),fs.c_str());
+        uHudParams=gl.GetUniformLocation(program,"uHudParams");
         uMask=gl.GetUniformLocation(program,"uMask");
         uMaskRect=gl.GetUniformLocation(program,"uMaskRect");
         uMaskMode=gl.GetUniformLocation(program,"uMaskMode");
@@ -936,6 +966,55 @@ struct HudPipeline{
     void destroy(){ if (program!=0 && g_context) gl.DeleteProgram(program); program=0; }
 };
 HudPipeline g_hudPipeline,g_hudBatch,g_hudMasked;
+struct HudShader {
+    HudPipeline pipeline;
+    std::string source;
+    explicit HudShader(std::string text):source(std::move(text)){
+        // All windows share a context; don't change the caller's active program
+        // (including a render-target callback).
+        GLint previous=0;
+        glGetIntegerv(GL_CURRENT_PROGRAM,&previous);
+        if(previous){
+            GLint deleted=0;
+            gl.GetProgramiv(GLuint(previous),GL_DELETE_STATUS,&deleted);
+            if(deleted)previous=0;
+        }
+        try{pipeline.build(true,true,source);}
+        catch(const std::exception& e){
+            pipeline.destroy();
+            gl.UseProgram(GLuint(previous));
+            throw std::runtime_error(std::string("TRE HUD shader: ")+e.what());
+        }
+        gl.UseProgram(GLuint(previous));
+    }
+    void destroy(){
+        if(g_glAlive && pipeline.program){
+            GLint current=0;
+            glGetIntegerv(GL_CURRENT_PROGRAM,&current);
+            if(GLuint(current)==pipeline.program)gl.UseProgram(0);
+            pipeline.destroy();
+        }
+    }
+    ~HudShader(){destroy();}
+    HudShader(const HudShader&)=delete;
+    HudShader& operator=(const HudShader&)=delete;
+};
+using HudShaderParams=std::array<float,4>;
+// Retain one graphics-thread-owned reference; Python may release a HUD on
+// another thread. Only the graphics thread prunes or destroys GL programs.
+std::vector<std::shared_ptr<HudShader>> hudShaders;
+void pruneHudShaders(){
+    hudShaders.erase(std::remove_if(hudShaders.begin(),hudShaders.end(),
+        [](const auto& p){return p.use_count()==1;}),hudShaders.end());
+}
+std::shared_ptr<HudShader> acquireHudShader(const std::string& source){
+    for(const auto& p:hudShaders)if(p->source==source)return p;
+    pruneHudShaders();
+    auto p=std::make_shared<HudShader>(source);
+    hudShaders.push_back(p);
+    return p;
+}
+
 Mesh g_hudQuad; //the square that every HUD is drawn with: 4 vertices and 2 triangles, created once in start()
 
 // The default sampler is the texture's original linear filter. Only override
@@ -994,6 +1073,7 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
 #include "src/Canvas.h"
 #include "src/ResourceCache.h"
 #include "src/Textures.h"
+#include "src/TextureFormats.h"
 #include "src/Text.h"
 #include "src/Media.h"
 
@@ -1600,6 +1680,8 @@ struct Hud_set : blue::HudGeometry {
     std::shared_ptr<LiveFrame> maskStorage; // strong only in deferred layer snapshots
     Region maskRect{0,0,1,1};
     int maskMode=0;
+    std::shared_ptr<HudShader> shader;
+    HudShaderParams shaderParams{};
 
     std::optional<bool> smooth;
     GLuint texture=0;             // image only, shapes use the shared quad directly
@@ -1621,7 +1703,11 @@ std::shared_ptr<LiveFrame> hudMaskFrame;
 GLuint hudMaskSampler=0;
 Region hudMaskRect{0,0,1,1};
 int hudMaskMode=0;
+std::shared_ptr<HudShader> hudShader;
+HudShaderParams hudShaderParams{};
 void resetHudMaskBatch(){
+    hudShader.reset();
+    hudShaderParams={};
     hudMaskFrame.reset();
     hudMaskSampler=0;
     hudMaskMode=0;
@@ -1663,9 +1749,13 @@ void endHudDraw(GLuint sampler) {
 void flushHud() {
     if (hudItems.empty()) return;
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Hud);
-    if(hudMaskFrame && !g_hudMasked.program)g_hudMasked.build(true,true);
-    auto& pipeline=hudMaskFrame?g_hudMasked:g_hudBatch;
+    if(!hudShader && hudMaskFrame && !g_hudMasked.program)g_hudMasked.build(true,true);
+    auto& pipeline=hudShader?hudShader->pipeline:(hudMaskFrame?g_hudMasked:g_hudBatch);
     pipeline.use();
+    if(hudShader){
+        gl.Uniform4fv(pipeline.uHudParams,1,hudShaderParams.data());
+        gl.Uniform1i(pipeline.uMaskMode,hudMaskMode);
+    }
     gl.Uniform2f(pipeline.uScreen,float(w_x),float(w_y));
     beginHudDraw(hudTexture,hudSampler);
     if(hudMaskFrame){
@@ -1734,10 +1824,13 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
     auto mask=h.maskStorage?h.maskStorage:h.maskLive.lock();
     if(h.maskMode&&!mask)throw std::runtime_error("TRE HUD mask texture was unloaded.");
     GLuint maskSampler=mask?imageSamplers.select(h.smooth):0;
-    if (mask || hudBatching || forceBatch || h.sourceRect!=Region{0,0,1,1} || h.uv!=std::array<float,4>{0,0,1,1}) {
+    if (h.shader || mask || hudBatching || forceBatch || h.sourceRect!=Region{0,0,1,1} || h.uv!=std::array<float,4>{0,0,1,1}) {
         if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit ||
+            hudShader!=h.shader || (h.shader && hudShaderParams!=h.shaderParams) ||
             hudMaskFrame!=mask || hudMaskMode!=h.maskMode || (mask && (hudMaskRect!=h.maskRect || hudMaskSampler!=maskSampler)))
             flushHud();
+        hudShader=h.shader;
+        hudShaderParams=h.shaderParams;
         hudMaskFrame=std::move(mask);
         hudMaskMode=h.maskMode;
         hudMaskRect=h.maskRect;
@@ -1751,7 +1844,7 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
             for (int j=0;j<2;++j) item.corners[2*i+j]=float(h.corners[i][j]);
         item.uv=composeUV(h.uv,h.sourceRect);
         hudItems.push_back(item);
-        if(h.maskMode && !hudBatching && !forceBatch)flushHud();
+        if((h.maskMode || h.shader) && !hudBatching && !forceBatch)flushHud();
         return;
     }
     flushHud();
@@ -2312,6 +2405,7 @@ public:
         data.storage.reset();
         data.live.reset();
         maskSource.reset();data.maskStorage.reset();data.maskLive.reset();data.maskMode=0;
+        data.shader.reset();data.shaderParams={};
         data.texture=0;
         data.shape=blue::HudShape::Image;
     }
@@ -2391,6 +2485,7 @@ void limitFrameRate(){
 
 //Closes the OpenGL context and the window
 void destroyWindow(){
+    glCaps={};
     if (g_context){ SDL_GL_DeleteContext(g_context); g_context=nullptr; }
     if (g_window){ SDL_DestroyWindow(g_window); g_window=nullptr; }
 }
@@ -2529,7 +2624,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         g_window=SDL_CreateWindow(title.c_str(),center,center,w_x,w_y,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN|
                                  (resizable?SDL_WINDOW_RESIZABLE:0)|(bordered?0:SDL_WINDOW_BORDERLESS)|
                                  (maximized?SDL_WINDOW_MAXIMIZED:0));
-        if (!g_window) throw std::runtime_error(std::string("TRE start() could not open the requested window. Check the monitor and resolution. SDL reports: ")+SDL_GetError());
+        if (!g_window) throw std::runtime_error(std::string("TRE start() could not open the requested window. Check the monitor, resolution and OpenGL 3.3 core driver. SDL reports: ")+SDL_GetError());
         win.handle=g_window;
         setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
         win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
@@ -2538,6 +2633,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         applyFrameSettings(); //Vsync, unless setFPS was used
 
         loadGLFunctions();
+        glCaps.read();
         blue::verifyGpu(reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
                         reinterpret_cast<const char*>(glGetString(GL_VERSION)));
         g_pipeline.build();
@@ -2546,9 +2642,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         g_hudBatch.build(true);
         makeHudQuad();
         imageSamplers.create();
-        GLint texels=0;
-        glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE,&texels);
-        maxSkinSlots=std::size_t(std::max(texels,0))/6;
+        maxSkinSlots=std::size_t(glCaps.textureBufferSize)/6;
         gl.GenBuffers(1,&modelStream);
         gl.GenBuffers(1,&hudStream);
     }catch(...){
@@ -2626,6 +2720,8 @@ void engineQuit(){
     g_modelsPruneAt=64;
     for (auto& w: g_huds) if (auto h=w.lock()) h->unload();
     g_huds.clear();
+    for(auto& shader:hudShaders)shader->destroy();
+    hudShaders.clear();
     for (auto* item:canvases) item->unload();
     spatial::active.reset();
     blue::audio::shutdown();
@@ -3247,8 +3343,14 @@ NB_MODULE(tre,m){
        py::arg("bordered")=true,py::arg("refresh")=0);
     py::class_<Canvas>(m,"TextureSource")
         .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
+        .def("textureFormat",[](Canvas& c){
+            c.check();
+            if(!c.image)throw std::runtime_error("TRE texture has no GPU image.");
+            return std::string(c.image->format);
+        })
         .def("unload",&Canvas::unload);
     bindTextures(m);
+    textureFormats::bind(m);
     bindOffscreen(m);
     imageExport::bind(m);
     bindFonts(m);
@@ -3339,6 +3441,9 @@ NB_MODULE(tre,m){
     },py::arg("dt"));
     m.def("deltaTime", []() { return frame.delta; });
     m.def("ver", &printVersions);
+    m.def("gpuCapabilities", []()->py::object {
+        return g_glAlive?py::object(glCaps.report()):py::object(py::none());
+    }, "Actual OpenGL context capabilities, or None before start() and after quit().");
     blue::bindGpu(m, g_glAlive);
 
     namespace audio = blue::audio;
@@ -3960,6 +4065,22 @@ NB_MODULE(tre,m){
     modelClass.def("region",[region](Model& m,float x,float y,float w,float h){m.data.uv=region(x,y,w,h);},
         py::arg("x"),py::arg("y"),py::arg("width"),py::arg("height"));
     py::class_<Hud>(m,"Hud")
+        .def("shader",[](Hud& h,const std::optional<std::string>& source,HudShaderParams params){
+            checkTextureThread();
+            if(!h.data.texture && h.data.shape==blue::HudShape::Image)
+                throw std::runtime_error("TRE cannot apply a shader to an unloaded HUD.");
+            for(float v:params)if(!std::isfinite(v)||std::abs(v)>1.e6f)
+                throw py::value_error("TRE HUD shader parameters must be finite and in [-1000000,1000000].");
+            if(!source){h.data.shader.reset();h.data.shaderParams={};return;}
+            if(source->empty() || source->size()>256*1024 || source->find('\0')!=std::string::npos)
+                throw py::value_error("TRE HUD shader requires nonempty GLSL source up to 256 KiB without NUL bytes.");
+            // Reusing the same source updates parameters without recompiling.
+            auto next=h.data.shader;
+            if(!next || next->source!=*source)next=acquireHudShader(*source);
+            h.data.shader=std::move(next);
+            h.data.shaderParams=params;
+        },py::arg("source")=py::none(),py::arg("params")=HudShaderParams{},
+        "Apply GLSL 330 vec4 hudColor(vec4 color,vec2 uv,vec4 params); None restores normal drawing.")
         .def("mask",[](Hud& h,py::handle value,const std::string& mode,bool invert){
             checkTextureThread();
             if(!h.data.texture && h.data.shape==blue::HudShape::Image)

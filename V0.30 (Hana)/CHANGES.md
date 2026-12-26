@@ -64,3 +64,13 @@ The native solver tests cover capsule contacts, rays, cones, masks, steps and ce
 - Windows x64 native Unicode launcher with bundled caller-supplied Python runtime, correct argument forwarding, asset cwd and exit status. The ZIP package is not a single-file installer.
 - Fixed captureFrame for a window drawing directly to its drawable (no setResolution FBO).
 - Added camera-origin precision regression for ordinary models, streamed instances and offscreen cameras at 2^40, with logical coordinates preserved.
+
+
+## Roadmap milestone 3 extended
+
+- Independent persistent RenderCamera handles, with position, rotations and field of view.
+- Per-HUD GLSL 330 fragment color functions with four parameters and transactional compile.
+- Native HUD and world-plane representations share a live texture using SurfaceTransition.
+- Explicit sized GPU texture storage: R/RG/RGB/RGBA8, RGBA16/16F/32F, optional pre-encoded BC1/BC3.
+- GPU capability report and core profile/limit validation; optional unavailable timers and occlusion queries fall back conservatively.
+- Single-file .tre project archive: deterministic standard ZIP, versioned SHA-256 manifest, safe temporary opening and verified asset resolution, never automatically executes project scripts.

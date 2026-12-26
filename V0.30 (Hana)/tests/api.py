@@ -24,6 +24,7 @@ def call(function, *args, **kwargs):
 
 
 def window():
+    assert call(e.gpuCapabilities) is None
     assert isinstance(call(e.setGPU), list)
     assert isinstance(e.setGPU("discrete"),list)
     call(e.start, 320, 240, "TRE audit")
@@ -31,6 +32,7 @@ def window():
     call(e.setFPS, 0)
     call(e.ver)
     assert call(e.gpuName) and call(e.deltaTime) > 0
+    assert call(e.gpuCapabilities)["version"] >= (3, 3)
     call(e.windowTitle, "Teste 雨")
     assert call(e.windowTitle) == "Teste 雨"
     call(e.windowIcon, str(root / "src/tre-icon.png"))
@@ -454,7 +456,17 @@ e.start(96,64)
 try:
     h=e.loadHud("square")
     call(h.mask,None)
+    call(h.shader,"vec4 hudColor(vec4 color, vec2 uv, vec4 params){return color;}")
+    call(h.shader,None)
 finally:
     e.quit()
+from render_camera import verify as verify_render_camera
+verify_render_camera(e,call)
+from surface_transition import verify as verify_surface_transition
+verify_surface_transition(e,call)
+from texture_formats import verify as verify_texture_formats
+verify_texture_formats(e,call)
+from project_archive import verify as verify_project_archive
+verify_project_archive(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

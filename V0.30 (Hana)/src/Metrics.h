@@ -12,6 +12,7 @@ struct Clock {
     void begin(){
         if(active)return;
         start=std::chrono::steady_clock::now();
+        if (!glCaps.timerBits) return; // CPU timing remains available
         for(auto& slot:ring){
             if(slot.pending){
                 GLuint ready=0;
@@ -71,7 +72,7 @@ struct Occlusion {
         return false;
     }
     bool begin(const std::array<float,16>& clip){
-        if(pending)return false;
+        if(!glCaps.occlusionBits || pending)return false;
         if(!id){gl.GenQueries(1,&id);liveQueries.insert(id);}
         gl.BeginQuery(GL_ANY_SAMPLES_PASSED,id);
         pending=true;last=clip;
