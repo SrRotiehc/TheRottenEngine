@@ -96,7 +96,7 @@ struct StaticInstances {
             }
             DrawBasis(model).submit(model,nullptr,cell.stream);
         }
-        if(!lighting.enabled)flushScene();
+        if(!lighting.enabled && !model.ordered)flushScene();
     }
 };
 std::vector<std::weak_ptr<StaticInstances>> staticSets;

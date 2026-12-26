@@ -30,8 +30,9 @@ void bindRenderControls(py::module_& mod,py::class_<Model>& cls,py::class_<Camer
         else if(mode=="screen")m.data.facingMode=3;
         else throw py::value_error("Billboard mode must be camera, vertical or screen");
     },py::arg("mode"))
-    .def("layer",[](Model&,const std::string& layer){
+    .def("layer",[](Model& m,const std::string& layer){
         if(layer!="world")throw py::value_error("Models use the world layer.");
+        m.data.ordered=true;
     },py::arg("name"))
     .def("_addLOD",[](Model& m,double distance,Model& other){
         requireCopySource(m);requireCopySource(other);

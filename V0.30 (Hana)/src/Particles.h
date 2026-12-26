@@ -89,7 +89,7 @@ struct Particles {
                 DrawBasis(m).submit(m,nullptr);
             }
         }
-        if(!lighting.enabled && !hud)flushScene();
+        if(!lighting.enabled && !hud && !m.ordered)flushScene();
     }
 };
 std::vector<std::weak_ptr<Particles>> emitters;

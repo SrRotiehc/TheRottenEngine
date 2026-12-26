@@ -400,6 +400,47 @@ def hud(path):
     assert s["hudDraws"] == 2 and s["hudItems"] == 4097, s
 
 
+def layer_pixels():
+    be.setLighting(False)
+    cube=be.loadModel("cube",color=(255,0,0))
+    cube.layer("world")
+    be.camera.pos(0,0,4)
+    be.camera.yaw(0)
+    be.camera.pitch(0)
+
+    def paint(layer,color):
+        panel=be.loadHud("square",(0,0),(W,H),color=color)
+        panel.layer(layer)
+        panel.render()
+
+    def center(expected):
+        be.renderScene()
+        rgba=(ctypes.c_ubyte*4)()
+        gl.glReadPixels(W//2,H//2,1,1,0x1908,0x1401,rgba)
+        assert gl.glGetError()==0
+        assert tuple(rgba[:3])==expected, list(rgba)
+        be.flip()
+
+    red,green,blue,yellow=(255,0,0),(0,255,0),(0,0,255),(255,255,0)
+    for expected in (yellow,green,red,blue):
+        if expected==yellow:
+            paint("overlay",yellow)
+        if expected in (yellow,green):
+            paint("hud",green)
+        if expected!=blue:
+            cube.render()
+        paint("background",blue)
+        center(expected)
+    cells=cube.staticInstances([(0,0,0)],[(0,35,0)])
+    cells.render()
+    center(red)
+    cube.renderInstances([(0,0,0),(1,0,0)])
+    center(red)
+    cells.render()
+    center(red)
+    print("HANA_LAYER_PIXELS_OK")
+
+
 if __name__ == "__main__":
     be.start(W, H)
     try:
@@ -417,6 +458,7 @@ if __name__ == "__main__":
             fixed_camera_motion(Path(folder)/"light.txt")
             scrolling_shadows(Path(folder)/"light.txt")
             hud(Path(folder)/"tile.tga")
+            layer_pixels()
     finally:
         be.quit()
     print("BATCH_OK", sys.version.split()[0])

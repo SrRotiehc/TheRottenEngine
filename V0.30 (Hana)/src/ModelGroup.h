@@ -141,7 +141,7 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
             p->syncPose();
             if (prepareView(p->data)) DrawBasis(p->data).submit(p->data,p->binding.get());
         }
-        if (!lighting.enabled) flushScene();
+        if (!lighting.enabled && !items.empty() && !items.front()->data.ordered) flushScene();
     }
 };
 

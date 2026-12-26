@@ -30,6 +30,10 @@ assert Path(tre.__file__).resolve() == (dist / filename).resolve()
 reference = (root.parent / "API.md").read_text(encoding="utf-8")
 tables, index = reference.split("## Alphabetical index")
 tables = tables.split("## Compatibility helpers")[0]
+additions = (root / "API.md").read_text(encoding="utf-8")
+hana_tables, hana_links = additions.split("## Alphabetical index")
+tables += hana_tables
+index += hana_links
 owners = [tre] + [v for k, v in vars(tre).items() if not k.startswith("_") and isinstance(v, type)]
 names = {f.__qualname__ for owner in owners for k, f in vars(owner).items()
          if not k.startswith("_") and callable(f) and not isinstance(f, type)}

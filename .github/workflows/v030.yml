@@ -189,7 +189,6 @@ jobs:
           "$RUNNER_TEMP/audit/bin/python" -m pip install -q abi3audit
           "$RUNNER_TEMP/audit/bin/abi3audit" --verbose --strict --assume-minimum-abi3 3.12 Compilations/tre.abi3.so
       - uses: actions/upload-artifact@v6
-        if: success() || (failure() && hashFiles('V0.30 (Hana)/Compilations/tre.abi3.so') != '')
         with:
           name: TRE-V0.30-Linux-x86_64
           path: |

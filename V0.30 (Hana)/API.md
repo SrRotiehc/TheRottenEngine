@@ -1,0 +1,219 @@
+# TheRottenEngine V0.30 · Hana API
+
+Hana extends the [V0.25 API](../API.md). The original 241 entry points remain available. This page covers the additions, overloads and settings. The [guide](README.md) includes installation and examples.
+
+- Use `model.addPhysics("dynamic", "capsule")` for an upright character. The local Y dimension includes both hemispheres.
+- `a.hits(b)` returns each touched member of group `b` once. `a.hits(model)` still returns indices in `a`. `group.remove()` accepts a member or index.
+- `tre.defaults.smooth(False)`, `tre.defaults.castShadow(False)` and `tre.defaults.transparent(True)` set defaults. Pass `None` to `transparent` to recover automatic live-source alpha. Per-object settings take precedence.
+- `tre.lighting.direction(x, y, z)`, `.intensity(value)`, `.ambient(value)`, `.indirect(value)` and `.specular(value)` edit current lighting. `tre.lighting.fromModel(source, target=(0,0,0))` samples the direction from target to source. Call it again when their relative direction changes.
+- `tre.renderStats()` adds `cpuMs`, `gpuMs`, `physicsMs`, `visibleModels`, `culledModels`, `staticUploads`, `drawCalls`, `triangles`, `collisionChecks` and `textureMemoryMB`. Read it after `flip()`. GPU timing reports the latest completed asynchronous query and may initially be zero. CPU time covers the render interval before presentation, including waits within that interval. Texture storage estimates include framebuffers and exclude driver overhead. Static instance counts reflect whole cells.
+
+
+## Scene lifecycle
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-setscene"></a>`tre.setScene(factory)` | Start a scene. The factory sets up a round and may return a cleanup callback. |
+| <a name="tre-restartscene"></a>`tre.restartScene()` | Cancel scene timers, run cleanup, reset time and call the registered factory. Keep common assets outside the factory. |
+| <a name="tre-pause"></a>`tre.pause(on=True)` | Pause physics, animation clocks, particles, timers and group rules. Input, drawing and real-time UI remain available. |
+| <a name="tre-ispaused"></a>`tre.isPaused()` | Read the pause flag. |
+| <a name="tre-timescale"></a>`tre.timeScale(factor)` | Set the simulation multiplier from 0 to 10. Omit the argument to read it. |
+| <a name="tre-rawdeltatime"></a>`tre.rawDeltaTime()` | Read the unscaled frame interval in seconds, capped at 0.1. |
+| <a name="tre-timer"></a>`tre.timer(seconds, callback, repeat=False)` | Start a timer. Repeating callbacks run at most once per frame and retain their phase. |
+| <a name="timer-cancel"></a>`Timer.cancel()` | Cancel a timer. Repeated calls are safe. |
+| <a name="tre-lerp"></a>`tre.lerp(start, end, t)` | Interpolate numbers or equal-length vectors. Values outside 0 to 1 extrapolate. |
+
+## Loading
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-loadasync"></a>`tre.loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None)` | Queue CPU decoding for image, model, font or sound. Start the window first. Supply extra loader arguments in the options dictionary. |
+| <a name="assettask-ready"></a>`AssetTask.ready()` | Check completion without waiting. Failed tasks are also ready. |
+| <a name="assettask-result"></a>`AssetTask.result()` | Wait if needed and finalize loading on the window thread. Images produce a Hud. Repeated calls return the same object. Decoder errors surface here. |
+| <a name="tre-cachestats"></a>`tre.cacheStats()` | Read CPU cache hits and misses. Keys include path, modification time and variant. |
+| <a name="tre-clearcache"></a>`tre.clearCache()` | Drop cached resources and counters. Live objects retain references. Clear after editing external dependencies of a mesh. |
+
+## Geometry and materials
+
+| Call | Behavior |
+| --- | --- |
+| <a name="model-staticinstances"></a>`Model.staticInstances(positions, rotations=None, scales=None, colors=None, cellSize=16)` | Snapshot fixed poses. Supply one rotation, positive scale or RGB triplet per position when using these lists. |
+| <a name="staticinstances-render"></a>`StaticInstances.render()` | Submit persistent GPU streams. Camera and shadow passes test each cell independently. |
+| <a name="staticinstances-update"></a>`StaticInstances.update(index, pos, rotation=None, scale=None, color=None)` | Replace a pose and invalidate only the old and new cells. Omitted fields keep their values. |
+| <a name="model-renderdistance"></a>`Model.renderDistance(distance)` | Cull beyond this distance in world units. Static batches use cell centers. Infinity disables the limit. |
+| <a name="model-shadowdistance"></a>`Model.shadowDistance(distance)` | Limit casting independently of visibility. The global shadow volume still applies. |
+| <a name="model-shadowquality"></a>`Model.shadowQuality(quality)` | Use 0, 1 or 2 for increasing shadow filter radii, or -1 for the global setting. |
+| <a name="model-addlod"></a>`Model.addLOD(distance, model)` | Substitute geometry and material from a static model or path beyond a distance. Configure before making a static batch. The base physics shape stays active. |
+| <a name="model-occlusionculling"></a>`Model.occlusionCulling(on=True)` | Query GPU visibility asynchronously. Stationary occluded objects can skip two draws before retesting. Prefer stable opaque objects. |
+| <a name="model-alphamode"></a>`Model.alphaMode(mode, threshold=.5)` | Select opaque, cutout, blend or additive. Cutout tests normalized alpha. Draw blended content back to front. |
+| <a name="model-region"></a>`Model.region(x, y, width, height)` | Set a normalized texture rectangle from the top left. |
+| <a name="model-layer"></a>`Model.layer(name)` | Use world for a 3D model. HUD images support the other layers. |
+| <a name="model-billboard"></a>`Model.billboard(mode=True)` | Face the camera by position. Use vertical for an upright sprite, screen for camera-parallel geometry or False to disable. Existing rotation acts as a local offset. |
+| <a name="model-lookat"></a>`Model.lookAt(target)` | Turn local +Z once toward a model, camera or world point. |
+| <a name="tre-setmaterialsorting"></a>`tre.setMaterialSorting(on)` | Group opaque and cutout runs by shared geometry and material. Blended items act as barriers. Leave off when equal-depth order matters. |
+| <a name="tre-rebaseorigin"></a>`tre.rebaseOrigin(offset)` | Subtract a shared offset from models, cameras, 3D particles and static batches. Shift application-owned coordinates separately. |
+
+## Camera and interface
+
+| Call | Behavior |
+| --- | --- |
+| <a name="camera-move"></a>`Camera.move(x=0, y=0, z=0, perSecond=False)` | Move locally including roll. Negative Z moves forward. Per-second mode uses scaled time. |
+| <a name="camera-axes"></a>`Camera.axes()` | Return right, up and forward unit vectors in world space. |
+| <a name="camera-forward"></a>`Camera.forward()` | Return local -Z in world space. |
+| <a name="camera-right"></a>`Camera.right()` | Return local +X in world space. |
+| <a name="camera-up"></a>`Camera.up()` | Return local +Y in world space. |
+| <a name="camera-distanceto"></a>`Camera.distanceTo(target)` | Measure Euclidean distance to a model or position. |
+| <a name="camera-isvisible"></a>`Camera.isVisible(model)` | Test base mesh bounds against the frustum and distance limit. Ignores occlusion. |
+| <a name="camera-worldtoscreen"></a>`Camera.worldToScreen(position)` | Return pixel x, y and axial depth in world units, or None for points behind the eye. |
+| <a name="camera-screentoworld"></a>`Camera.screenToWorld(position, depth)` | Unproject an (x,y) pixel using axial depth, the active render resolution and camera. |
+| <a name="camera-shake"></a>`Camera.shake(intensity=1, duration=.5, decay=True)` | Temporarily offset the view in world X and Y without changing the controller pose. |
+| <a name="hud-anchor"></a>`Hud.anchor(x, y)` | Add fractions of the active resolution to the pixel position. Center a reticle with (.5,.5) and a negative half-size offset. |
+| <a name="hud-layer"></a>`Hud.layer(name)` | Queue background before world, hud above world, or overlay after all effects. Auto preserves immediate submission. Use explicit layers consistently. |
+| <a name="hud-region"></a>`Hud.region(x, y, width, height)` | Select normalized UVs. Regions sharing a texture can share a draw. |
+| <a name="tre-atlas"></a>`tre.atlas(image, columns, rows)` | Load a uniform-grid sprite sheet. Use padding around tiles with linear filtering. |
+| <a name="atlas-sprite"></a>`Atlas.sprite(index, pos=(0,0), size=None)` | Return an independent HUD sprite referencing a tile numbered from zero in row-major order. |
+| <a name="tre-hudgroup"></a>`tre.hudGroup(items)` | Group HUD items without changing local positions. |
+| <a name="hudgroup-move"></a>`HudGroup.move(x, y)` | Accumulate a pixel offset. |
+| <a name="hudgroup-shake"></a>`HudGroup.shake(intensity=20, duration=.5, decay=True)` | Apply a shared temporary shake in pixels. |
+| <a name="hudgroup-render"></a>`HudGroup.render()` | Submit items with the current offset and shake. |
+
+## Physics and groups
+
+| Call | Behavior |
+| --- | --- |
+| <a name="model-charactercontroller"></a>`Model.characterController(acceleration=40, deceleration=50, slopeLimit=45, stepHeight=.25)` | Configure a dynamic solid capsule. Y is up. Supply slope in degrees. |
+| <a name="model-walk"></a>`Model.walk(x, z, speed=4)` | Set desired horizontal movement in world axes. Direction is capped at unit length. Pass zeros to brake. |
+| <a name="model-jump"></a>`Model.jump(speed=3)` | Apply upward velocity when grounded. Returns whether the jump started. |
+| <a name="model-crouch"></a>`Model.crouch(on=True, factor=.6)` | Resize the capsule with feet fixed. Returns False if blocked by a ceiling. Set the visible animation separately. |
+| <a name="model-collisionlayer"></a>`Model.collisionLayer(bits)` | Assign the 32-bit membership field. The initial layer is 1. |
+| <a name="model-collisionmask"></a>`Model.collisionMask(bits)` | Select layers for contacts. Both masks must accept the other body. Sensors report overlaps without impulses. |
+| <a name="model-oncollisionenter"></a>`Model.onCollisionEnter()` | Drain new contacts. First poll starts tracking and includes current contacts. Poll each step. |
+| <a name="model-oncollisionstay"></a>`Model.onCollisionStay()` | Drain contacts retained since the last simulation step. |
+| <a name="model-oncollisionexit"></a>`Model.onCollisionExit()` | Drain ended contacts whose models are still alive. |
+| <a name="tre-raycast"></a>`tre.raycast(origin, direction, distance, mask=0xffffffff)` | Return the nearest (model, distance, position) or None. An origin inside hits at zero. |
+| <a name="tre-overlapsphere"></a>`tre.overlapSphere(position, radius, mask=0xffffffff)` | List bodies touching a sphere. |
+| <a name="tre-overlapbox"></a>`tre.overlapBox(position, size, mask=0xffffffff)` | List bodies in an axis-aligned box specified by center and full dimensions. |
+| <a name="tre-overlapcone"></a>`tre.overlapCone(position, direction, angle, distance, mask=0xffffffff)` | List bodies intersecting a finite cone. Supply the half-angle in degrees between 0 and 90 and axial length. |
+| <a name="model-group"></a>`Model.group()` | Create a spawnable group sharing mesh and material. Apply physics on the group for subsequent spawns. |
+| <a name="modelgroup-reserve"></a>`ModelGroup.reserve(count)` | Preallocate reusable handles for static geometry. Externally held handles are excluded from reuse. |
+| <a name="modelgroup-spawn"></a>`ModelGroup.spawn(pos)` | Add an independent copy with group physics, layers and rules. Returns the model. |
+| <a name="modelgroup-activecount"></a>`ModelGroup.activeCount()` | Read active count excluding reserved capacity. |
+| <a name="modelgroup-clear"></a>`ModelGroup.clear()` | Unload members while keeping template and configuration. |
+| <a name="modelgroup-pause"></a>`ModelGroup.pause()` | Suspend rules and physics integration for this group. |
+| <a name="modelgroup-resume"></a>`ModelGroup.resume()` | Resume the group. |
+| <a name="modelgroup-collisionlayer"></a>`ModelGroup.collisionLayer(bits)` | Set layer membership for current and future members. |
+| <a name="modelgroup-collisionmask"></a>`ModelGroup.collisionMask(bits)` | Set contact masks for current and future members. |
+| <a name="modelgroup-removeoncollision"></a>`ModelGroup.removeOnCollision(other)` | Remove members touching another group on a simulation tick. |
+| <a name="model-remove"></a>`Model.remove()` | Remove a spawned member from its group or unload an independent model. |
+
+## Particle systems
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-createparticles"></a>`tre.createParticles(image="square", count=100, mode="2D", size=None, seed=1, layer=None, additive=False)` | Allocate a pool. Use a HUD shape or image for 2D, and a model, supported primitive or image for 3D. Additive applies to 3D. |
+| <a name="particles-pos"></a>`Particles.pos(x, y, z=0)` | Set the emission point in pixels or world units. |
+| <a name="particles-velocity"></a>`Particles.velocity(x, y, z=0)` | Set common velocity in units per second. |
+| <a name="particles-gravity"></a>`Particles.gravity(x, y, z=0)` | Set acceleration in units per second squared. |
+| <a name="particles-spread"></a>`Particles.spread(x, y, z=0)` | Randomize initial velocity by up to these amounts per axis. |
+| <a name="particles-angularvelocity"></a>`Particles.angularVelocity(degrees, pivot=(.5,.5))` | Rotate the field around a normalized screen pivot in degrees per second. |
+| <a name="particles-spin"></a>`Particles.spin(degrees)` | Spin individual sprites in degrees per second. |
+| <a name="particles-wrap"></a>`Particles.wrap(on=True)` | Distribute a 2D field across the screen and wrap particles at its edges. |
+| <a name="particles-lifetime"></a>`Particles.lifetime(seconds)` | Set lifetime. Without a rate, active particles respawn automatically. |
+| <a name="particles-emission"></a>`Particles.emission(rate)` | Start rate-based emission in particles per second. Use zero for bursts only. |
+| <a name="particles-emit"></a>`Particles.emit(count)` | Emit a burst, recycling oldest slots at capacity. |
+| <a name="particles-coloroverlife"></a>`Particles.colorOverLife(start, end)` | Interpolate RGB triples from 0 to 255 over the lifetime. |
+| <a name="particles-sizeoverlife"></a>`Particles.sizeOverLife(endScale)` | Interpolate from original size to a nonnegative scale. |
+| <a name="particles-opacityoverlife"></a>`Particles.opacityOverLife(start, end)` | Interpolate opacity between values from 0 to 1. |
+| <a name="particles-pause"></a>`Particles.pause(on=True)` | Freeze this emitter independently. |
+| <a name="particles-render"></a>`Particles.render()` | Advance once per rendered frame and submit instanced sprites. An emitter that is never rendered does not advance. |
+
+## Alphabetical index
+
+- [AssetTask.ready](#assettask-ready)
+- [AssetTask.result](#assettask-result)
+- [Atlas.sprite](#atlas-sprite)
+- [Camera.axes](#camera-axes)
+- [Camera.distanceTo](#camera-distanceto)
+- [Camera.forward](#camera-forward)
+- [Camera.isVisible](#camera-isvisible)
+- [Camera.move](#camera-move)
+- [Camera.right](#camera-right)
+- [Camera.screenToWorld](#camera-screentoworld)
+- [Camera.shake](#camera-shake)
+- [Camera.up](#camera-up)
+- [Camera.worldToScreen](#camera-worldtoscreen)
+- [Hud.anchor](#hud-anchor)
+- [Hud.layer](#hud-layer)
+- [Hud.region](#hud-region)
+- [HudGroup.move](#hudgroup-move)
+- [HudGroup.render](#hudgroup-render)
+- [HudGroup.shake](#hudgroup-shake)
+- [Model.addLOD](#model-addlod)
+- [Model.alphaMode](#model-alphamode)
+- [Model.billboard](#model-billboard)
+- [Model.characterController](#model-charactercontroller)
+- [Model.collisionLayer](#model-collisionlayer)
+- [Model.collisionMask](#model-collisionmask)
+- [Model.crouch](#model-crouch)
+- [Model.group](#model-group)
+- [Model.jump](#model-jump)
+- [Model.layer](#model-layer)
+- [Model.lookAt](#model-lookat)
+- [Model.occlusionCulling](#model-occlusionculling)
+- [Model.onCollisionEnter](#model-oncollisionenter)
+- [Model.onCollisionExit](#model-oncollisionexit)
+- [Model.onCollisionStay](#model-oncollisionstay)
+- [Model.region](#model-region)
+- [Model.remove](#model-remove)
+- [Model.renderDistance](#model-renderdistance)
+- [Model.shadowDistance](#model-shadowdistance)
+- [Model.shadowQuality](#model-shadowquality)
+- [Model.staticInstances](#model-staticinstances)
+- [Model.walk](#model-walk)
+- [ModelGroup.activeCount](#modelgroup-activecount)
+- [ModelGroup.clear](#modelgroup-clear)
+- [ModelGroup.collisionLayer](#modelgroup-collisionlayer)
+- [ModelGroup.collisionMask](#modelgroup-collisionmask)
+- [ModelGroup.pause](#modelgroup-pause)
+- [ModelGroup.removeOnCollision](#modelgroup-removeoncollision)
+- [ModelGroup.reserve](#modelgroup-reserve)
+- [ModelGroup.resume](#modelgroup-resume)
+- [ModelGroup.spawn](#modelgroup-spawn)
+- [Particles.angularVelocity](#particles-angularvelocity)
+- [Particles.colorOverLife](#particles-coloroverlife)
+- [Particles.emission](#particles-emission)
+- [Particles.emit](#particles-emit)
+- [Particles.gravity](#particles-gravity)
+- [Particles.lifetime](#particles-lifetime)
+- [Particles.opacityOverLife](#particles-opacityoverlife)
+- [Particles.pause](#particles-pause)
+- [Particles.pos](#particles-pos)
+- [Particles.render](#particles-render)
+- [Particles.sizeOverLife](#particles-sizeoverlife)
+- [Particles.spin](#particles-spin)
+- [Particles.spread](#particles-spread)
+- [Particles.velocity](#particles-velocity)
+- [Particles.wrap](#particles-wrap)
+- [StaticInstances.render](#staticinstances-render)
+- [StaticInstances.update](#staticinstances-update)
+- [Timer.cancel](#timer-cancel)
+- [tre.atlas](#tre-atlas)
+- [tre.cacheStats](#tre-cachestats)
+- [tre.clearCache](#tre-clearcache)
+- [tre.createParticles](#tre-createparticles)
+- [tre.hudGroup](#tre-hudgroup)
+- [tre.isPaused](#tre-ispaused)
+- [tre.lerp](#tre-lerp)
+- [tre.loadAsync](#tre-loadasync)
+- [tre.overlapBox](#tre-overlapbox)
+- [tre.overlapCone](#tre-overlapcone)
+- [tre.overlapSphere](#tre-overlapsphere)
+- [tre.pause](#tre-pause)
+- [tre.rawDeltaTime](#tre-rawdeltatime)
+- [tre.raycast](#tre-raycast)
+- [tre.rebaseOrigin](#tre-rebaseorigin)
+- [tre.restartScene](#tre-restartscene)
+- [tre.setMaterialSorting](#tre-setmaterialsorting)
+- [tre.setScene](#tre-setscene)
+- [tre.timer](#tre-timer)
+- [tre.timeScale](#tre-timescale)

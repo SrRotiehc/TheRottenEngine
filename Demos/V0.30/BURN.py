@@ -111,7 +111,7 @@ mistletoe.billboard("vertical")
 def scatter(model,count,y):
     positions=[(random.randint(-25,25),y,random.randint(-87,87)) for _ in range(count)]
     turns=[(0,random.randrange(360),0) for _ in range(count)]
-    return model.staticInstances(positions,turns,cellSize=8)
+    return model.staticInstances(positions,turns,cellSize=16)
 
 
 meadow=scatter(grass,900,-.75)

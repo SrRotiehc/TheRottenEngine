@@ -229,7 +229,7 @@ struct Model_set : phys::Transform {
     double distanceLimit=INFINITY,shadowLimit=INFINITY;
     int shadowQuality=-1, facingMode=0;
     float cutoff=-1,opacity=1;
-    bool additive=false,blend=false;
+    bool additive=false,blend=false,ordered=false;
     std::array<float,4> uv{0,0,1,1};
     std::shared_ptr<LodList> lods;
     std::shared_ptr<metrics::Occlusion> occlusion;
@@ -1434,7 +1434,7 @@ struct DrawBasis {
 void drawModel(Model_set& m,const anim::SkinBinding* layout) {
     if (!prepareView(m)) return;
     DrawBasis(m).submit(m,layout);
-    if (!lighting.enabled) flushScene();
+    if (!lighting.enabled && !m.ordered) flushScene();
 }
 
 //---------------- HUD: 2D images over the screen ----------------
@@ -1464,9 +1464,16 @@ struct HudInstance {
 std::vector<HudInstance> hudItems;
 GLuint hudTexture=0,hudSampler=0;
 
+bool backgroundDraw=false;
 void beginHudDraw(GLuint texture,GLuint sampler) {
     if (sampler) gl.BindSampler(0,sampler);
-    glDisable(GL_DEPTH_TEST);
+    if(backgroundDraw){
+        // Legacy unlit draws can have already written opaque depth.
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthRange(1,1);
+        glDepthMask(GL_FALSE);
+    }else glDisable(GL_DEPTH_TEST);
     glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
@@ -1480,6 +1487,11 @@ void endHudDraw(GLuint sampler) {
     glDisable(GL_BLEND);
     glPolygonMode(GL_FRONT_AND_BACK,g_wireframe?GL_LINE:GL_FILL);
     glEnable(GL_DEPTH_TEST);
+    if(backgroundDraw){
+        glDepthRange(0,1);
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+    }
     ++stats.hudDraws;
 }
 void flushHud() {
@@ -1608,8 +1620,10 @@ void drainLayer(int index){
     auto& items=layers[index];
     if(items.empty())return;
     flushHud();
+    backgroundDraw=index==0;
     for(auto& h:items)drawHud(h,true,true);
     flushHud();
+    backgroundDraw=false;
     items.clear();
 }
 void flushBackground(){drainLayer(0);}
@@ -3584,7 +3598,7 @@ NB_MODULE(tre,m){
                 if (!basis || rotations || scales) basis.emplace(copy);
                 basis->submit(copy,m.binding.get());
             }
-            if (!lighting.enabled) flushScene();
+            if (!lighting.enabled && !copy.ordered) flushScene();
             return py::none();
         },py::arg("positions"),py::arg("rotations")=py::none(),
            py::arg("scales")=py::none(),py::arg("colors")=py::none(),py::kw_only(),py::arg("collision")=false)
