@@ -142,7 +142,7 @@ be.quit()
 ```
 
 - `hud.addPhysics(body="dynamic", collider="auto", mass=1, gravity=True, friction=0.5, restitution=0, sensor=False, size=None, offset=None)` accepts dynamic, static and kinematic bodies. Auto uses a circle for circles and rings, and an oriented bounding box for every other HUD. Use `"circle"` or `"box"` explicitly to override this. Circle diameter is the larger dimension. Offset is relative to the rotated center. Sensors report contacts without pushing bodies apart.
-- `velocity()`, `velocity(x, y)`, `force((x, y))`, `applyImpulse((x, y))`, `gravity(on)`, `collision(on)`, `collidesWith(other)`, `isGrounded()`, `hasPhysics()` and `removePhysics()` follow the 3D API. Vector queries return pairs. The solver responds to translations and uses the HUD rotation and pivot for collision shapes.
+- `velocity()`, `velocity(x, y)`, `force((x, y))`, `applyImpulse((x, y))`, `gravity(on)`, `collision(on)`, `collidesWith(other)`, `isGrounded()`, `hasPhysics()` and `removePhysics()` follow the 3D API. Vector queries return pairs. The solver follows the HUD angle and pivot. Use `hud.angularVelocity(90)` for a counterclockwise quarter turn per second and `hud.rotationLocked(True)` to stop rotation.
 - `setGravity2D((x, y))`, `getGravity2D()`, `setPhysicsAuto2D(on)` and `stepPhysics2D(dt)` control only the HUD world. The same fixed step and manual-step rules apply as in 3D.
 
 ## Multiple windows
@@ -199,7 +199,7 @@ be.setRenderDepth(20000)
 be.setRenderDepth()  # restore 5000
 ```
 
-Call before drawing the frame (or before `start()`). Each window has its own setting. Pass a finite distance greater than 0.1; the near plane remains at 0.1. This does not change physics, HUD rendering or the lighting file's separate shadow distance. Very large distances reduce depth-buffer precision, so use only as much range as your scene needs.
+Call before drawing the frame (or before `start()`). Each window has its own setting. Pass a finite distance greater than 0.1. The near plane stays at 0.1. Distances above 5000 automatically use logarithmic depth for the camera. This improves separation between nearby surfaces around 20000 units and adds per-fragment work. The default distance keeps the standard depth test. Physics, HUD drawing and shadow distance are independent. Avoid placing two faces in exactly the same plane, since they still have identical depth.
 
 ## Free camera and model attachment
 
@@ -470,6 +470,28 @@ be.quit()
 
 Run [physics_demo.py](../Demos/V0.25/physics_demo.py). Use A and D to accelerate the orange ball, Space to jump, R to reset and Escape to quit.
 
+### Rolling on a ramp
+
+After `start()`, create the ramp and the ball once. Render both each frame. With automatic physics, `flip()` advances the simulation. Gravity pulls the ball down the slope and friction at the contact point turns it. Give the ball a patterned texture to make the spin visible.
+
+```python
+ramp = be.loadModel("plane", pos=(0, -1, -4), scale=8, rotation=(90, 45, 20))
+ramp.addPhysics("static")
+ball = be.loadModel("sphere", pos=(0, 0, -4))
+ball.addPhysics()
+```
+
+For a 2D scene, the same interaction uses pixel coordinates and a circle collider.
+
+```python
+ramp = be.loadHud("square", pos=(0, 300), size=(800, 20), rotation=340)
+ramp.addPhysics("static")
+ball = be.loadHud("circle", pos=(380, 220), size=(40, 40))
+ball.addPhysics()
+```
+
+Use `collider="sphere"` for an imported ball and `collider="circle"` for a round sprite. If either surface has zero friction, a sliding ball gains no spin from that contact. Use velocity or impulses for physical movement. Direct position edits can bypass the contact response.
+
 ### Attach a body
 
 ```python
@@ -494,6 +516,8 @@ model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True,
 | `be.setGravity((0, -9.81, 0))`, `be.getGravity()` | Set or read world acceleration. Y points up. Distances are in world units and time is in seconds. |
 | `model.gravity(False)`, `model.gravity()` | Disable or check the gravity flag on this model. Turning off gravity preserves velocity. |
 | `model.velocity(2, 0, 0)`, `model.velocity()` | Set or read world velocity. A tuple is also accepted. Static bodies cannot be given velocity. |
+| `model.angularVelocity(0, 90, 0)`, `model.angularVelocity()` | Set or read world XYZ spin in degrees per second. Accepts a tuple. A nonzero value unlocks a dynamic or kinematic body. Static bodies cannot spin. |
+| `model.rotationLocked(True)`, `model.rotationLocked()` | Stop spin and lock the current orientation against contact impulses. Use `False` to let a box tip. The lock also works on HUD bodies and leaves manual rotation available. |
 | `model.applyImpulse((0, 6, 0))` | Instantly change dynamic velocity by impulse divided by mass. |
 | `model.force((10, 0, 0))`, `model.force()` | Set or read a persistent force on a dynamic body. Pass `(0, 0, 0)` to stop applying it. |
 | `model.collision(False)`, `model.collision()` | Disable or check collision detection and response. Motion continues. |
@@ -505,7 +529,7 @@ model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True,
 
 The solver estimates both the initial speed and the speed after force and gravity when choosing collision substeps. The normal `flip()` advances physics once after presentation for the next frame. It uses the engine's capped frame delta and a fixed 1/120 s accumulator. For deterministic stepping, call `be.setPhysicsAuto(False)` and then `be.stepPhysics(dt)` with 0 to 1 second per call. Use `be.setPhysicsAuto(True)` to resume. A manual step suppresses automatic advancement at the next `flip()` even if auto mode is enabled. Rendering a model twice never steps it twice.
 
-The native solver handles linear motion and contacts between oriented boxes and spheres. The broad phase sorts bounds on X before testing candidate pairs. Rotation follows the model's transform. Impacts do not generate angular velocity or torque. Concave meshes and capsules use simple proxy colliders. The solver takes up to 16 subdivisions per tick for speed. Extreme speeds or teleporting with `pos()` or `move()` can still skip thin obstacles. Use velocity for continuous movement.
+The native solver uses solid sphere, disk and box inertia. It applies normal and friction impulses at a representative contact point. Dynamic sphere and circle colliders start free to rotate. Dynamic boxes start locked to keep characters upright. Unlock them for off-center impacts. Rotation is about the collider center, including any offset. Box contacts use a single point, so a pile of rotating boxes can wobble. Concave meshes and capsules use simple proxy colliders. The solver takes up to 16 subdivisions per tick for speed. Extreme speeds or teleporting with `pos()` or `move()` can still skip thin obstacles. Use velocity for continuous movement.
 
 ## Raster lighting and shadows
 
