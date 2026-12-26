@@ -56,8 +56,8 @@ py::tuple captureFrame(){
     glGetIntegerv(GL_PACK_SKIP_PIXELS,&skipPixels);
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
     glGetIntegerv(GL_READ_BUFFER,&oldReadBuffer);
-    GLboolean doubleBuffered=GL_FALSE;
-    if(!framebuffer)glGetBooleanv(GL_DOUBLEBUFFER,&doubleBuffered);
+    GLint doubleBuffered=GL_FALSE;
+    if(!framebuffer)glGetIntegerv(GL_DOUBLEBUFFER,&doubleBuffered);
     glReadBuffer(framebuffer?GL_COLOR_ATTACHMENT0:(doubleBuffered?GL_BACK:GL_FRONT));
     gl.BindBuffer(GL_PIXEL_PACK_BUFFER,0);
     glPixelStorei(GL_PACK_ALIGNMENT,1);
