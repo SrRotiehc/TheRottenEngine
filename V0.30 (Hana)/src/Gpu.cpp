@@ -105,6 +105,9 @@ int discreteRank(const fs::path& dir,const std::string& driver,const std::string
 }
 
 std::vector<Gpu> listGpus() {
+#ifdef __ANDROID__
+    return {}; // EGL driver is chosen by Android; do not inspect desktop PCI sysfs.
+#endif
     std::vector<Gpu> gpus;
     std::error_code ec;
     for (fs::directory_iterator it("/sys/bus/pci/devices", ec), end; !ec && it != end; it.increment(ec)) {
@@ -278,6 +281,10 @@ void bindGpu(nanobind::module_& module, const bool& contextActive) {
     active=state;
     module.def("setGPU", [listType, &contextActive, state](py::object index,py::object path) {
         auto gpus = listGpus();
+#ifdef __ANDROID__
+        if(!index.is_none() || !path.is_none())
+            throw py::value_error("TRE Android uses the EGL driver chosen by the system; desktop GPU selection is unavailable.");
+#endif
         if (contextActive && (!index.is_none() || !path.is_none()))
             throw std::runtime_error("setGPU must be called before start()");
         if (!contextActive) {

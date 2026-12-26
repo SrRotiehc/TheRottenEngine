@@ -880,6 +880,11 @@ def _media_dims(value, name, count):
 
 
 def _media_tool(name):
+    import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL media processing requires a browser backend; FFmpeg subprocess is unavailable."), "TRE-E003")
+    if sys.platform == "android":
+        raise _tre_error(RuntimeError("TRE Android does not yet have a native video decoder/encoder backend."), "TRE-E003")
     import shutil
     exe = shutil.which(name)
     if exe is None:
@@ -888,21 +893,51 @@ def _media_tool(name):
     return exe
 
 
+def _windows_media_run(args, timeout, stdout, stderr):
+    """Wait for the entire owned Windows process tree, not just a shim."""
+    import subprocess
+    import time
+    process,job=_spawn_media_process(args,stdout,stderr)
+    deadline=time.monotonic()+timeout
+    try:
+        # Output is a temporary file rather than PIPE. Even a shim that exits
+        # before its child cannot deadlock communicate() or publish an output
+        # that a still-running descendant continues writing.
+        while job.active():
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                raise subprocess.TimeoutExpired(args,timeout)
+            time.sleep(min(.02,remaining))
+        return process.wait(timeout=1)
+    finally:
+        # On timeout or error this kills every owned descendant. On success
+        # the job is empty, but close its handle just the same.
+        job.terminate()
+        process.wait(timeout=2)
+
+
 def _media_command(args, timeout, capture=False):
     import subprocess
     import sys
     import tempfile
     try:
         with tempfile.TemporaryFile() as errors:
-            result = subprocess.run(args, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                                    stderr=errors, timeout=timeout, shell=False,
-                                    creationflags=0x08000000 if sys.platform == "win32" else 0)
-            if result.returncode:
+            if sys.platform=="win32":
+                with tempfile.TemporaryFile() as output:
+                    status=_windows_media_run(args,timeout,output if capture else subprocess.DEVNULL,errors)
+                    output.seek(0)
+                    data=output.read() if capture and status==0 else None
+            else:
+                result = subprocess.run(args, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                                        stderr=errors, timeout=timeout, shell=False,
+                                        creationflags=0)
+                status,data=result.returncode,result.stdout
+            if status:
                 errors.seek(0)
                 reason = errors.read(4096).decode("utf-8", errors="replace").strip()
                 raise _tre_error(RuntimeError("TRE media command failed: " + reason), "TRE-E003")
-            return result.stdout if capture else None
+            return data if capture else None
     except subprocess.TimeoutExpired as error:
         raise _tre_error(TimeoutError("TRE media command timed out"), "TRE-E011") from error
     except OSError as error:
@@ -1577,7 +1612,16 @@ def packProject(source, destination, entry="main.py", *, overwrite=False):
             # Atomic create without clobbering a file created by another
             # process after our initial check. Fail on filesystems without
             # hardlink support rather than silently replacing an existing file.
-            os.link(temporary,destination)
+            try:
+                os.link(temporary,destination)
+            except PermissionError as error:
+                import sys
+                if sys.platform == "android":
+                    raise OSError(error.errno,
+                        "TRE Android storage denied hardlink publication required for atomic no-overwrite. "
+                        "Use overwrite=True only when replacement is explicitly allowed, or export on desktop.",
+                        str(destination)) from error
+                raise
         return str(destination)
     except OSError as error:
         raise _tre_error(error, "TRE-E011")
@@ -1781,6 +1825,71 @@ def openProject(path):
     return Project(path)
 
 
+def _publish_project_directory(staging, destination):
+    # Both paths are siblings, so a successful directory rename publishes
+    # all verified files together. Never use POSIX rename/replace here: it
+    # can overwrite an existing empty directory during a race.
+    import os
+    import sys
+    if os.name == "nt":
+        os.rename(staging, destination)  # Windows refuses existing targets
+    elif sys.platform.startswith("linux"):
+        import errno
+        try:
+            import ctypes
+        except ImportError as error:
+            raise OSError(errno.ENOSYS, "Atomic extraction requires the standard ctypes module") from error
+        library = ctypes.CDLL(None, use_errno=True)
+        rename = getattr(library, "renameat2", None)
+        if rename is None:
+            raise OSError(errno.ENOSYS, "Atomic no-overwrite directory rename is unavailable")
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                           ctypes.c_char_p, ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        # Linux RENAME_NOREPLACE, absolute paths, AT_FDCWD.
+        if rename(-100, os.fsencode(staging), -100, os.fsencode(destination), 1):
+            code = ctypes.get_errno()
+            message = ("Destination filesystem does not support atomic no-overwrite directory rename"
+                       if code in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP) else os.strerror(code))
+            raise OSError(code, message, str(destination))
+    else:
+        raise OSError("Atomic no-overwrite extraction is not available on this platform")
+
+
+def extractProject(path, destination):
+    """Verify and persist a .tre project in a new directory; never run its code."""
+    import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL cannot atomically extractProject() into a persistent directory; use openProject() for verified temporary files."), "TRE-E003")
+    if sys.platform == "android":
+        raise _tre_error(RuntimeError("TRE Android persistent project extraction is not available; use openProject() for verified temporary extraction."), "TRE-E003")
+    import shutil
+    import tempfile
+    from pathlib import Path
+    path = _project_path(path, archive=True)
+    target = _project_path(destination)
+    staging = None
+    try:
+        target = target.parent.resolve(strict=True) / target.name
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(str(target))
+        # Private sibling temporary directory: no files become visible at
+        # the requested destination until every streamed digest is verified.
+        staging = Path(tempfile.mkdtemp(prefix=".tre-extract-", dir=target.parent))
+        try:
+            _project_read(path, staging)
+            _publish_project_directory(staging, target)
+            staging = None  # do not delete a renamed/committed directory
+        finally:
+            if staging is not None:
+                shutil.rmtree(staging)
+        return str(target)
+    except OSError as error:
+        if getattr(error, "tre_code", None) is not None:
+            raise
+        raise _tre_error(error, "TRE-E011")
+
+
 def _camera_device(device):
     import re
     import sys
@@ -1824,7 +1933,7 @@ def _camera_command(device,size,fps,maxSeconds):
 
 
 class _CameraWindowsJob:
-    """Own a Windows capture process and every descendant, including shims.
+    """Own a Windows media process and every descendant, including shims.
 
     Creation is suspended, so the child cannot spawn outside the job before
     assignment. The job is kill-on-close and never targets unrelated PIDs.
@@ -1849,6 +1958,12 @@ class _CameraWindowsJob:
             _fields_=[("BasicLimitInformation",BasicLimits),("IoInfo",IoCounters),
                       ("ProcessMemoryLimit",c.c_size_t),("JobMemoryLimit",c.c_size_t),
                       ("PeakProcessMemoryUsed",c.c_size_t),("PeakJobMemoryUsed",c.c_size_t)]
+        class Accounting(c.Structure):
+            _fields_=[(name,c.c_longlong) for name in
+                      ("TotalUserTime","TotalKernelTime","ThisPeriodTotalUserTime","ThisPeriodTotalKernelTime")]
+            _fields_ += [(name,w.DWORD) for name in
+                         ("TotalPageFaultCount","TotalProcesses","ActiveProcesses","TotalTerminatedProcesses")]
+        self.Accounting=Accounting
         class ThreadEntry(c.Structure):
             _fields_=[("dwSize",w.DWORD),("cntUsage",w.DWORD),("th32ThreadID",w.DWORD),
                       ("th32OwnerProcessID",w.DWORD),("tpBasePri",w.LONG),
@@ -1860,6 +1975,8 @@ class _CameraWindowsJob:
         k.SetInformationJobObject.restype=w.BOOL
         k.AssignProcessToJobObject.argtypes=[w.HANDLE,w.HANDLE]
         k.AssignProcessToJobObject.restype=w.BOOL
+        k.QueryInformationJobObject.argtypes=[w.HANDLE,c.c_int,c.c_void_p,w.DWORD,c.POINTER(w.DWORD)]
+        k.QueryInformationJobObject.restype=w.BOOL
         k.TerminateJobObject.argtypes=[w.HANDLE,w.UINT]
         k.TerminateJobObject.restype=w.BOOL
         k.CloseHandle.argtypes=[w.HANDLE]
@@ -1937,6 +2054,12 @@ class _CameraWindowsJob:
         finally:
             k.CloseHandle(snapshot)
 
+    def active(self):
+        info=self.Accounting()
+        if not self.k.QueryInformationJobObject(self.handle,1,self.c.byref(info),self.c.sizeof(info),None):
+            raise self.c.WinError(self.c.get_last_error())
+        return info.ActiveProcesses
+
     def terminate(self):
         if self.handle:
             # Even if the shim's own process already exited, its children
@@ -1946,6 +2069,44 @@ class _CameraWindowsJob:
             if not self.k.CloseHandle(self.handle):
                 raise self.c.WinError(self.c.get_last_error())
             self.handle=None
+
+    def __del__(self):
+        try:self.terminate()
+        except Exception:pass
+
+
+def _spawn_media_process(args,stdout,stderr,bufsize=0):
+    import subprocess
+    import sys
+    if sys.platform!="win32":
+        try:
+            return subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr,
+                                    bufsize=bufsize,shell=False),None
+        except OSError as error:
+            raise _tre_error(error,"TRE-E011")
+    job=process=None
+    try:
+        job=_CameraWindowsJob()
+        process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr,
+                                 bufsize=bufsize,shell=False,creationflags=0x08000000|0x00000004)
+        job.assign_and_resume(process.pid)
+        return process,job
+    except BaseException as error:
+        # Never resume an unassigned Windows child or leave a suspended shim.
+        if job is not None:
+            try:job.terminate()
+            except OSError:pass
+        if process is not None:
+            if process.poll() is None:
+                try:process.kill()
+                except OSError:pass
+            try:process.wait(timeout=2)
+            except (OSError,subprocess.TimeoutExpired):pass
+            if process.stdout is not None:process.stdout.close()
+            if process.stderr is not None:process.stderr.close()
+        if not isinstance(error,Exception):
+            raise
+        raise _tre_error(RuntimeError("TRE could not establish media process ownership: "+str(error)),"TRE-E003") from error
 
 
 class _CameraSession:
@@ -1972,38 +2133,7 @@ class _CameraSession:
         self.failure=None
         self.stderr=bytearray()
         self.threads=[]
-        self._job=None
-        self.process=None
-        try:
-            if sys.platform=="win32":
-                self._job=_CameraWindowsJob()
-            self.process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-                                          stderr=subprocess.PIPE,bufsize=0,shell=False,
-                                          creationflags=(0x08000000|0x00000004) if self._job is not None else 0)
-            if self._job is not None:
-                self._job.assign_and_resume(self.process.pid)
-        except BaseException as error:
-            if sys.platform!="win32":
-                if isinstance(error,OSError):
-                    raise _tre_error(error,"TRE-E011")
-                raise
-            # Fail closed if Windows will not allow safe job ownership. Do not
-            # ever resume an unassigned process or leave a suspended shim.
-            if self._job is not None:
-                try:self._job.terminate()
-                except OSError:pass
-                self._job=None
-            if self.process is not None:
-                if self.process.poll() is None:
-                    try:self.process.kill()
-                    except OSError:pass
-                try:self.process.wait(timeout=2)
-                except (OSError,subprocess.TimeoutExpired):pass
-                self.process.stdout.close()
-                self.process.stderr.close()
-            if not isinstance(error,Exception):
-                raise
-            raise _tre_error(RuntimeError("TRE could not establish camera process ownership: "+str(error)),"TRE-E003") from error
+        self.process,self._job=_spawn_media_process(args,subprocess.PIPE,subprocess.PIPE)
         try:
             for name,target in (("errors",self._errors),("frames",self._reader),("watch",self._watch)):
                 worker=threading.Thread(target=target,name="tre-camera-"+name,daemon=True)
@@ -2276,3 +2406,104 @@ def _close_camera_inputs():
 
 import atexit as _camera_atexit
 _camera_atexit.register(_close_camera_inputs)
+
+
+def muxMedia(video, audio, destination, *, fit="video", overwrite=False, timeout=120):
+    """Combine first visual and first audio tracks from two local media files.
+
+    fit="video" keeps the visual timeline, trimming excess sound or padding
+    shorter sound with silence. fit="shortest" stops at the earlier track end.
+    Both timelines align their first decoded sample/frame at time zero.
+    Video and audio are re-encoded for the destination container.
+    """
+    import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL media muxing requires a browser backend; FFmpeg subprocess is unavailable."), "TRE-E003")
+    if sys.platform == "android":
+        raise _tre_error(RuntimeError("TRE Android media muxing requires a native video/audio backend, which is not available yet."), "TRE-E003")
+    import os
+    import tempfile
+    video,audio,destination=map(_media_path,(video,audio,destination))
+    if not isinstance(fit,str) or fit not in ("video","shortest"):
+        raise _tre_error(ValueError("TRE mux fit must be 'video' or 'shortest'"),"TRE-E002")
+    if type(overwrite) is not bool:
+        raise _tre_error(TypeError("TRE overwrite must be a bool"),"TRE-E001")
+    timeout=_media_number(timeout,"timeout",1,600)
+    video_format=_media_inputs.get(video.suffix.lower())
+    audio_format=_media_inputs.get(audio.suffix.lower())
+    output=_media_outputs.get(destination.suffix.lower())
+    if video_format is None or audio_format is None or output is None or output[1] is None:
+        raise _tre_error(ValueError("TRE mux requires supported local sources and an MP4/MOV/MKV/WebM destination"),
+                         "TRE-E002")
+    muxer,video_codec,audio_codec=output
+    try:
+        if destination.is_symlink():
+            raise ValueError("TRE destination cannot be a symlink")
+        for source in (video,audio):
+            if not source.is_file():
+                raise FileNotFoundError(str(source))
+            if source==destination or (destination.exists() and source.samefile(destination)):
+                raise ValueError("TRE cannot overwrite an input media file")
+        if destination.exists() and not overwrite:
+            raise FileExistsError(str(destination))
+        if destination.exists() and not destination.is_file():
+            raise ValueError("TRE destination must be a regular file")
+    except OSError as error:
+        raise _tre_error(error,"TRE-E011")
+    except ValueError as error:
+        raise _tre_error(error,"TRE-E002")
+
+    _,visual,_=_media_probe(video,video_format,timeout)
+    _,_,sound=_media_probe(audio,audio_format,timeout)
+    if visual is None or sound is None:
+        raise _tre_error(ValueError("TRE mux requires a visual track in video and an audio track in audio"),"TRE-E002")
+    width,height=visual.get("width",0),visual.get("height",0)
+    if any(v<2 or v>8192 or v%2 for v in (width,height)):
+        raise _tre_error(ValueError("TRE mux video dimensions must be even and in 2..8192"),"TRE-E002")
+    temporary=None
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".tre-mux-",suffix=destination.suffix,
+                                         dir=destination.parent,delete=False) as stream:
+            temporary=stream.name
+        args=[_media_tool("ffmpeg"),"-nostdin","-v","error","-xerror","-y",
+              "-filter_threads","1","-threads","2"]
+        # Input options must be repeated for each source. The path and forced
+        # demuxer were validated; MOV external data references stay disabled.
+        def add_input(path,demuxer,visual_input):
+            args.extend(["-protocol_whitelist","file,pipe","-f",demuxer])
+            if demuxer=="mov":
+                args.extend(["-enable_drefs","0","-use_absolute_path","0"])
+            if visual_input:
+                args.append("-noautorotate")
+            args.extend(["-i",str(path)])
+        add_input(video,video_format,True)
+        add_input(audio,audio_format,False)
+        args += ["-map",f"0:{visual['index']}","-map",f"1:{sound['index']}",
+                 "-map_metadata","-1","-map_chapters","-1",
+                 "-vf","setpts=PTS-STARTPTS","-af","asetpts=PTS-STARTPTS"+(",apad" if fit=="video" else ""),
+                 "-c:v",video_codec,"-pix_fmt","yuv420p","-threads:v","2",
+                 "-c:a",audio_codec,"-ar","48000","-shortest","-t","86400","-sn","-dn"]
+        if video_codec=="mpeg4":
+            args += ["-q:v","3"]
+        args += ["-f",muxer,temporary]
+        _media_command(args,timeout)
+        _,result_video,result_audio=_media_probe(temporary,_media_inputs[destination.suffix.lower()],timeout)
+        if (result_video is None or result_audio is None or
+                (result_video.get("width"),result_video.get("height"))!=(width,height)):
+            raise _tre_error(RuntimeError("TRE mux output did not contain the expected visual and audio tracks"),
+                             "TRE-E003")
+        if overwrite:
+            os.replace(temporary,destination)
+        else:
+            os.link(temporary,destination)
+            os.unlink(temporary)
+        temporary=None
+        return str(destination)
+    except OSError as error:
+        raise _tre_error(error,"TRE-E011")
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass

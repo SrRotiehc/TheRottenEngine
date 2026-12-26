@@ -86,6 +86,122 @@ already installed CPython; that fixture is not distributed or a clean-PC
 compatibility guarantee. Android APK/XAPK and browser exports remain separate
 work.
 
+## Optional local Mesa fallback (Windows x64)
+
+A Windows desktop package may contain a **caller-supplied, trusted and
+license-reviewed Mesa redistributable** as an opt-in alternative renderer.
+TRE does not download a driver, install it system-wide, modify the registry,
+replace Windows OpenGL files, or automatically choose it at game startup.
+
+Prepare a curated x64 directory with Mesa's `opengl32.dll` at its root, all
+compatible dependencies that the DLL needs (keep them together as required
+by the distribution), and every applicable license/redistribution notice.
+Do not use a Windows system directory, GPU vendor installation directory,
+unreviewed full driver archive, or proprietary runtime files. The maintainer
+must verify the rights and required notices for **all** bundled components;
+a successful pack is not a license audit. Mesa itself uses multiple
+component licenses, and vendor distributions can have separate terms.
+See [Mesa licensing](https://docs.mesa3d.org/license.html); in particular,
+do not assume a third-party driver archive includes all required notices.
+
+Add these explicit options to the normal Windows packaging command:
+
+```powershell
+python tools/package_game.py --entry C:\Games\MyGame\main.py --engine Compilations --platform windows --python-version 3.12 --runtime C:\Trusted\PythonEmbed --mesa-runtime C:\Trusted\CuratedMesaX64 --mesa-notice licenses/MESA.txt --mesa-notice licenses/dependencies.txt --output C:\Output\MyGame.zip
+```
+
+(The paths and notice filenames above are examples; provide the real notices
+for the exact selected binaries. On PowerShell enter the command on one line
+or use its backtick continuation.) The same options work with `--project`
+and the native `--build-launcher` packaging option. Notice names are
+forward-slash relative paths inside the chosen runtime, repeatable. The
+packager validates the loader and DLL architectures, rejects unsafe links
+and archive collisions, and rejects installer scripts and known system/vendor
+DLL names, including proprietary DXIL/runtime components. Filename checks
+cannot establish provenance or legal rights. The curated tree is packaged at
+`mesa/`, including its supplied notices, and the manifest records hashes and
+the explicit loader/notice paths. No proprietary driver is supplied by TRE.
+
+At startup, the generated launcher exposes the local absolute loader path as
+`TRE_PACKAGED_MESA` **only if the bundle includes that option**. No DLL is
+preloaded and the normal adapter path remains unchanged unless the game
+explicitly chooses Mesa. For example, a game can let the player request it
+using a command-line flag, before opening the window:
+
+```python
+import os
+import sys
+import tre as be
+
+if "--mesa" in sys.argv[1:]:
+    path = os.environ.get("TRE_PACKAGED_MESA")
+    if not path:
+        raise RuntimeError("No bundled Mesa runtime is available.")
+    be.setGPU("mesa", path=path)
+# Otherwise keep normal hardware/adapter selection.
+be.start(960, 540)
+```
+
+TRE validates the actual renderer after context creation. Verify
+`be.gpuName()` and `be.gpuCapabilities()` after startup; if the selected
+library is not a compatible OpenGL 3.3 core Mesa implementation, initialization
+fails rather than silently claiming success. Restart the Python process
+before switching away from an explicitly loaded Windows Mesa DLL.
+The optional software renderer can be substantially slower than a real GPU
+driver; a Mesa build may use software or OS graphics acceleration depending
+on its components and the system. This is a compatibility fallback, **not**
+a replacement for a missing proprietary/kernel GPU driver and not support
+for all hardware or Windows versions. Windows still needs its compatible OS
+runtime and any required redistributable dependencies.
+
+Linux does not support this Windows bundle option. Install the appropriate
+Mesa/OpenGL/DRI or official vendor graphics drivers, SDL2 and the other TRE
+runtime dependencies from the distribution's trusted packages. With a system
+Mesa software implementation installed, select `be.setGPU("mesa")` before
+startup when appropriate. Do not copy random `libGL.so`/vendor files between
+systems; an OpenGL 3.3 context and compatible driver cannot be manufactured
+merely by including a loader file.
+
+Local structural test (no real driver required and no network):
+`python -I tests/mesa_bundle.py`. On Windows, additionally pass a real,
+curated license-reviewed runtime via `--mesa-runtime` and its repeatable
+`--notice` paths to test the actual rendering context in the generated
+bundle. The test packages into a private temporary directory and never
+publishes it. Without that runtime it explicitly skips the rendering test.
+
+## Package an existing .tre project
+
+Instead of listing separate files, provide a verified `.tre` project archive:
+
+```sh
+python -I tools/package_game.py --project MyGame.tre --engine Compilations   --platform linux --python-version 3.12 --output MyGame.run
+```
+
+Use the analogous Windows arguments (`--platform windows`, trusted
+`--runtime`, optional launcher and `.zip` output). The tool uses the existing
+Hana `openProject()` verifier; no separate ZIP reader or project execution
+is introduced during packaging. `--project` is mutually exclusive with
+`--entry` and does not accept `--asset`, because the archive is already a
+selected project. All its regular files and relative paths, including nested
+entry scripts, are transferred to the bundle. The entry must be Python
+`.py`. Existing package restrictions still apply. A project containing an
+engine binary/module or SDL2 runtime at its root is rejected rather than
+silently replacing it; choose the target engine with `--engine`.
+
+The verifier runs with the host Python and host architecture even when the
+bundle targets a different OS or Python version. If `--engine` contains only
+the target's binaries, specify a separate trusted host Hana compilation
+directory with `--verifier-engine /path/to/host/Compilations`. A current
+Hana verifier that supports the project format is required.
+
+On launch, packaged archive entries use the same behavior as
+[run_project.py](run_project.py), including ordinary desktop scripts or an
+initialization-only cooperative `frame()` loop. The original directory
+packaging mode is unchanged. Running a package deliberately executes code;
+checksums are not a sandbox, signature or authenticity guarantee. Local
+persistent extraction behaves as before; direct archive runner extraction
+is temporary.
+
 ## Integrity and restrictions
 
 - The selected binary must have matching ELF/PE x86-64 architecture and the

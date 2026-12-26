@@ -116,6 +116,9 @@ void draw(const phys::Vec& pos,const phys::Vec& size,const Color& color,
 #endif
 
     checkTextureThread();
+#ifdef TRE_EXPERIMENTAL_GLES30
+    throw py::value_error("TRE volumes require the experimental GLES 3.2 backend.");
+#endif
     if(offscreenAlphaCapture)
         throw py::value_error("TRE transparent capture supports HUD drawing only.");
     auto valid=[](double x,double low,double high){return std::isfinite(x)&&x>=low&&x<=high;};

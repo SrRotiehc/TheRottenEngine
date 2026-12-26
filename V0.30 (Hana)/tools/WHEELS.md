@@ -139,3 +139,13 @@ because TRE is an importable library, not a standalone pipx command. For
 players who should not install Python/SDL manually, keep the local desktop
 game packaging and separate .tre project archive formats: they serve distinct
 purposes.
+
+### CI verification update
+
+M5/M5B Linux and Windows candidate CI subsequently installed the generated
+native wheel into a clean virtual environment and rendered a real image,
+with the platform's selected driver and no network package downloads:
+[Linux and Windows successful M5B run](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52020976849).
+This confirms the tested binary wheel layout on both platforms, not universal
+Linux distribution portability. PyPI publication remains deferred, including
+manylinux policy and licensing review.

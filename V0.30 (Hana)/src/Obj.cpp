@@ -9,6 +9,11 @@
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
+#ifdef __ANDROID__
+#include <sstream>
+#include <locale>
+#include <type_traits>
+#endif
 
 namespace blue {
 namespace {
@@ -31,10 +36,23 @@ template<class T> T number(View token) {
     }
     if (token.empty()) throw std::runtime_error("missing number");
     T value{};
-    auto end = token.data() + token.size();
-    auto result = std::from_chars(token.data(), end, value);
-    if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value))
-        throw std::runtime_error("invalid number");
+#ifdef __ANDROID__
+    // NDK r28 libc++ does not provide floating from_chars. Preserve the
+    // decimal-dot, locale-independent and full-token validation contract.
+    if constexpr(std::is_floating_point_v<T>){
+        std::istringstream in{std::string(token)};
+        in.imbue(std::locale::classic());
+        in>>std::noskipws>>value;
+        if(!in || !in.eof() || !std::isfinite(value))
+            throw std::runtime_error("invalid number");
+    }else
+#endif
+    {
+        auto end = token.data() + token.size();
+        auto result = std::from_chars(token.data(), end, value);
+        if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value))
+            throw std::runtime_error("invalid number");
+    }
     return value;
 }
 

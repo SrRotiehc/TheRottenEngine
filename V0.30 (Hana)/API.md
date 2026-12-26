@@ -348,6 +348,9 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 | <a name="tre-startoffscreen"></a>`tre.startOffscreen(width=1280, height=720, *, driver=None)` | Start a hidden SDL OpenGL context with mandatory FBO and no window presentation/swap. Linux driver="offscreen" explicitly selects SDL software/headless-capable driver; Windows default hidden native WGL context still requires usable driver/desktop. No keyboard/mouse capture or visible window operations. |
 | <a name="tre-isoffscreen"></a>`tre.isOffscreen()` | Return true while explicit offscreen mode is active. |
 | <a name="tre-windowvisible"></a>`tre.windowVisible()` | Return SDL logical shown/hidden flag for current window. |
+| <a name="tre-muxmedia"></a>`tre.muxMedia(video, audio, destination, *, fit="video", overwrite=False, timeout=120)` | Combine first visual stream and first audio stream of explicitly supplied local files. Align starts, fit video duration by padding/trimming audio or fit="shortest", output MP4/MOV/MKV/WebM reencoded, optional local FFmpeg/FFprobe, atomic and no overwrite by default. |
+| <a name="tre-raycastbatch"></a>`tre.raycastBatch(rays, mask=0xffffffff)` | Up to 65,536 ordered ray specs (origin,direction,distance) or (origin,direction,distance,mask), validate whole input before querying. One world/BVH refresh, identical nearest-hit Model/distance/position or None per ray. Per-ray mask overrides default. |
+| <a name="tre-extractproject"></a>`tre.extractProject(path, destination)` | Verify every member/digest of a local .tre v1 and persist to a new destination directory atomically without overwriting. Returns absolute path. Existing target or unsupported atomic no-clobber filesystem rejects; never runs project code. Linux/Windows implementation. |
 
 ## Alphabetical index
 
@@ -529,6 +532,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.cropImage](#tre-cropimage)
 - [tre.deviceSensors](#tre-devicesensors)
 - [tre.exportMedia](#tre-exportmedia)
+- [tre.extractProject](#tre-extractproject)
 - [tre.getWind2D](#tre-getwind2d)
 - [tre.getWind](#tre-getwind)
 - [tre.gpuCapabilities](#tre-gpucapabilities)
@@ -541,6 +545,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.loadSphere](#tre-loadsphere)
 - [tre.loadText3D](#tre-loadtext3d)
 - [tre.loadTexture](#tre-loadtexture)
+- [tre.muxMedia](#tre-muxmedia)
 - [tre.noise2D](#tre-noise2d)
 - [tre.openAudioInput](#tre-openaudioinput)
 - [tre.openCameraInput](#tre-opencamerainput)
@@ -554,6 +559,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.rawDeltaTime](#tre-rawdeltatime)
 - [tre.raycast2D](#tre-raycast2d)
 - [tre.raycast](#tre-raycast)
+- [tre.raycastBatch](#tre-raycastbatch)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
 - [tre.recordVideo](#tre-recordvideo)
 - [tre.remap](#tre-remap)

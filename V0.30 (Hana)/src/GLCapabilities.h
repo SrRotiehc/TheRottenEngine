@@ -29,6 +29,17 @@ struct GLCapabilities {
         minor=integer(GL_MINOR_VERSION);
         if(!atLeast(3,0))
             throw std::runtime_error("TRE WebGL experiment requires OpenGL ES 3.0 / WebGL2.");
+#elif defined(TRE_GLES_BACKEND)
+        if(version.rfind("OpenGL ES ",0)!=0)
+            throw std::runtime_error("TRE experimental GLES backend requires OpenGL ES; got '"+version+"'.");
+        major=integer(GL_MAJOR_VERSION);minor=integer(GL_MINOR_VERSION);
+#ifdef TRE_EXPERIMENTAL_GLES30
+        if(!atLeast(3,0))
+            throw std::runtime_error("TRE experimental GLES30 backend requires OpenGL ES 3.0; got '"+version+"'.");
+#else
+        if(!atLeast(3,2))
+            throw std::runtime_error("TRE experimental GLES backend requires OpenGL ES 3.2; got '"+version+"'.");
+#endif
 #else
         // GL_MAJOR_VERSION is only valid in GL >= 3; never issue that query
         // against an old or ES context, even if it returned bogus pointers.
@@ -47,7 +58,7 @@ struct GLCapabilities {
         renderer=string(GL_RENDERER);
         glsl=string(GL_SHADING_LANGUAGE_VERSION);
         textureSize=integer(GL_MAX_TEXTURE_SIZE);
-#ifdef TRE_WEB_EXPERIMENT
+#if defined(TRE_WEB_EXPERIMENT) || defined(TRE_EXPERIMENTAL_GLES30)
         textureBufferSize=0;
 #else
         textureBufferSize=integer(GL_MAX_TEXTURE_BUFFER_SIZE);
@@ -63,7 +74,7 @@ struct GLCapabilities {
         // texture units, one vertex texture buffer and up to two MRTs.
         if (attributes<16 || textureUnits<5 || vertexTextureUnits<1 || combinedTextureUnits<6 ||
             textureSize<1024 ||
-#ifndef TRE_WEB_EXPERIMENT
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(TRE_EXPERIMENTAL_GLES30)
             textureBufferSize<6 ||
 #endif
             colorAttachments<2 || drawBuffers<2)
@@ -71,6 +82,9 @@ struct GLCapabilities {
                 "(vertex attributes, textures or draw buffers). Update the driver or select another GPU.");
 #ifdef TRE_WEB_EXPERIMENT
         timerBits=occlusionBits=0;
+#elif defined(TRE_GLES_BACKEND)
+        // ES core occlusion; optional disjoint timing isn't enabled.
+        timerBits=0;occlusionBits=1;
 #else
         GLint bits=0;
         gl.GetQueryiv(GL_TIME_ELAPSED,GL_QUERY_COUNTER_BITS,&bits);
@@ -81,7 +95,13 @@ struct GLCapabilities {
 #endif
         // Advertised driver support is not a claim that TRE decodes an
         // arbitrary compressed file format. Include raw enumeration too.
-#ifndef TRE_WEB_EXPERIMENT
+#if defined(TRE_GLES_BACKEND)
+        bc123=extension("GL_EXT_texture_compression_s3tc");
+        bc45=extension("GL_EXT_texture_compression_rgtc");
+        bc67=extension("GL_EXT_texture_compression_bptc");
+        etc2=true;
+        astcLdr=extension("GL_KHR_texture_compression_astc_ldr");
+#elif !defined(TRE_WEB_EXPERIMENT)
         bc123=extension("GL_EXT_texture_compression_s3tc");
         bc45=atLeast(3,0) || extension("GL_ARB_texture_compression_rgtc");
         bc67=atLeast(4,2) || extension("GL_ARB_texture_compression_bptc");
@@ -111,6 +131,8 @@ struct GLCapabilities {
         result["version_string"]=version;
 #ifdef TRE_WEB_EXPERIMENT
         result["profile"]="webgl2";
+#elif defined(TRE_GLES_BACKEND)
+        result["profile"]="es";
 #else
         result["profile"]="core";
 #endif

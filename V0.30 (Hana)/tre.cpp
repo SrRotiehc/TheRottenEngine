@@ -34,8 +34,9 @@ namespace py = nanobind;
 #ifdef TRE_WEB_EXPERIMENT
 #include "src/WebGLBridge.h"
 #else
-#include <SDL2/SDL_opengl.h>
+#include "src/GlesBackend.h"
 #endif
+#include <cstring>
 #include "src/InputDevices.h"
 #ifdef TRE_WEB_EXPERIMENT
 namespace blue::audioInput {
@@ -67,8 +68,18 @@ inline void bind(py::module_& m){
 //They are asked to the driver with SDL_GL_GetProcAddress once the context exists and are called like gl.GenBuffers(...)
 #ifdef TRE_WEB_EXPERIMENT
 using ActiveTextureFn=void (*)(GLenum);
+#define TRE_GL_DESKTOP_FUNCTIONS(X) X(PFNGLGETBUFFERSUBDATAPROC,GetBufferSubData)
+#elif defined(TRE_GLES_BACKEND)
+using ActiveTextureFn=PFNGLACTIVETEXTUREPROC;
+#define TRE_GL_DESKTOP_FUNCTIONS(X)
 #else
 using ActiveTextureFn=void (APIENTRY *)(GLenum);
+#define TRE_GL_DESKTOP_FUNCTIONS(X) X(PFNGLGETBUFFERSUBDATAPROC,GetBufferSubData)
+#endif
+#ifdef TRE_EXPERIMENTAL_GLES30
+#define TRE_GL_TEXTURE_BUFFER(X)
+#else
+#define TRE_GL_TEXTURE_BUFFER(X) X(PFNGLTEXBUFFERPROC,TexBuffer)
 #endif
 #define GL_FUNCTION_LIST(X) \
     X(PFNGLGENQUERIESPROC,GenQueries) \
@@ -84,7 +95,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PFNGLDELETESAMPLERSPROC,DeleteSamplers) \
     X(PFNGLBINDSAMPLERPROC,BindSampler) \
     X(PFNGLSAMPLERPARAMETERIPROC,SamplerParameteri) \
-    X(PFNGLTEXBUFFERPROC,TexBuffer) \
+    TRE_GL_TEXTURE_BUFFER(X) \
     X(PFNGLCOMPRESSEDTEXIMAGE2DPROC,CompressedTexImage2D) \
     X(PFNGLGETSTRINGIPROC,GetStringi) \
     X(PFNGLGENFRAMEBUFFERSPROC,GenFramebuffers) \
@@ -94,7 +105,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PFNGLDRAWBUFFERSPROC,DrawBuffers) \
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC,CheckFramebufferStatus) \
     X(PFNGLBLITFRAMEBUFFERPROC,BlitFramebuffer) \
-    X(PFNGLGETBUFFERSUBDATAPROC,GetBufferSubData) \
+    TRE_GL_DESKTOP_FUNCTIONS(X) \
     X(PFNGLGENBUFFERSPROC,GenBuffers) \
     X(PFNGLBINDBUFFERPROC,BindBuffer) \
     X(PFNGLBUFFERDATAPROC,BufferData) \
@@ -165,6 +176,9 @@ struct GLFunctions{
 #define X(type,name) type name=nullptr;
     GL_FUNCTION_LIST(X)
 #undef X
+#ifdef TRE_EXPERIMENTAL_GLES30
+    PFNGLTEXBUFFERPROC TexBuffer=nullptr;
+#endif
     PFNGLGETQUERYOBJECTUI64VPROC GetQueryObjectui64v=nullptr; // optional GPU timing
 #ifdef _WIN32
 #define X(name) decltype(&::gl##name) Core##name=nullptr;
@@ -188,14 +202,18 @@ void loadGLFunctions(){
 #endif
     GL_FUNCTION_LIST(X)
 #undef X
-#ifdef TRE_WEB_EXPERIMENT
+#if defined(TRE_WEB_EXPERIMENT) || defined(TRE_GLES_BACKEND)
     gl.GetQueryObjectui64v=nullptr;
 #else
     gl.GetQueryObjectui64v=reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(
         SDL_GL_GetProcAddress("glGetQueryObjectui64v"));
 #endif
+#ifdef TRE_GLES_BACKEND
+    if (!missing.empty()) throw std::runtime_error("TRE GLES missing required functions:"+missing);
+#else
     if (!missing.empty()) throw std::runtime_error("TRE start() requires OpenGL 3.3 core. "
         "Install a compatible graphics driver or choose another GPU before start(). Missing:"+missing);
+#endif
 }
 
 #ifdef _WIN32
@@ -720,6 +738,10 @@ struct Pipeline{
     GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSamples,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
 
     static GLuint compile(GLenum type,const char* source){
+#ifdef TRE_GLES_BACKEND
+        std::string es=glesShaderSource(source);
+        source=es.c_str();
+#endif
         GLuint shader=gl.CreateShader(type);
 #ifdef TRE_WEB_EXPERIMENT
         auto converted=webShader(source);
@@ -1944,7 +1966,16 @@ blue::MeshData readGeometry(const Mesh& mesh) {
     auto read=[&](GLuint id,auto& target,std::size_t count) {
         target.resize(count);
         gl.BindBuffer(GL_COPY_READ_BUFFER,id);
+#ifdef TRE_GLES_BACKEND
+        if(count){
+            auto* mapping=glMapBufferRange(GL_COPY_READ_BUFFER,0,GLsizeiptr(count*sizeof(target[0])),GL_MAP_READ_BIT);
+            if(!mapping){gl.BindBuffer(GL_COPY_READ_BUFFER,0);throw std::runtime_error("Could not map geometry");}
+            std::memcpy(target.data(),mapping,count*sizeof(target[0]));
+            if(!glUnmapBuffer(GL_COPY_READ_BUFFER)){gl.BindBuffer(GL_COPY_READ_BUFFER,0);throw std::runtime_error("Geometry read map was invalidated");}
+        }
+#else
         gl.GetBufferSubData(GL_COPY_READ_BUFFER,0,GLsizeiptr(count*sizeof(target[0])),target.data());
+#endif
         gl.BindBuffer(GL_COPY_READ_BUFFER,0);
         if (glGetError()!=GL_NO_ERROR) throw std::runtime_error("Could not read geometry");
     };
@@ -2705,6 +2736,9 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
     if (g_glAlive) throw std::runtime_error("TRE start() already has an active window. Use tre.windowSize() to resize it or call tre.quit() before reopening.");
 #ifdef TRE_WEB_EXPERIMENT
     if(hidden || driver)throw py::value_error("TRE WebGL experiment requires a browser canvas, not a native offscreen driver.");
+#elif defined(__ANDROID__)
+    if(hidden || driver || mode!="windowed" || monitor!=0 || maximized)
+        throw py::value_error("TRE Android uses the Activity's primary surface; desktop window modes/drivers are unavailable.");
 #endif
     lighting=blue::Lighting::read("lighting.txt",true);
     w_x=width; w_y=height;
@@ -2721,8 +2755,12 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
     initVideo(driver);
     offscreenOnly=hidden;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
-#ifdef TRE_WEB_EXPERIMENT
+#if defined(TRE_WEB_EXPERIMENT) || defined(TRE_GLES_BACKEND)
+#if defined(TRE_WEB_EXPERIMENT) || defined(TRE_EXPERIMENTAL_GLES30)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
+#else
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,2);
+#endif
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
 #else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
@@ -2746,7 +2784,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         if (!g_window) throw std::runtime_error(std::string("TRE start() could not open the requested window. Check the monitor, resolution and OpenGL 3.3 core driver. SDL reports: ")+SDL_GetError());
         win.handle=g_window;
         if(!hidden){
-#ifndef TRE_WEB_EXPERIMENT
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(__ANDROID__)
             setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
 #endif
             win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
@@ -2766,7 +2804,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         g_hudBatch.build(true);
         makeHudQuad();
         imageSamplers.create();
-#ifdef TRE_WEB_EXPERIMENT
+#if defined(TRE_WEB_EXPERIMENT) || defined(TRE_EXPERIMENTAL_GLES30)
         gpuSkinning=false;
         maxSkinSlots=0;
 #else
@@ -3697,6 +3735,8 @@ NB_MODULE(tre,m){
         requireGL();
 #ifdef TRE_WEB_EXPERIMENT
         if(on)throw py::value_error("TRE WebGL experiment uses CPU skinning.");
+#elif defined(TRE_EXPERIMENTAL_GLES30)
+        if(on)throw py::value_error("TRE experimental GLES 3.0 uses CPU skinning only.");
 #endif
         if (gpuSkinning==on) return;
         gpuSkinning=on;
@@ -3851,6 +3891,8 @@ NB_MODULE(tre,m){
     m.def("setWireframe",[](bool on){
 #ifdef TRE_WEB_EXPERIMENT
         if(on)throw py::value_error("TRE WebGL2 wireframe rendering is not implemented.");
+#elif defined(TRE_GLES_BACKEND)
+        if(on)throw py::value_error("TRE wireframe is not available on the GLES backend.");
 #endif
         g_wireframe=on;
     },py::arg("on"));

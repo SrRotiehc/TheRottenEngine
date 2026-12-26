@@ -10,6 +10,10 @@ from unittest.mock import patch
 import wave
 
 def verify(e, call):
+    # Isolated standalone CI does not add the script directory to sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from media_process import verify as verify_media_process
+    verify_media_process(e)
     with tempfile.TemporaryDirectory() as d:
         folder=Path(d)
         source=folder/"sílence input.wav"
@@ -62,12 +66,12 @@ def verify(e, call):
         which=shutil.which
         with patch.object(shutil,"which",side_effect=lambda name: None if name=="ffmpeg" else which(name)):
             rejects(RuntimeError,source,result,overwrite=True)
-        run=subprocess.run
+        run=e._media_command
         def process(args,*a,**kw):
             if Path(args[0]).stem.lower()=="ffmpeg":
-                raise subprocess.TimeoutExpired(args,kw["timeout"])
+                raise e._tre_error(TimeoutError("TRE media command timed out"),"TRE-E011")
             return run(args,*a,**kw)
-        with patch.object(subprocess,"run",side_effect=process):
+        with patch.object(e,"_media_command",side_effect=process):
             rejects(TimeoutError,source,result,overwrite=True,timeout=1)
         assert result.read_bytes()==existing
         assert not list(folder.glob(".tre-media-*"))

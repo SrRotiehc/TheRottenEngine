@@ -91,6 +91,9 @@ public:
     }
     void close(SDL_Window* w) { if (owns(w)) release(); }
     void enable(SDL_Window* w) {
+#ifdef __ANDROID__
+        throw std::runtime_error("TRE center mouse locking is not supported by the Android backend.");
+#endif
         if (owns(w)) return;
         release();
         target=w;

@@ -22,6 +22,58 @@ static V3 unitVector(V3 v,double distance) {
     for(auto& x:v)x/=n;
     return v;
 }
+// Share result conversion so a batch returns exactly the individual query
+// representation, including Python model identity and hit-point arithmetic.
+static std::shared_ptr<Model> rayModel(const phys::RayResult& result){
+    return result.first?static_cast<Model*>(result.first->queryOwner)->shared_from_this():nullptr;
+}
+static py::object rayResult(const std::shared_ptr<Model>& hit,double distance,V3 origin,const V3& direction){
+    if(!hit)return py::none();
+    for(int i=0;i<3;i++)origin[i]+=distance*direction[i];
+    return py::make_tuple(hit,distance,vectorTuple(origin));
+}
+static py::list raycastBatch(py::handle rays,std::uint32_t mask){
+    if(!py::isinstance<py::sequence>(rays) || py::isinstance<py::str>(rays) ||
+       py::isinstance<py::bytes>(rays))
+        throw py::type_error("TRE raycastBatch() expects a finite sequence of ray tuples.");
+    const auto sequence=py::borrow<py::sequence>(rays);
+    const auto count=py::len(sequence);
+    if(count>phys::maxRayBatch)throw py::value_error("TRE raycastBatch() supports at most 65536 rays per call.");
+    std::vector<phys::RayQuery> queries;
+    queries.reserve(count);
+    // Read and validate all Python values before any world access. A custom
+    // sequence may execute Python on indexing/conversion, so do not retain
+    // native Body pointers or start the snapshot until conversion is done.
+    for(std::size_t i=0;i<count;++i){
+        py::object item=sequence[i];
+        if(!py::isinstance<py::sequence>(item) || py::isinstance<py::str>(item) ||
+           py::isinstance<py::bytes>(item))
+            throw py::type_error("TRE raycastBatch() each ray must be (origin, direction, distance[, mask]).");
+        auto spec=py::borrow<py::sequence>(item);
+        auto fields=py::len(spec);
+        if(fields!=3 && fields!=4)
+            throw py::value_error("TRE raycastBatch() each ray must contain 3 or 4 values.");
+        auto origin=argument<V3>(spec[0],"raycastBatch().origin","three coordinates");
+        auto direction=argument<V3>(spec[1],"raycastBatch().direction","three coordinates");
+        auto distance=argument<double>(spec[2],"raycastBatch().distance","a positive number");
+        auto filter=fields==4?argument<std::uint32_t>(spec[3],"raycastBatch().mask","a 32-bit unsigned integer"):mask;
+        finiteValues(origin,"raycastBatch");
+        queries.push_back({origin,unitVector(direction,distance),distance,filter});
+    }
+    py::list output;
+    if(queries.empty())return output;
+    syncLinkedBodies();
+    auto results=physicsWorld.raycastBatch(queries);
+    // Freeze the hit owners before allocating any Python result objects:
+    // allocation can trigger garbage collection/finalizers which may unload
+    // a body. No raw Body* from results is dereferenced after this point.
+    std::vector<std::shared_ptr<Model>> owners;
+    owners.reserve(results.size());
+    for(const auto& result:results)owners.push_back(rayModel(result));
+    for(std::size_t i=0;i<queries.size();++i)
+        output.append(rayResult(owners[i],results[i].second,queries[i].origin,queries[i].direction));
+    return output;
+}
 static void bindQueries(py::module_& m) {
     m.def("overlapSphere",[](V3 p,double r,uint32_t mask){return nearby(p,{2*r,2*r,2*r},true,mask);},
         py::arg("position"),py::arg("radius"),py::arg("mask")=~0u);
@@ -32,12 +84,10 @@ static void bindQueries(py::module_& m) {
         auto v=unitVector(direction,distance);
         finiteValues(origin,"raycast");
         auto result=physicsWorld.raycast(origin,v,distance,mask);
-        if(!result.first)return py::none();
-        auto hit=static_cast<Model*>(result.first->queryOwner)->shared_from_this();
-        distance=result.second;
-        for(int i=0;i<3;i++)origin[i]+=distance*v[i];
-        return py::make_tuple(hit,distance,vectorTuple(origin));
+        return rayResult(rayModel(result),result.second,origin,v);
     },py::arg("origin"),py::arg("direction"),py::arg("distance"),py::arg("mask")=~0u);
+    m.def("raycastBatch",&raycastBatch,py::arg("rays"),py::arg("mask")=~0u,
+        "Query up to 65536 rays in one world snapshot. Each ray is (origin, direction, distance[, mask]); results match raycast().");
     // HUD colliders use render-pixel XY coordinates independently of the
     // 3D world. Reuse the same exact shape intersection as the 3D query.
     m.def("raycast2D",[](blue::Pixel origin,blue::Pixel direction,double distance,uint32_t mask)->py::object{

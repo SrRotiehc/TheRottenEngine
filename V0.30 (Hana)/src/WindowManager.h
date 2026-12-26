@@ -70,6 +70,8 @@ Id create(int width,int height,const std::string& title,bool resizable,int monit
     requirePresentedWindow("createWindow()");
 #ifdef TRE_WEB_EXPERIMENT
     throw std::runtime_error("TRE WebGL experiment supports one browser canvas, use render targets for other views.");
+#elif defined(__ANDROID__)
+    throw std::runtime_error("TRE Android currently supports only the Activity's primary surface.");
 #endif
     blue::Window::validate({width,height});
     blue::Window::bounds(monitor);

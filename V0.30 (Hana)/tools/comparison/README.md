@@ -84,3 +84,35 @@ The public API is about 3.24× faster than the previous TRE build in this worklo
 but Godot remains faster in this specific query benchmark. One M3 run experienced
 a 143.683 ms p95 during concurrent container work; using repeated runs reduces
 but does not eliminate scheduling noise. This is not an RTX gaming benchmark.
+
+### Matched real software raster comparison (CI candidate M5)
+
+The optional Linux CI step did run both actual engines with Xvfb + Mesa
+llvmpipe (LLVM 20.1.2, 256 bits), 640×360, 1,024 visible instanced cubes,
+unlit, VSync off. Both pixel checks passed:
+
+| 120 measured application intervals | Green pixels | Median | P95 |
+|---|---:|---:|---:|
+| TRE 0.30 M5 | 68,024 | 3.284 ms | 3.417 ms |
+| Godot 4.8 stable | 68,474 | 3.872 ms | 4.054 ms |
+
+Source: [Linux CI run 52019307224](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52019307224).
+TRE's measured median was approximately 15% lower in this workload. The
+different runtime/event-loop timing boundaries and software driver mean this
+does not establish pure GPU performance, frame pacing on an RTX, or general
+superiority; the raycast benchmark above in fact favors Godot for individual
+queries. Repeat on the same real hardware for any game-specific choice.
+
+### Public batch query retest on full M5C extension
+
+Using the actual CI-built Linux M5C extension from
+[run 52021368419, commit 7fbcda77](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52021368419),
+the matched 1,024 colliders / 512 rays test ran three times, alternating the
+individual and batched modes. All results matched exactly (256 hits at
+distance 4.5), including Model identity. Median of run medians:
+individual **4.151 ms**, raycastBatch **0.132 ms** (~31.5x faster here).
+Median run p95: 4.351 ms vs 0.154 ms. The raw repeated data is in
+raycast-batch-m5c.json. This compares two APIs on the same engine and
+world snapshot; it is not a frame-rate test or comparison to another
+engine's batch API. Use the batch for repeated rays against one snapshot
+when per-ray world edits are unnecessary.

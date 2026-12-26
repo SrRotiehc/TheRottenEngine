@@ -471,6 +471,8 @@ from texture_formats import verify as verify_texture_formats
 verify_texture_formats(e,call)
 from project_archive import verify as verify_project_archive
 verify_project_archive(e,call)
+from project_extract import verify as verify_project_extract
+verify_project_extract(e,call)
 from reflection import verify as verify_reflection
 verify_reflection(e,call)
 from liquid import verify as verify_liquid
@@ -488,5 +490,9 @@ from camera_input import verify as verify_camera_input
 verify_camera_input(e,call)
 from headless import verify as verify_headless
 verify_headless(e,call)
+from media_mux import verify as verify_media_mux
+verify_media_mux(e,call)
+from raycast_batch import verify as verify_raycast_batch
+verify_raycast_batch(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

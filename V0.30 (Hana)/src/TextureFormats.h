@@ -51,6 +51,10 @@ std::vector<GLint> compressedFormats(){
     return supported;
 }
 bool supported(const Format& format,const std::vector<GLint>& compressed){
+#ifdef TRE_GLES_BACKEND
+    if(format.internal==GL_RGBA16 && !GLCapabilities::extension("GL_EXT_texture_norm16"))return false;
+    if(format.internal==GL_RGBA32F && !GLCapabilities::extension("GL_OES_texture_float_linear"))return false;
+#endif
     return !format.compressed || std::find(compressed.begin(),compressed.end(),
                                           GLint(format.internal))!=compressed.end();
 }
@@ -59,6 +63,9 @@ std::vector<std::string> list(){
     return {}; // custom raw texture format path not implemented; createImage remains available
 #endif
     checkTextureThread();
+#ifdef TRE_EXPERIMENTAL_GLES30
+    return {}; // verified sized-format introspection requires ES 3.1+.
+#endif
     while(glGetError()!=GL_NO_ERROR){}
     auto compressed=compressedFormats();
     std::vector<std::string> names;
@@ -97,17 +104,25 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
 #else
 
     checkTextureThread();
+#ifdef TRE_EXPERIMENTAL_GLES30
+    throw py::value_error("TRE explicit GPU texture storage is not available in experimental GLES 3.0.");
+#endif
     const Format* format=nullptr;
     for(auto& item:formats)if(name==item.name){format=&item;break;}
     if(!format)throw py::value_error("TRE unknown explicit texture format; see textureFormats().");
     auto count=payload(*format,w,h);
     if(pixels.size()!=count)
         throw py::value_error("TRE texture payload size does not match its dimensions and format.");
-    if(format->compressed){
+    if(format->compressed
+#ifdef TRE_GLES_BACKEND
+       || format->internal==GL_RGBA16 || format->internal==GL_RGBA32F
+#endif
+    ){
         while(glGetError()!=GL_NO_ERROR){}
-        if(!supported(*format,compressedFormats()))
-            throw std::runtime_error("TRE GPU does not expose compressed texture format "+name+
-                                     "; see textureFormats().");
+        if(!supported(*format,format->compressed?compressedFormats():std::vector<GLint>{}))
+            throw std::runtime_error(std::string("TRE GPU does not expose ")+
+                (format->compressed?"compressed texture format ":"texture format ")+name+
+                "; see textureFormats().");
     }
     validateFloats(*format,pixels);
     auto canvas=std::make_shared<Canvas>();
@@ -122,7 +137,9 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     glGetIntegerv(GL_UNPACK_ROW_LENGTH,&rowLength);
     glGetIntegerv(GL_UNPACK_SKIP_ROWS,&skipRows);
     glGetIntegerv(GL_UNPACK_SKIP_PIXELS,&skipPixels);
+#ifndef TRE_GLES_BACKEND
     glGetIntegerv(GL_UNPACK_SWAP_BYTES,&swapBytes);
+#endif
     glGenTextures(1,&storage->id);
     glBindTexture(GL_TEXTURE_2D,storage->id);
     gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
@@ -132,7 +149,9 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
     const std::uint16_t native=1;
     const bool bigEndian=*reinterpret_cast<const unsigned char*>(&native)==0;
+#ifndef TRE_GLES_BACKEND
     glPixelStorei(GL_UNPACK_SWAP_BYTES,!format->compressed && format->scalar>1 && bigEndian);
+#endif
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
@@ -145,14 +164,18 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
                      format->channels,format->type,pixels.c_str());
     }
     GLint actual=0,compressed=0;
+#ifndef TRE_EXPERIMENTAL_GLES30
     glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_INTERNAL_FORMAT,&actual);
     glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_COMPRESSED,&compressed);
+#endif
     GLenum error=glGetError();
     glPixelStorei(GL_UNPACK_ALIGNMENT,alignment);
     glPixelStorei(GL_UNPACK_ROW_LENGTH,rowLength);
     glPixelStorei(GL_UNPACK_SKIP_ROWS,skipRows);
     glPixelStorei(GL_UNPACK_SKIP_PIXELS,skipPixels);
+#ifndef TRE_GLES_BACKEND
     glPixelStorei(GL_UNPACK_SWAP_BYTES,swapBytes);
+#endif
     gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER,GLuint(oldBuffer));
     glBindTexture(GL_TEXTURE_2D,GLuint(oldTexture));
     if(!storage->id || error!=GL_NO_ERROR || GLenum(actual)!=format->internal ||
