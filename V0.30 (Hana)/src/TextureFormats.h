@@ -55,6 +55,9 @@ bool supported(const Format& format,const std::vector<GLint>& compressed){
                                           GLint(format.internal))!=compressed.end();
 }
 std::vector<std::string> list(){
+#ifdef TRE_WEB_EXPERIMENT
+    return {}; // custom raw texture format path not implemented; createImage remains available
+#endif
     checkTextureThread();
     while(glGetError()!=GL_NO_ERROR){}
     auto compressed=compressedFormats();
@@ -89,6 +92,10 @@ void validateFloats(const Format& format,const py::bytes& pixels){
 }
 
 std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::string& name){
+#ifdef TRE_WEB_EXPERIMENT
+    throw std::runtime_error("TRE WebGL experiment custom texture formats are not implemented; use createImage.");
+#else
+
     checkTextureThread();
     const Format* format=nullptr;
     for(auto& item:formats)if(name==item.name){format=&item;break;}
@@ -159,6 +166,7 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     canvas->width=w;
     canvas->height=h;
     return canvas;
+#endif
 }
 void bind(py::module_& m){
     m.def("textureFormats",&list);

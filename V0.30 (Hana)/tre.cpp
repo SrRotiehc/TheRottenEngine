@@ -31,9 +31,23 @@
 namespace py = nanobind;
 
 #include <SDL2/SDL.h>
+#ifdef TRE_WEB_EXPERIMENT
+#include "src/WebGLBridge.h"
+#else
 #include <SDL2/SDL_opengl.h>
+#endif
 #include "src/InputDevices.h"
+#ifdef TRE_WEB_EXPERIMENT
+namespace blue::audioInput {
+inline void shutdown(){}
+inline void bind(py::module_& m){
+    m.def("audioInputDevices",[](){throw std::runtime_error("TRE WebGL experiment does not support microphone input");});
+    m.def("openAudioInput",[](py::args,py::kwargs){throw std::runtime_error("TRE WebGL experiment does not support microphone input");});
+}
+}
+#else
 #include "src/AudioInput.h"
+#endif
 #include <iostream>
 #include <string>
 #include <tuple>
@@ -51,7 +65,11 @@ namespace py = nanobind;
 // See src/Shaders.h for the camera and reflective shadow passes.
 //OpenGL functions that SDL_opengl.h only declares as types (buffers, VAOs and shaders are OpenGL 2.0/3.0).
 //They are asked to the driver with SDL_GL_GetProcAddress once the context exists and are called like gl.GenBuffers(...)
+#ifdef TRE_WEB_EXPERIMENT
+using ActiveTextureFn=void (*)(GLenum);
+#else
 using ActiveTextureFn=void (APIENTRY *)(GLenum);
+#endif
 #define GL_FUNCTION_LIST(X) \
     X(PFNGLGENQUERIESPROC,GenQueries) \
     X(PFNGLDELETEQUERIESPROC,DeleteQueries) \
@@ -163,11 +181,19 @@ void loadGLFunctions(){
     TRE_CORE_GL_FUNCTIONS(X)
 #undef X
 #endif
+#ifdef TRE_WEB_EXPERIMENT
+#define X(type,name) gl.name=::gl##name;
+#else
 #define X(type,name) gl.name=reinterpret_cast<type>(SDL_GL_GetProcAddress("gl" #name)); if (!gl.name) missing+=" gl" #name;
+#endif
     GL_FUNCTION_LIST(X)
 #undef X
+#ifdef TRE_WEB_EXPERIMENT
+    gl.GetQueryObjectui64v=nullptr;
+#else
     gl.GetQueryObjectui64v=reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(
         SDL_GL_GetProcAddress("glGetQueryObjectui64v"));
+#endif
     if (!missing.empty()) throw std::runtime_error("TRE start() requires OpenGL 3.3 core. "
         "Install a compatible graphics driver or choose another GPU before start(). Missing:"+missing);
 }
@@ -308,7 +334,11 @@ struct LodList;
 bool defaultCast=true,sortMaterials=false;
 std::optional<bool> defaultAlpha;
 blue::StallTrace stallTrace;
+#ifdef TRE_WEB_EXPERIMENT
+bool gpuSkinning=false,instancing=true,hudBatching=false;
+#else
 bool gpuSkinning=true,instancing=true,hudBatching=false;
+#endif
 std::size_t maxSkinSlots=0;
 GLuint modelStream=0,hudStream=0;
 struct Model_set : phys::Transform {
@@ -691,6 +721,10 @@ struct Pipeline{
 
     static GLuint compile(GLenum type,const char* source){
         GLuint shader=gl.CreateShader(type);
+#ifdef TRE_WEB_EXPERIMENT
+        auto converted=webShader(source);
+        source=converted.c_str();
+#endif
         gl.ShaderSource(shader,1,&source,nullptr);
         gl.CompileShader(shader);
         GLint ok=0;
@@ -1083,7 +1117,17 @@ GLuint uploadImage(const blue::Image& image, GLint wrap, const std::string& path
 #include "src/Textures.h"
 #include "src/TextureFormats.h"
 #include "src/Text.h"
+#ifdef TRE_WEB_EXPERIMENT
+namespace media {
+std::vector<Canvas*> videos;
+void bind(py::module_& m){
+    m.def("loadVideo",[](py::args,py::kwargs){throw std::runtime_error("TRE WebGL experiment does not support video");});
+    m.def("loadAnimation",[](py::args,py::kwargs){throw std::runtime_error("TRE WebGL experiment does not support video");});
+}
+}
+#else
 #include "src/Media.h"
+#endif
 
 void loadTextureInto(const std::string& path, GLuint& texture, int& width, int& height, GLint wrap,
                      bool* binaryAlpha=nullptr) {
@@ -2479,12 +2523,17 @@ std::chrono::steady_clock::time_point g_nextFrame=std::chrono::steady_clock::now
 
 //Vsync only in the default mode: with a limit (or no limit) it is off, so the limit can be above the monitor refresh rate
 void applyFrameSettings(){
+#ifndef TRE_WEB_EXPERIMENT
     if (g_context) SDL_GL_SetSwapInterval(!offscreenOnly && g_targetFps<0?1:0);
+#endif
     g_nextFrame=std::chrono::steady_clock::now();
 }
 
 //Waits so that frames do not start faster than g_targetFps (called after each flip)
 void limitFrameRate(){
+#ifdef TRE_WEB_EXPERIMENT
+    return;
+#endif
     if (g_targetFps<=0) return;
     using clock=std::chrono::steady_clock;
     g_nextFrame+=std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0/g_targetFps));
@@ -2654,6 +2703,9 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
                 bool bordered=true,int refresh=0,bool hidden=false,
                 const std::optional<std::string>& driver={}){
     if (g_glAlive) throw std::runtime_error("TRE start() already has an active window. Use tre.windowSize() to resize it or call tre.quit() before reopening.");
+#ifdef TRE_WEB_EXPERIMENT
+    if(hidden || driver)throw py::value_error("TRE WebGL experiment requires a browser canvas, not a native offscreen driver.");
+#endif
     lighting=blue::Lighting::read("lighting.txt",true);
     w_x=width; w_y=height;
     if (mode!="exclusive" || width || height) blue::Window::validate({width,height});
@@ -2669,8 +2721,13 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
     initVideo(driver);
     offscreenOnly=hidden;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
+#ifdef TRE_WEB_EXPERIMENT
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24); //Depth buffer for 3D
 
     try{
@@ -2689,7 +2746,9 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         if (!g_window) throw std::runtime_error(std::string("TRE start() could not open the requested window. Check the monitor, resolution and OpenGL 3.3 core driver. SDL reports: ")+SDL_GetError());
         win.handle=g_window;
         if(!hidden){
+#ifndef TRE_WEB_EXPERIMENT
             setWindowIcon(blue::decodePng(blue::Bytes(treIcon, treIcon+sizeof(treIcon)),64));
+#endif
             win.change(mode,{mode=="exclusive"?width:0,mode=="exclusive"?height:0,refresh},monitor);
         }else if(!(SDL_GetWindowFlags(g_window)&SDL_WINDOW_HIDDEN))
             throw std::runtime_error("TRE could not establish a hidden SDL window.");
@@ -2707,7 +2766,12 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         g_hudBatch.build(true);
         makeHudQuad();
         imageSamplers.create();
+#ifdef TRE_WEB_EXPERIMENT
+        gpuSkinning=false;
+        maxSkinSlots=0;
+#else
         maxSkinSlots=std::size_t(glCaps.textureBufferSize)/6;
+#endif
         gl.GenBuffers(1,&modelStream);
         gl.GenBuffers(1,&hudStream);
         if(hidden)sceneTarget.resize(width,height,RenderTarget::Scene);
@@ -2771,7 +2835,11 @@ void engineQuit(){
     resetHudMaskBatch();
     instanceData.clear();
     stats=lastStats={};
+#ifdef TRE_WEB_EXPERIMENT
+    gpuSkinning=false;instancing=true;
+#else
     gpuSkinning=instancing=true;
+#endif
     hudBatching=false;
     hudTexture=hudSampler=0;
     smoothing=true;
@@ -3083,6 +3151,9 @@ void engineSetFPS(const py::object& fps){
         using Clock=std::chrono::steady_clock;
         if (value>0 && 1.0/value>=std::chrono::duration<double>(Clock::duration::max()/2).count())
             throw py::value_error("Frame interval exceeds the clock range");
+#ifdef TRE_WEB_EXPERIMENT
+        if(value>0)throw py::value_error("TRE WebGL uses browser requestAnimationFrame scheduling; explicit native FPS caps are unavailable.");
+#endif
         g_targetFps=value;
     }
     applyFrameSettings();
@@ -3624,6 +3695,9 @@ NB_MODULE(tre,m){
     },py::arg("on"));
     m.def("setGpuSkinning",[](bool on){
         requireGL();
+#ifdef TRE_WEB_EXPERIMENT
+        if(on)throw py::value_error("TRE WebGL experiment uses CPU skinning.");
+#endif
         if (gpuSkinning==on) return;
         gpuSkinning=on;
         for (const auto& weak:g_models) if (auto m=weak.lock())
@@ -3774,7 +3848,12 @@ NB_MODULE(tre,m){
 
     //Render settings
     m.def("setShade",[](std::array<double,3> c){ finiteValues(c); for (int i=0; i<3; i++) g_shade[i]=(float)(c[i]*mul_color); },py::arg("color"));
-    m.def("setWireframe",[](bool on){ g_wireframe=on; },py::arg("on"));
+    m.def("setWireframe",[](bool on){
+#ifdef TRE_WEB_EXPERIMENT
+        if(on)throw py::value_error("TRE WebGL2 wireframe rendering is not implemented.");
+#endif
+        g_wireframe=on;
+    },py::arg("on"));
 
     m.def("keyDown", [](const std::string& key) { return engineKeyHeld(keyCode(key)); }, py::arg("key"));
     m.def("keyPressed", [](const std::string& key) { return frame.input.keys.test(keyCode(key)); }, py::arg("key"));

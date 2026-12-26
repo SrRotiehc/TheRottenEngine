@@ -1442,6 +1442,28 @@ finally:
 
 Use driver=None for a hidden native context on Windows/Linux. Offscreen flip does not swap or display. The graphics driver must support a usable context; the SDL offscreen backend on Linux can operate without DISPLAY where available. Window presentation and pointer capture operations are rejected. See [wheel packaging](tools/WHEELS.md) for optional development installs and [Android cross-smoke](tools/android/CROSS_SMOKE.md) for separately verified platform milestones.
 
+## Experimental browser export
+
+The separate [WebGL2 build](tools/web-experiment/README.md) compiles the real
+TRE renderer as a CPython/WebAssembly extension. The local
+[export tool](tools/web-export/README.md) generates a ready-to-serve directory
+from a trusted project folder or verified .tre archive, using a separately
+provided pinned Pyodide runtime and matching wheel. It never executes a project
+during packaging. Browser code initializes models then exposes a cooperative
+`frame()` callback instead of a blocking desktop while loop. Actual Chromium
+tests rendered 3D/HUD/PNG assets and accepted SDL keyboard movement. It is an
+experimental subset, not full desktop feature parity: unsupported importers,
+native media/audio, GPU texture buffers and other platform-specific operations
+are gated. No public website is deployed automatically.
+
+## Optional future-version proofs
+
+[Local authoritative networking](tools/networking-local/README.md),
+[TRE-native scene inspector/editor](tools/SCENE_EDITOR.md) and the
+[documentation site draft](tools/site/README.md) are separate experimental tools,
+not part of the supported core API. See [system-helpers evaluation](tools/SYSTEM_HELPERS.md)
+for deliberately scoped future work.
+
 ## Build
 
 Run `Build.sh` or `Build.ps1` inside `V0.30 (Hana)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.

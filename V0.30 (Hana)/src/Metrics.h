@@ -12,6 +12,9 @@ struct Clock {
     void begin(){
         if(active)return;
         start=std::chrono::steady_clock::now();
+#ifdef TRE_WEB_EXPERIMENT
+        gpuMs=-1;return;
+#endif
         if (!glCaps.timerBits) return; // CPU timing remains available
         for(auto& slot:ring){
             if(slot.pending){

@@ -159,7 +159,9 @@ Level ktx(const Bytes& bytes) {
         check(bytes.size()>=104 && u32(bytes,28)==0 && u32(bytes,32)==0 &&
               u32(bytes,36)==1 && u32(bytes,40)<=32, "Expected a 2D KTX2 texture");
         check(u32(bytes,44)==0,"KTX2 supercompression is not supported");
-        Level level{u32(bytes,20),u32(bytes,24),vulkan(u32(bytes,12)),u64(bytes,80),u64(bytes,88)};
+        auto offset=u64(bytes,80),length=u64(bytes,88);
+        check(offset<=bytes.size() && length<=bytes.size()-offset,"Invalid KTX2 level size");
+        Level level{u32(bytes,20),u32(bytes,24),vulkan(u32(bytes,12)),std::size_t(offset),std::size_t(length)};
         check(level.offset >= 80+24*std::max(1u,u32(bytes,40)) && u64(bytes,96)==level.length,
               "Invalid KTX2 level index");
         orientation(level, bytes, u32(bytes,56), u32(bytes,60));

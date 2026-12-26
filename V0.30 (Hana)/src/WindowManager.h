@@ -68,6 +68,9 @@ Id create(int width,int height,const std::string& title,bool resizable,int monit
     requireGL();
     requireWindowView("createWindow()");
     requirePresentedWindow("createWindow()");
+#ifdef TRE_WEB_EXPERIMENT
+    throw std::runtime_error("TRE WebGL experiment supports one browser canvas, use render targets for other views.");
+#endif
     blue::Window::validate({width,height});
     blue::Window::bounds(monitor);
     auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);

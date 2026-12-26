@@ -111,6 +111,10 @@ void shutdown(){depthCopy.destroy();program.destroy();}
 
 void draw(const phys::Vec& pos,const phys::Vec& size,const Color& color,
           float density,float noise,int steps,const phys::Vec& offset){
+#ifdef TRE_WEB_EXPERIMENT
+    throw std::runtime_error("TRE WebGL experimental volumetric rendering is not implemented.");
+#endif
+
     checkTextureThread();
     if(offscreenAlphaCapture)
         throw py::value_error("TRE transparent capture supports HUD drawing only.");

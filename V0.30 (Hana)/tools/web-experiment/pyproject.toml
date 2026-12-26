@@ -1,0 +1,10 @@
+[build-system]
+requires=["scikit-build-core==1.2.1","nanobind==3.1.0"]
+build-backend="scikit_build_core.build"
+[project]
+name="tre-web-experimental"
+version="0.0.1"
+description="Experimental TRE browser renderer subset, not a release"
+requires-python=">=3.14,<3.15"
+[tool.scikit-build]
+wheel.packages=[]

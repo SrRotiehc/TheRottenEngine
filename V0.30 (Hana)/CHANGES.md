@@ -94,3 +94,8 @@ The native solver tests cover capsule contacts, rays, cones, masks, steps and ce
 - Local deterministic native wheels and compatibility evaluation; no PyPI publication.
 - Reproducible Android NDK / CPython native ABI physics proof and GLES shader audit.
 - Additional matched Godot raster workload and optimized ray-query comparisons.
+
+## Roadmap experimental Web and optional future proofs
+
+- Guarded WebGL2 native C++ build and local trusted directory/.tre exporter; actual Chromium image, 3D/HUD and keyboard tests passed for the M5 experimental subset.
+- Optional loopback authoritative networking, native scene editor proof, and offline documentation site source; intentionally not production services or IDE.
