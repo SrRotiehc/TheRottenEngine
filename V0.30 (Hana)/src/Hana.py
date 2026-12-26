@@ -1823,6 +1823,131 @@ def _camera_command(device,size,fps,maxSeconds):
             "-pix_fmt","rgba","-c:v","rawvideo","-f","rawvideo","pipe:1"]
 
 
+class _CameraWindowsJob:
+    """Own a Windows capture process and every descendant, including shims.
+
+    Creation is suspended, so the child cannot spawn outside the job before
+    assignment. The job is kill-on-close and never targets unrelated PIDs.
+    """
+    def __init__(self):
+        import ctypes as c
+        from ctypes import wintypes as w
+        self.c,self.w=c,w
+        k=c.WinDLL("kernel32",use_last_error=True)
+        self.k=k
+
+        class BasicLimits(c.Structure):
+            _fields_=[("PerProcessUserTimeLimit",c.c_longlong),("PerJobUserTimeLimit",c.c_longlong),
+                      ("LimitFlags",w.DWORD),("MinimumWorkingSetSize",c.c_size_t),
+                      ("MaximumWorkingSetSize",c.c_size_t),("ActiveProcessLimit",w.DWORD),
+                      ("Affinity",c.c_size_t),("PriorityClass",w.DWORD),("SchedulingClass",w.DWORD)]
+        class IoCounters(c.Structure):
+            _fields_=[(name,c.c_ulonglong) for name in
+                      ("ReadOperationCount","WriteOperationCount","OtherOperationCount",
+                       "ReadTransferCount","WriteTransferCount","OtherTransferCount")]
+        class ExtendedLimits(c.Structure):
+            _fields_=[("BasicLimitInformation",BasicLimits),("IoInfo",IoCounters),
+                      ("ProcessMemoryLimit",c.c_size_t),("JobMemoryLimit",c.c_size_t),
+                      ("PeakProcessMemoryUsed",c.c_size_t),("PeakJobMemoryUsed",c.c_size_t)]
+        class ThreadEntry(c.Structure):
+            _fields_=[("dwSize",w.DWORD),("cntUsage",w.DWORD),("th32ThreadID",w.DWORD),
+                      ("th32OwnerProcessID",w.DWORD),("tpBasePri",w.LONG),
+                      ("tpDeltaPri",w.LONG),("dwFlags",w.DWORD)]
+        self.ThreadEntry=ThreadEntry
+        k.CreateJobObjectW.argtypes=[c.c_void_p,w.LPCWSTR]
+        k.CreateJobObjectW.restype=w.HANDLE
+        k.SetInformationJobObject.argtypes=[w.HANDLE,c.c_int,c.c_void_p,w.DWORD]
+        k.SetInformationJobObject.restype=w.BOOL
+        k.AssignProcessToJobObject.argtypes=[w.HANDLE,w.HANDLE]
+        k.AssignProcessToJobObject.restype=w.BOOL
+        k.TerminateJobObject.argtypes=[w.HANDLE,w.UINT]
+        k.TerminateJobObject.restype=w.BOOL
+        k.CloseHandle.argtypes=[w.HANDLE]
+        k.CloseHandle.restype=w.BOOL
+        k.OpenProcess.argtypes=[w.DWORD,w.BOOL,w.DWORD]
+        k.OpenProcess.restype=w.HANDLE
+        k.CreateToolhelp32Snapshot.argtypes=[w.DWORD,w.DWORD]
+        k.CreateToolhelp32Snapshot.restype=w.HANDLE
+        k.Thread32First.argtypes=[w.HANDLE,c.POINTER(ThreadEntry)]
+        k.Thread32First.restype=w.BOOL
+        k.Thread32Next.argtypes=[w.HANDLE,c.POINTER(ThreadEntry)]
+        k.Thread32Next.restype=w.BOOL
+        k.OpenThread.argtypes=[w.DWORD,w.BOOL,w.DWORD]
+        k.OpenThread.restype=w.HANDLE
+        k.ResumeThread.argtypes=[w.HANDLE]
+        k.ResumeThread.restype=w.DWORD
+
+        self.handle=k.CreateJobObjectW(None,None)
+        if not self.handle:
+            raise c.WinError(c.get_last_error())
+        limits=ExtendedLimits()
+        limits.BasicLimitInformation.LimitFlags=0x2000 # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k.SetInformationJobObject(self.handle,9,c.byref(limits),c.sizeof(limits)):
+            error=c.WinError(c.get_last_error())
+            k.CloseHandle(self.handle)
+            self.handle=None
+            raise error
+
+    def assign_and_resume(self,pid):
+        c,k=self.c,self.k
+        # The Popen process is still suspended and has a live process handle.
+        # Open only this owned PID with the assignment-required rights.
+        process=k.OpenProcess(0x0100|0x0001,False,pid) # SET_QUOTA | TERMINATE
+        if not process:
+            raise c.WinError(c.get_last_error())
+        try:
+            if not k.AssignProcessToJobObject(self.handle,process):
+                raise c.WinError(c.get_last_error())
+        finally:
+            k.CloseHandle(process)
+
+        # subprocess closes the primary thread handle on return from Create-
+        # Process. Retrieve the sole thread of this still-suspended process
+        # using documented Toolhelp APIs, not undocumented NtResumeProcess.
+        snapshot=k.CreateToolhelp32Snapshot(0x00000004,0) # TH32CS_SNAPTHREAD
+        if snapshot==c.c_void_p(-1).value:
+            raise c.WinError(c.get_last_error())
+        try:
+            entry=self.ThreadEntry()
+            entry.dwSize=c.sizeof(entry)
+            tids=[]
+            ok=k.Thread32First(snapshot,c.byref(entry))
+            if not ok:
+                raise c.WinError(c.get_last_error())
+            while ok:
+                if entry.th32OwnerProcessID==pid:
+                    tids.append(entry.th32ThreadID)
+                entry.dwSize=c.sizeof(entry)
+                ok=k.Thread32Next(snapshot,c.byref(entry))
+            if c.get_last_error()!=18: # ERROR_NO_MORE_FILES
+                raise c.WinError(c.get_last_error())
+            if len(tids)!=1:
+                raise RuntimeError("TRE could not identify the suspended camera process thread")
+            thread=k.OpenThread(0x0002,False,tids[0]) # THREAD_SUSPEND_RESUME
+            if not thread:
+                raise c.WinError(c.get_last_error())
+            try:
+                previous=k.ResumeThread(thread)
+                if previous==0xffffffff:
+                    raise c.WinError(c.get_last_error())
+                if previous!=1:
+                    raise RuntimeError("TRE camera process was not in the expected suspended state")
+            finally:
+                k.CloseHandle(thread)
+        finally:
+            k.CloseHandle(snapshot)
+
+    def terminate(self):
+        if self.handle:
+            # Even if the shim's own process already exited, its children
+            # remain in this job. Closing the last job handle is a second
+            # guarantee that no descendant can retain our pipe handles.
+            self.k.TerminateJobObject(self.handle,1)
+            if not self.k.CloseHandle(self.handle):
+                raise self.c.WinError(self.c.get_last_error())
+            self.handle=None
+
+
 class _CameraSession:
     # Child stdout is drained by a single reader; only the newest complete
     # RGBA frame is retained. The daemon watchdog enforces wall-clock limits
@@ -1847,12 +1972,38 @@ class _CameraSession:
         self.failure=None
         self.stderr=bytearray()
         self.threads=[]
+        self._job=None
+        self.process=None
         try:
+            if sys.platform=="win32":
+                self._job=_CameraWindowsJob()
             self.process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                                           stderr=subprocess.PIPE,bufsize=0,shell=False,
-                                          creationflags=0x08000000 if sys.platform=="win32" else 0)
-        except OSError as error:
-            raise _tre_error(error,"TRE-E011")
+                                          creationflags=(0x08000000|0x00000004) if self._job is not None else 0)
+            if self._job is not None:
+                self._job.assign_and_resume(self.process.pid)
+        except BaseException as error:
+            if sys.platform!="win32":
+                if isinstance(error,OSError):
+                    raise _tre_error(error,"TRE-E011")
+                raise
+            # Fail closed if Windows will not allow safe job ownership. Do not
+            # ever resume an unassigned process or leave a suspended shim.
+            if self._job is not None:
+                try:self._job.terminate()
+                except OSError:pass
+                self._job=None
+            if self.process is not None:
+                if self.process.poll() is None:
+                    try:self.process.kill()
+                    except OSError:pass
+                try:self.process.wait(timeout=2)
+                except (OSError,subprocess.TimeoutExpired):pass
+                self.process.stdout.close()
+                self.process.stderr.close()
+            if not isinstance(error,Exception):
+                raise
+            raise _tre_error(RuntimeError("TRE could not establish camera process ownership: "+str(error)),"TRE-E003") from error
         try:
             for name,target in (("errors",self._errors),("frames",self._reader),("watch",self._watch)):
                 worker=threading.Thread(target=target,name="tre-camera-"+name,daemon=True)
@@ -1884,6 +2035,9 @@ class _CameraSession:
         self.stopping.set()
         # Stop and watchdog can race; serialize all termination attempts.
         with self.process_lock:
+            if self._job is not None:
+                self._job.terminate()
+                self._job=None
             if self.process.poll() is None:
                 try:
                     self.process.terminate()
@@ -1940,6 +2094,13 @@ class _CameraSession:
                 except (OSError,subprocess.TimeoutExpired):
                     self._set_failure("TRE could not terminate camera process")
             finally:
+                # A Windows shim may have exited while a descendant still owns
+                # stderr or inherited other handles; reap that job on EOF too.
+                try:
+                    if self._job is not None:
+                        self._terminate()
+                except (OSError,subprocess.TimeoutExpired):
+                    self._set_failure("TRE could not terminate camera process tree")
                 self.done.set()
 
     def _watch(self):
@@ -1966,6 +2127,10 @@ class _CameraSession:
             return
 
     def running(self):
+        # The job's root may be only a launcher. Frames, not the root's exit,
+        # determine session completion while the owned Windows tree is alive.
+        if self._job is not None:
+            return not self.stopping.is_set() and not self.done.is_set()
         return not self.stopping.is_set() and self.process.poll() is None
 
     def read(self):
