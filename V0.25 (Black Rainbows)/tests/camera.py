@@ -205,6 +205,26 @@ with tempfile.TemporaryDirectory() as folder:
             gl.glReadPixels(80,60,1,1,0x1908,0x1401,rgba)
             assert rgba[0]>240 and rgba[2]<10, (distance, list(rgba))
             be.flip()
+    # Change the far plane and move the camera with a lit shadow caster.
+    # The near layer is now at exactly 20000 units, inside the longer range.
+    be.setRenderDepth(25000)
+    be.setLighting(True)
+    caster=be.loadModel("cube",pos=(-1,0,1))
+    front.pos(0,0,-19995)
+    back.pos(0,0,-19995.25)
+    for x in (0,0.5,1):
+        cam.pos(x,0,5)
+        caster.render()
+        back.renderInstances([back.pos(),(5000,0,-19995.25)])
+        front.render()
+        be.renderScene()
+        gl.glReadPixels(80,60,1,1,0x1908,0x1401,rgba)
+        assert rgba[0]>240 and rgba[2]<10 and gl.glGetError()==0, list(rgba)
+        be.flip()
+    cam.pos(0,0,5)
+    caster.unload()
+    be.setLighting(False)
+    be.setRenderDepth(20000)
     front.transparent(True)
     assert pixel(front)>240
     front.pos(0,0,5-20001)

@@ -138,6 +138,42 @@ Vec boxPoint(const Shape& s,const Shape& other,Vec n) {
     return p;
 }
 
+// A box resting on a broad fixed face can be supported anywhere inside
+// the contact patch. Solve for the center of pressure that arrests rocking.
+// Fall back to the edge contact when that point would lie outside either face.
+bool supportFace(const Shape& s,const Shape& floor,Vec n) {
+    auto& b=*s.body;
+    double approach=dot(b.velocity,n);
+    if (approach<=1e-10 || (approach>.3 && (b.restitution || floor.body->restitution))) return false;
+    int dims=b.planar?2:3;
+    auto face=[&](const Shape& box,double tolerance) {
+        for (int i=0;i<dims;++i)
+            if (std::abs(dot(box.axis[i],n))>=1.-tolerance) return i;
+        return -1;
+    };
+    int i=face(s,5e-7), j=face(floor,1e-10);
+    if (i<0 || j<0) return false;
+    Vec slide=b.velocity-n*approach;
+    double slip=length(slide);
+    double limit=approach*std::sqrt(b.friction*floor.body->friction);
+    Vec friction=slip>limit ? slide*(limit/slip) : slide;
+    // Angular momentum per unit mass, ignoring twist about the face normal.
+    Vec twist=n*dot(b.spin,n), momentum{};
+    for (int k=b.planar?2:0;k<3;++k) {
+        double u=s.half[(k+1)%3],v=s.half[(k+2)%3];
+        momentum=momentum+s.axis[k]*((u*u+v*v)*dot(s.axis[k],b.spin-twist)/3.);
+    }
+    Vec offset=(cross(n,momentum)+friction*s.half[i])*(1/approach);
+    Vec r=n*s.half[i]+offset, other=(s.center-floor.center)+r;
+    for (int k=0;k<dims;++k) {
+        if (k!=i && std::abs(dot(s.axis[k],r))>s.half[k]) return false;
+        if (k!=j && std::abs(dot(floor.axis[k],other))>floor.half[k]) return false;
+    }
+    b.velocity=slide-friction;
+    b.spin=twist;
+    return true;
+}
+
 bool resolve(Shape& a,Shape& b,const Contact& c) {
     auto& x=*a.body;
     auto& y=*b.body;
@@ -153,26 +189,42 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
         move(a,offset*(-x.inverseMass));
         move(b,offset*y.inverseMass);
     }
+    // Keep the linear path cheap for characters and legacy box scenes.
+    if (x.rotationLocked && y.rotationLocked) {
+        Vec relative=y.velocity-x.velocity;
+        double speed=dot(relative,n);
+        if (speed>=-1e-10) return overlap;
+        double bounce=speed<-.3 ? std::max(x.restitution,y.restitution) : 0;
+        double impulse=-(1+bounce)*speed/sum;
+        Vec tangent=relative-n*speed;
+        double slip=length(tangent);
+        Vec change=n*impulse;
+        if (slip>1e-12)
+            change=change-tangent*std::min(1/sum,std::sqrt(x.friction*y.friction)*impulse/slip);
+        x.velocity=x.velocity-change*x.inverseMass;
+        y.velocity=y.velocity+change*y.inverseMass;
+        return true;
+    }
     Vec ra{},rb{};
-    if (!x.rotationLocked || !y.rotationLocked) {
-        if (x.sphere) {
-            ra=n*a.extent[0];
-            rb=y.sphere ? n*(-b.extent[0]) : (a.center-b.center)+ra;
-        } else if (y.sphere) {
-            rb=n*(-b.extent[0]);
-            ra=(b.center-a.center)+rb;
-        } else {
-            Vec pa=boxPoint(a,b,n), pb=boxPoint(b,a,n*(-1));
-            // Favor a vertex over a face, including when a corner hits a floor.
-            auto face=[&](const Shape& s) {
-                for (auto axis:s.axis) if (std::abs(dot(axis,n))>1.-1e-10) return true;
-                return false;
-            };
-            bool fa=face(a),fb=face(b);
-            Vec point=fa==fb ? (pa+pb)*.5 : (fa?pb:pa);
-            ra=point-a.center;
-            rb=point-b.center;
-        }
+    if (x.sphere) {
+        ra=n*a.extent[0];
+        rb=y.sphere ? n*(-b.extent[0]) : (a.center-b.center)+ra;
+    } else if (y.sphere) {
+        rb=n*(-b.extent[0]);
+        ra=(b.center-a.center)+rb;
+    } else {
+        if (y.type==Type::Static && supportFace(a,b,n)) return true;
+        if (x.type==Type::Static && supportFace(b,a,n*(-1))) return true;
+        Vec pa=boxPoint(a,b,n), pb=boxPoint(b,a,n*(-1));
+        // Favor a vertex over a face, including when a corner hits a floor.
+        auto face=[&](const Shape& s) {
+            for (auto axis:s.axis) if (std::abs(dot(axis,n))>1.-1e-10) return true;
+            return false;
+        };
+        bool fa=face(a),fb=face(b);
+        Vec point=fa==fb ? (pa+pb)*.5 : (fa?pb:pa);
+        ra=point-a.center;
+        rb=point-b.center;
     }
     auto relative=[&]() {
         return (y.velocity+cross(y.spin,rb))-(x.velocity+cross(x.spin,ra));

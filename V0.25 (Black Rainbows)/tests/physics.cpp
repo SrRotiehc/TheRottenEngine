@@ -139,6 +139,26 @@ int main() {
         assert(close(s.axis[0][1],1) && close(s.axis[1][2],1) && close(s.extent[1],2));
     }
     for (bool planar:{false,true}) {
+        // Once the box lands flat, gravity must not keep rocking it
+        // between alternating support corners or slide it across the floor.
+        World w;
+        Transform base,t;
+        base.scale={30,1,30};
+        base.pos[1]=-.5;
+        t.pos[1]=2;
+        t.rot[2]=10;
+        Body floor(base,{},Type::Static,false,1,false,.5,0,false);
+        Body block(t,{},Type::Dynamic,false,1,true,.5,0,false);
+        floor.planar=block.planar=planar;
+        block.lockRotation(false);
+        w.attach(floor); w.attach(block);
+        for (int i=0;i<5;++i) w.step(1);
+        auto rest=t;
+        w.step(1);
+        assert(w.grounded(block) && block.spin==Vec{} && close(t.pos[1],rest.pos[1]));
+        assert(close(t.pos[0],rest.pos[0]) && rest.rot==t.rot);
+    }
+    for (bool planar:{false,true}) {
         // An off-center impact tips a free box, while a legacy locked box stays upright.
         for (bool locked:{false,true}) {
             World w;
