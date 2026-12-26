@@ -10,6 +10,8 @@ from unittest.mock import patch
 import wave
 
 def verify(e, call):
+    # Isolated standalone CI does not add the script directory to sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from media_process import verify as verify_media_process
     verify_media_process(e)
     with tempfile.TemporaryDirectory() as d:
