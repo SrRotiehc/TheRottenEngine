@@ -45,8 +45,6 @@ tre.quit()
 
 Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 88 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
 
-Try persistent vegetation, a capsule controller and pooled enemies in [BURN](Demos/V0.30/BURN.py). See [zpace](Demos/V0.30/zpace.py) for native particles, billboards and cockpit layers. Each port expects its own original game assets. [Setup and controls](Demos/V0.30/README.md).
-
 ### Moving from BlueEngine V0.15
 
 Replace `import BlueEngine as be` with the following line to keep the `be.*` calls in your game.

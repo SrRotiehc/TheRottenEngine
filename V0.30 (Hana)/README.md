@@ -1,6 +1,6 @@
 # TheRottenEngine (TRE) V0.30 · Hana
 
-[Modules](Compilations/) · [Hana API](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Game ports](../Demos/V0.30/) · [Build](#build) · [CI](../.github/workflows/v030.yml)
+[Modules](Compilations/) · [Hana API](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Build](#build) · [CI](../.github/workflows/v030.yml)
 
 This branch develops Hana alongside Black Rainbows. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
 
@@ -23,7 +23,7 @@ while be.running() and not be.keyDown("escape"):
 be.quit()
 ```
 
-Use `model.group()` for moving copies. Call `reserve` once, configure group physics and rules, then `spawn` each member. Collision queries include sensors. A capsule controller expects Y up and world-space walk directions. Send `walk(0,0)` when movement keys are released. The [BURN port](../Demos/V0.30/BURN.py) rotates input into world coordinates and restarts a round using a scene factory.
+Use `model.group()` for moving copies. Call `reserve` once, configure group physics and rules, then `spawn` each member. Collision queries include sensors. A capsule controller expects Y up and world-space walk directions. Send `walk(0,0)` when movement keys are released. Rotate input into world coordinates using the camera axes. Use a scene factory when restarting a round.
 
 Use explicit layers for the whole pass. Submit `background` for stars, `world` for models, `hud` for the cockpit and `overlay` for the pointer. Background and world receive camera effects together. `camera.includeHud(True)` adds the HUD to that pass. Overlay stays sharp. `renderScene()`, changing windows or changing lighting can end a batch, so update camera and light settings first.
 
