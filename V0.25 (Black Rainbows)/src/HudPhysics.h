@@ -21,6 +21,7 @@ struct Sprite {
     const Canvas* canvas;
     const bool& naturalSize;
     XY initialCenter{};
+    float initialAngle=0;
     phys::Transform pose;
     std::optional<XY> size;
     phys::Body body;
@@ -49,12 +50,20 @@ struct Sprite {
             initialCenter=t.center;
             pose.rot[2]=float(-std::atan2(t.sine,t.cosine)*180/pi_val);
         }
+        initialAngle=pose.rot[2];
         pose.pos=vec(initialCenter);
         auto dims=size.value_or(source.size);
         body.local.size={dims[0],dims[1],0};
     }
     void commit() {
-        for (int i=0;i<2;++i) source.pos[i]+=pose.pos[i]-initialCenter[i];
+        // Y grows downward in screen space. Preserve the line's intrinsic
+        // direction and compensate for a custom drawing pivot.
+        auto center=initialCenter;
+        if (pose.rot[2]!=initialAngle) {
+            source.rot=wrapAngle(source.rot+initialAngle-pose.rot[2]);
+            center=source.transform().center;
+        }
+        for (int i=0;i<2;++i) source.pos[i]+=pose.pos[i]-center[i];
     }
 };
 void sync() { for (auto* s:sprites) s->sync(); }

@@ -24,11 +24,15 @@ struct Body {
     const Type type;
     bool sphere, gravity, sensor, collision=true, planar=false;
     double inverseMass, friction, restitution;
-    Vec velocity{}, force{};
+    Vec velocity{}, force{}, spin{}; // world radians/s, Z only in 2D
+    bool rotationLocked;
 
     Body(Transform& transform, Bounds local, Type type, bool sphere, double mass,
          bool gravity, double friction, double restitution, bool sensor);
     void setVelocity(Vec value);
+    void setAngularVelocity(Vec degrees);
+    Vec angularVelocity() const;
+    void lockRotation(bool lock);
     void setForce(Vec value);
     void impulse(Vec value);
     bool touches(Body& other);

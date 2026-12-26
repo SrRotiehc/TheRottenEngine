@@ -539,7 +539,7 @@ bool uploadMesh(Mesh& mesh,const float* vertexData,size_t vertexFloats,const uin
 
 struct Pipeline{
     GLuint program=0;
-    GLint uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
+    GLint uDepthRange=-1, uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
     GLint uInstanced=-1,uSkinned=-1,uShadowOffset=-1;
     GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSamples,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
@@ -583,10 +583,15 @@ struct Pipeline{
         return prog;
     }
 
-    void build(bool opaque=false){
-        std::string source=FRAGMENT_SHADER_SRC;
+    void build(bool opaque=false,bool extended=false){
+        std::string vertex=VERTEX_SHADER_SRC, source=FRAGMENT_SHADER_SRC;
         if (opaque) source.insert(source.find('\n')+1,"#define OPAQUE\n");
-        program=makeProgram(VERTEX_SHADER_SRC,source.c_str());
+        if (extended) {
+            vertex.insert(vertex.find('\n')+1,"#define EXTENDED_DEPTH\n");
+            source.insert(source.find('\n')+1,"#define EXTENDED_DEPTH\n");
+        }
+        program=makeProgram(vertex.c_str(),source.c_str());
+        if (extended) uDepthRange=gl.GetUniformLocation(program,"uDepthRange");
 
         uMVP=gl.GetUniformLocation(program,"uMVP");
         uTex=gl.GetUniformLocation(program,"uTex");
@@ -629,7 +634,7 @@ struct Pipeline{
     void use(){ gl.UseProgram(program); }
     void destroy(){ if (program!=0 && g_context) gl.DeleteProgram(program); program=0; }
 };
-Pipeline g_pipeline,g_opaque;
+Pipeline g_pipeline,g_opaque,g_extended,g_extendedOpaque;
 
 //The HUD pipeline: draws 2D images over the screen. It is separate from the 3D pipeline because a HUD is not a 3D model:
 //The CPU supplies the center after pivot rotation. The vertex shader transforms
@@ -1178,11 +1183,24 @@ void flushScene() {
     view.active=false;
     if (scene.empty()) return;
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Scene);
-    auto& p=view.opaque?g_opaque:g_pipeline;
-    p.use();
-    if (view.lit) {
-        setupLighting(p);
-        sendMatrix(p.uLightView,view.light);
+    auto& standard=view.opaque?g_opaque:g_pipeline;
+    const double farPlane=view.camera.renderDepth;
+    const bool extended=farPlane>Camera::defaultRenderDepth;
+    auto& p=extended ? (view.opaque?g_extendedOpaque:g_extended) : standard;
+    // Keep early depth testing on the ordinary camera and both light passes.
+    // Only compile a long-range program if a view actually needs one.
+    if (!p.program) p.build(view.opaque,extended);
+    auto bind=[&](Pipeline& shader) {
+        shader.use();
+        if (view.lit) {
+            setupLighting(shader);
+            sendMatrix(shader.uLightView,view.light);
+        }
+    };
+    bind(p);
+    if (extended) {
+        gl.Uniform3f(p.uDepthRange,float(Camera::nearPlane),float(1./farPlane),
+                     float(1./(std::log2(farPlane)-std::log2(Camera::nearPlane))));
     }
     if (view.lit && lighting.needsMap()) {
         const int size=lighting.size;
@@ -1190,6 +1208,7 @@ void flushScene() {
                                         shadows.last,shadows.current);
         if (update.pixels) {
             shadows.valid=false;
+            if (extended) bind(standard);
             bool depthOnly=lighting.indirect==0;
             lightTarget.resize(lighting.size,lighting.size,true,depthOnly);
             for (int unit=2;unit<=4;++unit) bindTexture(unit,0);
@@ -1206,7 +1225,7 @@ void flushScene() {
                     glScissor(region.left+x,region.bottom+y,region.width(),region.height());
                 }
                 glClear(GL_DEPTH_BUFFER_BIT);
-                drawPass(p,depthOnly?3:1,partial?&region:nullptr);
+                drawPass(standard,depthOnly?3:1,partial?&region:nullptr);
             });
             stats.shadowDraws+=stats.draws3D-before;
             if (partial) glDisable(GL_SCISSOR_TEST);
@@ -1215,6 +1234,7 @@ void flushScene() {
             shadows.last.swap(shadows.current);
             shadows.window=view.window;
             shadows.valid=true;
+            if (extended) p.use();
         }
         gl.Uniform2f(p.uShadowOffset,float(shadows.window.offsetX)/size,float(shadows.window.offsetY)/size);
         bindTexture(2,lightTarget.depth);
@@ -2154,7 +2174,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         imageSamplers.destroy();
         destroyMesh(g_hudQuad);
         g_hudPipeline.destroy(); g_hudBatch.destroy();
-        g_pipeline.destroy(); g_opaque.destroy();
+        g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
         destroyWindow();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         throw;
@@ -2219,7 +2239,7 @@ void engineQuit(){
     g_hudsPruneAt=64;
     if (g_glAlive) destroyMesh(g_hudQuad); else g_hudQuad=Mesh();
     g_hudPipeline.destroy(); g_hudBatch.destroy();
-    g_pipeline.destroy(); g_opaque.destroy();
+    g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
     g_glAlive=false;
     g_frameStage=FrameStage::Pending;
     win={};
@@ -3165,6 +3185,12 @@ NB_MODULE(tre,m){
         .def("velocity",[](Model& m,phys::Vec v){ m.physics().setVelocity(v); },py::arg("xyz"))
         .def("velocity",[](Model& m,double x,double y,double z){ m.physics().setVelocity({x,y,z}); },
              py::arg("x"),py::arg("y"),py::arg("z"))
+        .def("angularVelocity",[](Model& m){ return vectorTuple(m.physics().angularVelocity()); })
+        .def("angularVelocity",[](Model& m,phys::Vec v){ m.physics().setAngularVelocity(v); },py::arg("xyz"))
+        .def("angularVelocity",[](Model& m,double x,double y,double z){ m.physics().setAngularVelocity({x,y,z}); },
+             py::arg("x"),py::arg("y"),py::arg("z"))
+        .def("rotationLocked",[](Model& m){ return m.physics().rotationLocked; })
+        .def("rotationLocked",[](Model& m,bool on){ m.physics().lockRotation(on); },py::arg("on"))
         .def("force",[](Model& m){ return vectorTuple(m.physics().force); })
         .def("force",[](Model& m,phys::Vec v){ m.physics().setForce(v); },py::arg("xyz"))
         .def("applyImpulse",[](Model& m,phys::Vec v){ m.physics().impulse(v); },py::arg("xyz"))
@@ -3325,6 +3351,11 @@ NB_MODULE(tre,m){
         .def("velocity",[](Hud& m,blue::Pixel v){ m.physics().setVelocity(hudPhysics::vec(v)); },py::arg("xy"))
         .def("velocity",[](Hud& m,double x,double y){ m.physics().setVelocity({x,y,0}); },
              py::arg("x"),py::arg("y"))
+        .def("angularVelocity",[](Hud& m){ return -m.physics().angularVelocity()[2]; })
+        .def("angularVelocity",[](Hud& m,double degrees){ m.physics().setAngularVelocity({0,0,-degrees}); },
+             py::arg("degrees"))
+        .def("rotationLocked",[](Hud& m){ return m.physics().rotationLocked; })
+        .def("rotationLocked",[](Hud& m,bool on){ m.physics().lockRotation(on); },py::arg("on"))
         .def("force",[](Hud& m){ return hudPhysics::pair(m.physics().force); })
         .def("force",[](Hud& m,blue::Pixel v){ m.physics().setForce(hudPhysics::vec(v)); },py::arg("xy"))
         .def("applyImpulse",[](Hud& m,blue::Pixel v){ m.physics().impulse(hudPhysics::vec(v)); },py::arg("xy"))

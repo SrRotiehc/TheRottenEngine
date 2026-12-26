@@ -18,6 +18,9 @@ uniform vec3 uShade;
 out vec2 vUV;
 out vec3 vP, vN, vLight;
 flat out vec3 vShade;
+#ifdef EXTENDED_DEPTH
+uniform vec3 uDepthRange;
+#endif
 
 vec3 transformRows(int row,vec4 v) {
     return vec3(dot(texelFetch(uPalette,row),v),
@@ -52,6 +55,11 @@ void main(){
         vN=mat3(uNormal)*n;
         vShade=uShade;
     }
+#ifdef EXTENDED_DEPTH
+    // Clip against the usual near plane. Test the far plane per fragment
+    // instead of letting z round to w for vertices near the far boundary.
+    gl_Position.z=gl_Position.w-2.0*uDepthRange.x;
+#endif
     vUV=vec2(aUV.x,1.0-aUV.y);
     vLight=(uLightView*vec4(vP,1)).xyz;
 }
@@ -63,6 +71,9 @@ in vec3 vP, vN, vLight;
 uniform sampler2D uTex, uNormals, uDepth, uFlux, uFacing;
 uniform int uUseTex, uUseNormal, uPass, uFilter, uSamples;
 flat in vec3 vShade;
+#ifdef EXTENDED_DEPTH
+uniform vec3 uDepthRange; // near, 1/far, 1/log2(far/near)
+#endif
 uniform vec3 uSun, uSky, uGround;
 uniform float uSurfaceAlpha, uRadius, uBias, uStrength, uIndirect, uBounce;
 uniform float uSpecular, uGloss, uExposure, uNormalStrength;
@@ -170,6 +181,12 @@ vec3 bounce(vec3 q,vec3 n) {
 }
 
 void main(){
+#ifdef EXTENDED_DEPTH
+    // Reciprocal clip W interpolates correctly even across a large tilted
+    // triangle. Preserve perspective UVs and reserve 1.0 for cleared pixels.
+    if (gl_FragCoord.w<uDepthRange.y) discard;
+    gl_FragDepth=clamp(-log2(gl_FragCoord.w*uDepthRange.x)*uDepthRange.z,0.0,0.99999988);
+#endif
 #ifdef OPAQUE
     if (uPass==3) return;
 #endif

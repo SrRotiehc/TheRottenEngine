@@ -98,5 +98,62 @@ int main() {
         w.step(.1);
         assert(close(player.pos[0],-.09));
     }
+    // Solid disk (2D) and sphere (3D) rolling down a 20 degree ramp.
+    // Verify the inertia, slip at the contact and independence from frame rate.
+    for (bool planar:{false,true}) for (int fps:{30,144}) for (bool grip:{false,true}) {
+        World w;
+        Transform rampT,roundT;
+        const double angle=20*std::acos(-1.)/180, sign=planar?1.:-1.;
+        double sn=std::sin(angle), cs=std::cos(angle);
+        w.setGravity({0,sign*9.81,0});
+        rampT.scale={20,1,10};
+        rampT.rot[2]=float(sign*20);
+        roundT.pos={sn,-sign*cs,0};
+        Body ramp(rampT,{},Type::Static,false,1,false,.7,0,false);
+        Body round(roundT,{},Type::Dynamic,true,2,true,grip?.7:0.,0,false);
+        ramp.planar=round.planar=planar;
+        w.attach(ramp); w.attach(round);
+        for (int frame=0;frame<fps;++frame) w.step(1./fps);
+        double speed=9.81*sn*(grip?(planar?2./3:5./7):1.);
+        assert(close(round.velocity[0],speed*cs) && close(round.velocity[1],sign*speed*sn));
+        assert(close(round.spin[2],grip?sign*speed/.5:0));
+        assert(close(round.spin[0],0) && close(round.spin[1],0));
+        assert((roundT.rot[2]!=0)==grip && w.grounded(round));
+        round.lockRotation(true);
+        auto rot=roundT.rot;
+        w.step(.1);
+        assert(round.spin==Vec{} && roundT.rot==rot);
+    }
+    {
+        // Spinning a kinematic body must update its box axes and keep the
+        // collider center fixed even with an offset from the visual origin.
+        World w;
+        Transform t;
+        t.rot[0]=90;
+        Body rotor(t,{{1,0,0},{4,1,1}},Type::Kinematic,false,1,false,.5,0,false);
+        rotor.setAngularVelocity({0,0,90});
+        w.attach(rotor);
+        w.step(1);
+        Shape s(rotor);
+        assert(close(s.center[0],1) && close(s.center[1],0));
+        assert(close(s.axis[0][1],1) && close(s.axis[1][2],1) && close(s.extent[1],2));
+    }
+    for (bool planar:{false,true}) {
+        // An off-center impact tips a free box, while a legacy locked box stays upright.
+        for (bool locked:{false,true}) {
+            World w;
+            Transform a,b;
+            a.pos={-1,.4,0};
+            Body striker(a,{},Type::Dynamic,true,1,false,0,0,false);
+            Body target(b,{},Type::Dynamic,false,1,false,0,0,false);
+            striker.planar=target.planar=planar;
+            target.lockRotation(locked);
+            striker.setVelocity({2,0,0});
+            w.attach(striker); w.attach(target);
+            w.step(1./60);
+            assert(target.velocity[0]>0 && (target.spin[2]<0)==!locked);
+            assert((b.rot[2]!=0)==!locked);
+        }
+    }
     std::cout<<"NATIVE_PHYSICS_OK\n";
 }

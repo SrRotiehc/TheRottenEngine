@@ -1,5 +1,7 @@
 """Verify legacy camera, unrestricted rotation and model attachments."""
 import math
+import struct
+import tempfile
 import ctypes
 from pathlib import Path
 import sys
@@ -184,6 +186,33 @@ assert pixel(far)==0
 be.setRenderDepth(12000)
 assert pixel(far)>200 and pixel(far,True)>200
 assert pixel(close)>200
+
+# The back layer must never cover the nearer one, regardless of draw order.
+with tempfile.TemporaryDirectory() as folder:
+    image=Path(folder)/"white.tga"
+    image.write_bytes(bytes((0,0,2))+bytes(9)+struct.pack("<HHBB",2,2,24,32)+b"\xff"*12)
+    front=be.loadModel("plane",str(image),scale=4000,color=(255,0,0),lit=False)
+    back=be.loadModel("plane",str(image),scale=4000,color=(0,0,255),lit=False)
+    be.setRenderDepth(20000)
+    for distance in (19000,19990,19999):
+        front.pos(0,0,5-distance)
+        back.pos(0,0,5-distance-0.25)
+        for order in [(front,back),(back,front)]:
+            for layer in order:
+                if layer is back: layer.renderInstances([layer.pos()])
+                else: layer.render()
+            be.renderScene()
+            gl.glReadPixels(80,60,1,1,0x1908,0x1401,rgba)
+            assert rgba[0]>240 and rgba[2]<10, (distance, list(rgba))
+            be.flip()
+    front.transparent(True)
+    assert pixel(front)>240
+    front.pos(0,0,5-20001)
+    assert pixel(front)==0
+    front.unload()
+    back.unload()
+be.setRenderDepth(12000)
+
 # Far plane is saved independently with each window, and new windows default
 # to 5000 even when the main window uses a larger distance.
 depth_window=be.createWindow(160,120,"Depth")

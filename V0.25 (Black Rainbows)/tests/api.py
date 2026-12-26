@@ -127,6 +127,13 @@ def body(item,other,dims):
     assert not item.collision() and item.gravity()
     call(item.force,zero)
     call(item.velocity,zero)
+    assert call(item.rotationLocked)
+    call(item.rotationLocked,False)
+    spin=(0,0,90) if dims==3 else 90
+    call(item.angularVelocity,spin)
+    assert call(item.angularVelocity)==spin
+    call(item.rotationLocked,True)
+    assert item.angularVelocity()==(zero if dims==3 else 0)
     call(item.applyImpulse,(1,)*dims)
     assert item.velocity()==(1,)*dims
     call(item.removePhysics)
@@ -183,6 +190,45 @@ def groups():
     print("GROUPS_OK")
 
 
+def rolling():
+    # Match the visible angle, collider orientation and speed at contact.
+    ramp=e.loadModel("plane",pos=(0,-1,0),scale=8,rotation=(90,45,20))
+    ball=e.loadModel("sphere")
+    ramp.addPhysics("static")
+    ball.addPhysics()
+    assert not ball.rotationLocked()
+    e.stepPhysics(.6)
+    assert ball.pos()[0]<0 and ball.angularVelocity()[2]>0 and ball.rotation()[2]>0
+    assert ball.isGrounded()
+    ball.rotationLocked(True)
+    angle=ball.rotation()
+    e.stepPhysics(.1)
+    assert ball.rotation()==angle
+    ball.angularVelocity(0,90,0)
+    assert not ball.rotationLocked()
+    ball.unload()
+    ramp.unload()
+
+    ramp=e.loadHud("square",pos=(0,150),size=(400,10),rotation=340)
+    disk=e.loadHud("circle",pos=(190,118),size=(20,20))
+    ramp.addPhysics("static")
+    disk.addPhysics()
+    e.stepPhysics2D(.4)
+    assert disk.pos()[0]>190 and disk.angularVelocity()<0
+    assert 0<disk.rotation()<360 and disk.isGrounded()
+    disk.unload()
+    ramp.unload()
+
+    # Positive public HUD spin matches rotate() despite the downward Y axis.
+    bar=e.loadHud("square",pos=(50,60),size=(40,10),pivot=(0,0))
+    bar.addPhysics("kinematic")
+    bar.angularVelocity(90)
+    e.stepPhysics2D(1)
+    assert abs(bar.rotation()-90)<.01
+    assert abs(bar.pos()[0]-65)<.01 and abs(bar.pos()[1]-85)<.01
+    bar.unload()
+
+
 def scene():
     call(e.setPhysicsAuto,False)
     groups()
@@ -190,6 +236,7 @@ def scene():
     call(e.setGravity,(0,-10,0))
     call(e.setGravity2D,(0,600))
     assert call(e.getGravity)==(0,-10,0) and call(e.getGravity2D)==(0,600)
+    rolling()
     a=call(e.loadModel,"cube")
     b=e.loadModel("cube")
     h=call(e.loadHud,"square",size=(15,15))

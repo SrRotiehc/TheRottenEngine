@@ -105,33 +105,140 @@ bool contact(const Shape& a,const Shape& b,Contact& c) {
     c={dist>1e-12 ? d*(1/dist) : Vec{1,0,0},depth};
     return true;
 }
-void resolve(Shape& a,Shape& b,const Contact& c) {
+// Apply the inverse inertia tensor in world space. The solver uses radians
+// and treats each collider as a uniform solid centered on its own bounds.
+Vec inverseInertia(const Shape& s,Vec moment) {
+    const Body& b=*s.body;
+    if (!b.inverseMass || b.rotationLocked) return {};
+    if (b.sphere) {
+        double r=s.extent[0];
+        return moment*((b.planar?2.:2.5)*b.inverseMass/(r*r));
+    }
+    Vec result{};
+    for (int i=b.planar?2:0;i<3;++i) {
+        double h=s.half[(i+1)%3], k=s.half[(i+2)%3];
+        result=result+s.axis[i]*(3*b.inverseMass*dot(moment,s.axis[i])/(h*h+k*k));
+    }
+    return result;
+}
+
+// Approximate a box contact patch by a point on the incident feature.
+// On parallel faces use the center of their overlap, not a remote corner.
+Vec boxPoint(const Shape& s,const Shape& other,Vec n) {
+    Vec p=s.center;
+    for (int i=0;i<(s.body->planar?2:3);++i) {
+        Vec axis=s.axis[i];
+        double side=dot(n,axis), h=s.half[i];
+        if (std::abs(side)>eps) p=p+axis*std::copysign(h,side);
+        else {
+            double d=dot(other.center-s.center,axis), r=projection(other,axis);
+            p=p+axis*(.5*(std::max(-h,d-r)+std::min(h,d+r)));
+        }
+    }
+    return p;
+}
+
+bool resolve(Shape& a,Shape& b,const Contact& c) {
     auto& x=*a.body;
     auto& y=*b.body;
     double sum=x.inverseMass+y.inverseMass;
+    const Vec n=c.normal;
     auto move=[](Shape& s,Vec shift) {
         s.center=s.center+shift;
         s.body->transform.pos=s.body->transform.pos+shift;
     };
-    if (c.depth>0) {
-        auto offset=c.normal*(c.depth/sum);
+    const bool overlap=c.depth>1e-10;
+    if (overlap) {
+        auto offset=n*(c.depth/sum);
         move(a,offset*(-x.inverseMass));
         move(b,offset*y.inverseMass);
     }
-    Vec relative=y.velocity-x.velocity;
-    double speed=dot(relative,c.normal);
-    if (speed>=0) return;
-    double bounce=speed<-.3 ? std::max(x.restitution,y.restitution) : 0;
-    double impulse=-(1+bounce)*speed/sum;
-    Vec tangent=relative-c.normal*speed;
-    double slip=length(tangent);
-    Vec change=c.normal*impulse;
-    if (slip>1e-12) {
-        double friction=std::sqrt(x.friction*y.friction);
-        change=change-tangent*std::min(1/sum,friction*impulse/slip);
+    Vec ra{},rb{};
+    if (!x.rotationLocked || !y.rotationLocked) {
+        if (x.sphere) {
+            ra=n*a.extent[0];
+            rb=y.sphere ? n*(-b.extent[0]) : (a.center-b.center)+ra;
+        } else if (y.sphere) {
+            rb=n*(-b.extent[0]);
+            ra=(b.center-a.center)+rb;
+        } else {
+            Vec pa=boxPoint(a,b,n), pb=boxPoint(b,a,n*(-1));
+            // Favor a vertex over a face, including when a corner hits a floor.
+            auto face=[&](const Shape& s) {
+                for (auto axis:s.axis) if (std::abs(dot(axis,n))>1.-1e-10) return true;
+                return false;
+            };
+            bool fa=face(a),fb=face(b);
+            Vec point=fa==fb ? (pa+pb)*.5 : (fa?pb:pa);
+            ra=point-a.center;
+            rb=point-b.center;
+        }
     }
-    x.velocity=x.velocity-change*x.inverseMass;
-    y.velocity=y.velocity+change*y.inverseMass;
+    auto relative=[&]() {
+        return (y.velocity+cross(y.spin,rb))-(x.velocity+cross(x.spin,ra));
+    };
+    // A unit impulse changes both center velocity and velocity at the contact.
+    auto apply=[&](Vec dir,double target,double limit) {
+        Vec ma=cross(ra,dir), mb=cross(rb,dir);
+        Vec wa=inverseInertia(a,ma), wb=inverseInertia(b,mb);
+        double effective=sum+dot(ma,wa)+dot(mb,wb);
+        double amount=std::min(target/effective,limit);
+        x.velocity=x.velocity-dir*(amount*x.inverseMass);
+        y.velocity=y.velocity+dir*(amount*y.inverseMass);
+        x.spin=x.spin-wa*amount;
+        y.spin=y.spin+wb*amount;
+        return amount;
+    };
+    double speed=dot(relative(),n);
+    if (speed>=-1e-10) return overlap;
+    double bounce=speed<-.3 ? std::max(x.restitution,y.restitution) : 0;
+    double impulse=apply(n,-(1+bounce)*speed,INFINITY);
+    if (x.friction && y.friction) {
+        Vec v=relative();
+        Vec tangent=v-n*dot(v,n);
+        double slip=length(tangent);
+        if (slip>1e-12)
+            apply(tangent*(-1/slip),slip,std::sqrt(x.friction*y.friction)*impulse);
+    }
+    return true;
+}
+
+void integrateSpin(Shape& s,double dt) {
+    Body& b=*s.body;
+    const double rate=std::hypot(b.spin[0],b.spin[1],b.spin[2]);
+    if (rate<1e-12) return;
+    const double angle=rate*dt;
+    constexpr double degrees=180./3.14159265358979323846;
+    auto wrap=[](double value) {
+        double r=std::fmod(value,360.);
+        float f=float(r<0?r+360.:r);
+        return f>=360 ? 0.f : f;
+    };
+    auto& rot=b.transform.rot;
+    if (b.planar) {
+        rot[2]=wrap(rot[2]+b.spin[2]*dt*degrees);
+    } else {
+        // Compose the world-space increment with the current orientation.
+        // Adding Euler components directly gives the wrong axis after a turn.
+        Vec axis=b.spin*(1/rate);
+        double sn=std::sin(angle),cs=std::cos(angle);
+        auto axes=s.axis;
+        for (auto& v:axes) v=v*cs+cross(axis,v)*sn+axis*(dot(axis,v)*(1-cs));
+        double h=std::hypot(axes[0][0],axes[0][1]);
+        rot[1]=wrap(std::atan2(-axes[0][2],h)*degrees);
+        if (h<1e-9) {
+            rot[0]=0;
+            rot[2]=wrap(std::atan2(-axes[1][0],axes[1][1])*degrees);
+        } else {
+            rot[0]=wrap(std::atan2(axes[1][2],axes[2][2])*degrees);
+            rot[2]=wrap(std::atan2(axes[0][1],axes[0][0])*degrees);
+        }
+    }
+    // Keep the center of mass fixed for imported meshes and custom offsets.
+    Vec center=s.center;
+    s=Shape(b);
+    b.transform.pos=b.transform.pos+(center-s.center);
+    s.center=center;
 }
 } // namespace
 
@@ -149,7 +256,8 @@ Bounds Bounds::fromVertices(const float* p,std::size_t count,std::size_t stride)
 Body::Body(Transform& t,Bounds b,Type kind,bool round,double mass,bool gravityOn,
            double mu,double bounce,bool trigger)
     : transform(t),local(b),type(kind),sphere(round),gravity(gravityOn),sensor(trigger),
-      inverseMass(0),friction(mu),restitution(bounce) {
+      inverseMass(0),friction(mu),restitution(bounce),
+      rotationLocked(kind==Type::Static || (kind==Type::Dynamic && !round)) {
     if (!(mass>0 && std::isfinite(mass) && std::isfinite(1/mass)))
         throw std::invalid_argument("Mass must be positive and finite");
     if (!(mu>=0 && mu<=1 && bounce>=0 && bounce<=1))
@@ -161,6 +269,20 @@ Body::Body(Transform& t,Bounds b,Type kind,bool round,double mass,bool gravityOn
 void Body::setVelocity(Vec v) {
     if (type==Type::Static) throw std::invalid_argument("Static bodies cannot move by velocity");
     velocity=checked(v);
+}
+void Body::setAngularVelocity(Vec degrees) {
+    if (type==Type::Static) throw std::invalid_argument("Static bodies cannot spin");
+    if (planar && (degrees[0] || degrees[1])) throw std::invalid_argument("2D rotation requires the Z axis");
+    spin=checked(degrees)*(3.14159265358979323846/180.);
+    if (spin!=Vec{}) rotationLocked=false;
+}
+Vec Body::angularVelocity() const {
+    return spin*(180./3.14159265358979323846);
+}
+void Body::lockRotation(bool lock) {
+    if (!lock && type==Type::Static) throw std::invalid_argument("Static bodies cannot spin");
+    rotationLocked=lock;
+    if (lock) spin={};
 }
 void Body::setForce(Vec v) {
     if (type!=Type::Dynamic) throw std::invalid_argument("Forces require a dynamic body");
@@ -276,7 +398,8 @@ void World::tick(double dt) {
         // A body can start at rest and cross a thin surface within one
         // tick. Bound each substep by both endpoint speeds of free motion.
         Vec end=checked(b->velocity+accelerationOf(*b,acceleration)*dt);
-        speed=std::max({speed,length(b->velocity),length(end)});
+        double edge=!b->sphere && b->spin!=Vec{} ? length(s.half)*length(b->spin) : 0;
+        speed=std::max(speed,std::max(length(b->velocity),length(end))+edge);
         width=std::min(width,b->sphere ? s.extent[0] : *std::min_element(s.half.begin(),s.half.begin()+(b->planar?2:3)));
     }
     // Bound the extra cost of fast objects. Extremely fast shots can still tunnel.
@@ -298,6 +421,7 @@ void World::solve(double dt) {
         b.velocity=checked(b.velocity+delta);
         b.transform.pos=checked(b.transform.pos+motion);
         shape.center=shape.center+motion;
+        if (b.spin!=Vec{}) integrateSpin(shape,dt);
     }
     if (!dynamicCount || shapes.size()<2) return;
     // A lone dynamic body in open space needs one linear overlap scan.
@@ -334,10 +458,7 @@ void World::solve(double dt) {
         for (auto [i,j]:pairs) {
             Contact c;
             if (!contact(shapes[i],shapes[j],c)) continue;
-            if (c.depth<=1e-10 && dot(shapes[j].body->velocity-shapes[i].body->velocity,c.normal)>=-1e-10)
-                continue;
-            resolve(shapes[i],shapes[j],c);
-            changed=true;
+            if (resolve(shapes[i],shapes[j],c)) changed=true;
         }
         if (!changed) break;
     }
