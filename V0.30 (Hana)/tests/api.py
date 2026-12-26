@@ -429,5 +429,20 @@ try:
     call(a.replaceMesh,source)
 finally:
     e.quit()
+from image_export import verify as verify_image_export
+verify_image_export(e,call)
+from mesh_edit import verify as verify_mesh_edit
+verify_mesh_edit(e,call)
+from media_export import verify as verify_media_export
+verify_media_export(e,call)
+e.start(128,96)
+try:
+    target=call(e.createRenderTarget,64,48)
+    m=e.loadModel("cube")
+    call(target.capture,lambda:m.render())
+    call(target.resize,32,24)
+    target.unload()
+finally:
+    e.quit()
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

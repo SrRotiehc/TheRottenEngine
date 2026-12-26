@@ -155,6 +155,7 @@ void bindStatic(py::module_& m,py::class_<Model>& cls){
        py::arg("colors")=py::none(),py::arg("cellSize")=16.);
     m.def("rebaseOrigin",[](V3 offset){
         requireGL();
+        requireWindowView("rebaseOrigin()");
         finiteValues(offset,"rebaseOrigin().offset");
         if(offset==V3{})return;
         // Prepare all new coordinates before touching any live state.
@@ -187,6 +188,7 @@ void bindStatic(py::module_& m,py::class_<Model>& cls){
             for(auto& particle:p->points)shift(particle.pos);
         }
         shift(g_camera.pos);
+        eachOffscreenCamera([&](Camera& c){shift(c.pos);});
         for(auto& pair:windows::all)if(pair.first!=windows::current)shift(pair.second.camera.pos);
         flushScene();
         for(const auto& change:plan)*change.target=change.next;

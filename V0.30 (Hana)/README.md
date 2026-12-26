@@ -225,6 +225,62 @@ if hit is not None:
 
 Only physics colliders participate; circle and oriented-box tests use actual shapes, sensors participate in queries, and layer-mask filtering is supported. A ray starting inside returns distance zero.
 
+## Offscreen views and HUD on 3D surfaces
+
+A render target owns its own camera pose and effect state. Draw into it via a synchronous callback, then reuse the completed image as any other live texture. Capture does not display another window or advance simulation; use at most the captures your frame budget permits.
+
+```python
+mirror_view = be.createRenderTarget(320,180)
+monitor = be.loadModel(texture=mirror_view, lit=False)
+def draw_remote_view():
+    be.camera.pos(5,2,8)
+    scene_model.render()
+    hud_label.render()
+
+# In the main loop, before rendering a monitor surface:
+mirror_view.capture(draw_remote_view, background=(20,25,40))
+monitor.render()
+```
+
+Keep the monitor model and target alive, load models/HUD once, and invoke capture between drawing operations. The same image is usable in a HUD or a 3D surface; capture temporarily switches be.camera and restores the selected window after success/errors. Self-sampling sees the previous completed frame. Resize outside capture. Nested capture, window selection and flip inside capture are not allowed. This is an offscreen view foundation, not video recording.
+
+## Image creation and screenshots
+
+Capture your application's current TRE frame, not the desktop. Draw first, call captureFrame/screenshot before flip. Frames captured immediately after flip with no new drawings produce a cleared background. The result uses internal render resolution; PNG screenshots have opaque alpha after composition.
+
+```python
+be.screenshot("frame.png")
+width,height,rgba = be.captureFrame()
+be.saveImage("frame.jpg",width,height,rgba,quality=90)
+# Create a small runtime texture from caller-supplied RGBA bytes:
+image = be.createImage(1,1,bytes((255,128,64,255)))
+```
+
+Raw PNG preserves alpha. JPEG is RGB only. Capturing synchronizes/reads pixels, so avoid it every frame unless needed.
+
+## Extract and export meshes
+
+Select existing triangle indices (zero-based) rather than arbitrary plane cutting. The result is a separate ordinary static model with independent geometry; no automatic physics, attachment, LOD or animation inheritance. Export a static local OBJ mesh; imported materials, texture files and world transforms are not exported.
+
+```python
+piece = model.extractTriangles([0,1])
+piece.pos(2,0,-4)
+piece.exportOBJ("piece.obj")
+```
+
+## Offline audio/video editing
+
+Install FFmpeg and FFprobe separately. The editor accepts explicit local media files and writes a new output; source remains unchanged, existing destination needs overwrite=True. Format/codec support depends on the installed FFmpeg. Pitch is limited to .5–2 with approximate tempo preservation; crop and size use pixels. No live capture or network media.
+
+```python
+be.exportMedia("source.wav", "clip.mp3", start=1, end=4, pitch=1.1, volume=.8)
+be.exportMedia("source.mp4", "clip.mp4", start=2, end=8, size=(640,360))
+```
+
+## Package desktop games locally
+
+Use the [desktop packaging guide](tools/PACKAGING.md). The Linux .run requires a compatible local 64-bit CPython/SDL/OpenGL runtime and launches only the explicitly selected game/asset files. The Windows staging archive uses a caller-supplied trusted embeddable Python runtime. Android/APK/XAPK, native Windows launcher creation and Web remain separate milestones.
+
 ## Editable text
 
 Load a scalable TTF or OTF file once. A text source has a transparent background. Its color comes from each HUD or model. FreeType is linked into the extension. No font package is needed.

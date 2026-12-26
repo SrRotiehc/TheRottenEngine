@@ -737,3 +737,316 @@ def bugReport(path=None, *, description="", error=None, includeErrorText=False):
         # Return JSON-compatible lists for identical in-memory/file snapshots.
     import json
     return json.loads(json.dumps(report, allow_nan=False))
+
+
+def _export_image_path(path):
+    import os
+    import pathlib
+    try:
+        path = os.fspath(path)
+    except TypeError as error:
+        raise _tre_error(TypeError("TRE image export expects a text path"), "TRE-E001") from error
+    if not isinstance(path, str):
+        raise _tre_error(TypeError("TRE image export expects a text path"), "TRE-E001")
+    path = pathlib.Path(path)
+    if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        raise _tre_error(ValueError("TRE image export supports .png, .jpg and .jpeg"), "TRE-E002")
+    return path
+
+
+def _rgba_arguments(width, height, rgba, quality):
+    width, height, quality = map(_int_value, (width, height, quality))
+    if (width <= 0 or height <= 0 or width > 16384 or height > 16384
+            or width * height > 8192**2 or not 1 <= quality <= 100):
+        raise _tre_error(ValueError("TRE invalid image dimensions or JPEG quality (1..100)"), "TRE-E002")
+    if not isinstance(rgba, bytes):
+        raise _tre_error(TypeError("TRE image export expects RGBA bytes"), "TRE-E001")
+    if len(rgba) != width*height*4:
+        raise _tre_error(ValueError("TRE expected width*height*4 RGBA bytes (top row first)"), "TRE-E002")
+    return width, height, quality
+
+
+def _write_png(stream, width, height, rgba):
+    import struct
+    import zlib
+    def chunk(kind, data):
+        stream.write(struct.pack(">I", len(data)))
+        stream.write(kind)
+        stream.write(data)
+        stream.write(struct.pack(">I", zlib.crc32(data, zlib.crc32(kind))))
+    stream.write(b"\x89PNG\r\n\x1a\n")
+    chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    compressor = zlib.compressobj(6)
+    stride = width*4
+    view = memoryview(rgba)
+    # PNG filter 0, streamed row by row. No giant intermediate raw image.
+    for y in range(height):
+        data = compressor.compress(b"\0") + compressor.compress(view[y*stride:(y+1)*stride])
+        if data:
+            chunk(b"IDAT", data)
+    data = compressor.flush()
+    if data:
+        chunk(b"IDAT", data)
+    chunk(b"IEND", b"")
+
+
+def saveImage(path, width, height, rgba, *, quality=90):
+    """Save top-down, straight RGBA bytes as PNG or RGB JPEG (quality 1..100)."""
+    import os
+    import tempfile
+    path = _export_image_path(path)
+    width, height, quality = _rgba_arguments(width, height, rgba, quality)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, prefix=".tre-image-",
+                                         suffix=".tmp", delete=False) as stream:
+            temporary = stream.name
+            if path.suffix.lower() == ".png":
+                _write_png(stream, width, height, rgba)
+            else:
+                stream.write(_encodeJpeg(width, height, rgba, quality))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        temporary = None
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def screenshot(path, *, quality=90):
+    """Export the active TRE render view at internal resolution, before flip()."""
+    path = _export_image_path(path)
+    quality = _int_value(quality)
+    if not 1 <= quality <= 100:
+        raise _tre_error(ValueError("TRE JPEG quality must be 1..100"), "TRE-E002")
+    width, height, rgba = captureFrame()
+    saveImage(path, width, height, rgba, quality=quality)
+
+
+# Offline editing: only explicit local media files, never URLs/playlists or
+# implicit capture devices. Force known demuxers instead of autodetection.
+_media_inputs = {
+    ".wav": "wav", ".mp3": "mp3", ".flac": "flac", ".ogg": "ogg",
+    ".opus": "ogg", ".m4a": "mov", ".mp4": "mov", ".mov": "mov",
+    ".mkv": "matroska", ".webm": "matroska",
+}
+_media_outputs = {
+    ".wav": ("wav", None, "pcm_s16le"),
+    ".mp3": ("mp3", None, "libmp3lame"),
+    ".flac": ("flac", None, "flac"),
+    ".ogg": ("ogg", None, "libvorbis"),
+    ".opus": ("ogg", None, "libopus"),
+    ".m4a": ("ipod", None, "aac"),
+    ".mp4": ("mp4", "mpeg4", "aac"),
+    ".mov": ("mov", "mpeg4", "aac"),
+    ".mkv": ("matroska", "mpeg4", "aac"),
+    ".webm": ("webm", "libvpx-vp9", "libopus"),
+}
+
+
+def _media_path(value):
+    import os
+    from pathlib import Path
+    try:
+        value = os.fspath(value)
+    except TypeError as error:
+        raise _tre_error(TypeError("TRE media requires a text path"), "TRE-E001") from error
+    if not isinstance(value, str):
+        raise _tre_error(TypeError("TRE media requires a text path"), "TRE-E001")
+    if not value or "\0" in value or "://" in value or value.startswith(("//", "\\\\")):
+        raise _tre_error(ValueError("TRE media requires a local file path"), "TRE-E002")
+    return Path(os.path.abspath(value))
+
+
+def _media_number(value, name, lo, hi):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _tre_error(TypeError("TRE " + name + " must be a number"), "TRE-E001")
+    if not lo <= value <= hi:
+        raise _tre_error(ValueError(f"TRE {name} must be in [{lo}, {hi}]"), "TRE-E002")
+    return float(value)
+
+
+def _media_dims(value, name, count):
+    if not isinstance(value, (list, tuple)) or len(value) != count or any(type(v) is not int for v in value):
+        raise _tre_error(TypeError(f"TRE {name} requires {count} integer values"), "TRE-E001")
+    return tuple(value)
+
+
+def _media_tool(name):
+    import shutil
+    exe = shutil.which(name)
+    if exe is None:
+        raise _tre_error(RuntimeError("TRE could not find " + name + "; install FFmpeg and add it to PATH."),
+                         "TRE-E003")
+    return exe
+
+
+def _media_command(args, timeout, capture=False):
+    import subprocess
+    import sys
+    import tempfile
+    try:
+        with tempfile.TemporaryFile() as errors:
+            result = subprocess.run(args, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                                    stderr=errors, timeout=timeout, shell=False,
+                                    creationflags=0x08000000 if sys.platform == "win32" else 0)
+            if result.returncode:
+                errors.seek(0)
+                reason = errors.read(4096).decode("utf-8", errors="replace").strip()
+                raise _tre_error(RuntimeError("TRE media command failed: " + reason), "TRE-E003")
+            return result.stdout if capture else None
+    except subprocess.TimeoutExpired as error:
+        raise _tre_error(TimeoutError("TRE media command timed out"), "TRE-E011") from error
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+
+
+def _media_probe(source, demuxer, timeout):
+    import json
+    data = _media_command([_media_tool("ffprobe"), "-v", "error",
+                           "-protocol_whitelist", "file,pipe", "-f", demuxer,
+                           "-show_entries", "format=duration:stream=index,codec_type,width,height:stream_disposition=attached_pic",
+                           "-of", "json", "-i", str(source)], min(timeout, 15), True)
+    try:
+        info = json.loads(data)
+        duration = float(info["format"]["duration"])
+        if not _math.isfinite(duration) or not 0 < duration <= 86400:
+            raise ValueError("duration")
+        streams = info["streams"]
+        video = next((s for s in streams if s.get("codec_type") == "video"
+                      and not s.get("disposition", {}).get("attached_pic")), None)
+        audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+        return duration, video, audio
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
+        raise _tre_error(RuntimeError("TRE requires finite local media with duration up to 24 hours"),
+                         "TRE-E003") from error
+
+
+def exportMedia(source, destination, *, start=0, end=None, pitch=1, volume=1,
+                size=None, crop=None, overwrite=False, timeout=120):
+    """Edit/export a local audio/video file synchronously using optional FFmpeg.
+
+    start/end are seconds on the source timeline. pitch is a ratio in [.5, 2]
+    (tempo approximately preserved); volume is linear gain in [0, 4].
+    crop=(left, top, width, height), then size=(width, height) for video;
+    output video uses even dimensions. An audio destination discards video.
+    Returns the absolute output path; never modifies source or downloads tools.
+    """
+    import os
+    import tempfile
+    source, destination = _media_path(source), _media_path(destination)
+    if type(overwrite) is not bool:
+        raise _tre_error(TypeError("TRE overwrite must be a bool"), "TRE-E001")
+    start = _media_number(start, "start", 0, 86400)
+    pitch = _media_number(pitch, "pitch", .5, 2)
+    volume = _media_number(volume, "volume", 0, 4)
+    timeout = _media_number(timeout, "timeout", 1, 600)
+    if end is not None:
+        end = _media_number(end, "end", 0, 86400)
+        if end <= start:
+            raise _tre_error(ValueError("TRE end must follow start"), "TRE-E002")
+    demuxer = _media_inputs.get(source.suffix.lower())
+    output = _media_outputs.get(destination.suffix.lower())
+    if demuxer is None or output is None:
+        raise _tre_error(ValueError("TRE unsupported media extension"), "TRE-E002")
+    muxer, video_codec, audio_codec = output
+    try:
+        if not source.is_file():
+            raise FileNotFoundError(str(source))
+        if destination.is_symlink():
+            raise ValueError("TRE destination cannot be a symlink")
+        if source == destination or (destination.exists() and source.samefile(destination)):
+            raise ValueError("TRE cannot overwrite the input media")
+        if destination.exists() and not overwrite:
+            raise FileExistsError(str(destination))
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+    except ValueError as error:
+        raise _tre_error(error, "TRE-E002")
+    duration, video, audio = _media_probe(source, demuxer, timeout)
+    if start >= duration or (end is not None and end > duration + .001):
+        raise _tre_error(ValueError("TRE edit range exceeds source duration"), "TRE-E002")
+    if not video_codec and (crop is not None or size is not None):
+        raise _tre_error(ValueError("TRE crop/size require a video destination"), "TRE-E002")
+    if video_codec and video is None:
+        raise _tre_error(ValueError("TRE video destination requires a visual track"), "TRE-E002")
+    if audio is None and (not video_codec or pitch != 1 or volume != 1):
+        raise _tre_error(ValueError("TRE audio export/effects require an audio track"), "TRE-E002")
+    filters = []
+    if video_codec:
+        width, height = video.get("width", 0), video.get("height", 0)
+        if not 1 <= width <= 8192 or not 1 <= height <= 8192:
+            raise _tre_error(ValueError("TRE video dimensions must be in 1..8192"), "TRE-E002")
+        if crop is not None:
+            x, y, w, h = _media_dims(crop, "crop", 4)
+            if min(x,y) < 0 or w < 2 or h < 2 or x+w > width or y+h > height:
+                raise _tre_error(ValueError("TRE crop must be inside the source video"), "TRE-E002")
+            filters.append(f"crop={w}:{h}:{x}:{y}:exact=1")
+            width, height = w,h
+        if size is not None:
+            width,height = _media_dims(size,"size",2)
+            filters.append(f"scale={width}:{height}")
+        if any(v < 2 or v > 8192 or v % 2 for v in (width,height)):
+            raise _tre_error(ValueError("TRE output video dimensions must be even and in 2..8192"),
+                             "TRE-E002")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".tre-media-", suffix=destination.suffix,
+                                         dir=destination.parent, delete=False) as stream:
+            temporary = stream.name
+        # All options are constructed from whitelisted formats and validated numbers.
+        args = [_media_tool("ffmpeg"), "-nostdin", "-v", "error", "-xerror", "-y",
+                "-protocol_whitelist", "file,pipe", "-filter_threads", "1", "-threads", "2",
+                "-f", demuxer, "-ss", format(start,".9f"), "-noautorotate", "-i", str(source),
+                "-t", format((min(end,duration) if end is not None else duration)-start,".9f"),
+                "-map_metadata", "-1", "-map_chapters", "-1"]
+        if video_codec:
+            args += ["-map", f"0:{video['index']}", "-c:v", video_codec, "-pix_fmt", "yuv420p",
+                     "-threads:v", "2"]
+            if video_codec == "mpeg4":
+                args += ["-q:v", "3"]
+            if filters:
+                args += ["-vf", ",".join(filters)]
+        else:
+            args += ["-vn"]
+        if audio is not None:
+            args += ["-map", f"0:{audio['index']}", "-c:a", audio_codec]
+            sound = []
+            if pitch != 1:
+                sound += ["aresample=48000", f"asetrate={round(48000*pitch)}",
+                          "aresample=48000", f"atempo={1/pitch}"]
+            if volume != 1:
+                sound += [f"volume={volume}"]
+            if sound:
+                args += ["-af", ",".join(sound)]
+        else:
+            args += ["-an"]
+        args += ["-sn", "-dn", "-f", muxer, temporary]
+        _media_command(args, timeout)
+        # Validate output before publishing; no partial result at destination.
+        _, converted_video, converted_audio = _media_probe(temporary, _media_inputs[destination.suffix.lower()], timeout)
+        if (video_codec and converted_video is None) or (audio is not None and converted_audio is None):
+            raise _tre_error(RuntimeError("TRE media export produced an incomplete result"), "TRE-E003")
+        if overwrite:
+            os.replace(temporary, destination)
+        else:
+            # Atomically publish without replacing an output created concurrently.
+            os.link(temporary, destination)
+            os.unlink(temporary)
+        temporary = None
+        return str(destination)
+    except OSError as error:
+        raise _tre_error(error, "TRE-E011")
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass

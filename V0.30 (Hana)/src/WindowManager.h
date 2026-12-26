@@ -37,6 +37,7 @@ Id bySDL(Uint32 native) {
 }
 void select(Id id) {
     requireGL();
+    requireWindowView("useWindow()");
     if (id==current) return;
     auto& next=get(id);
     auto& old=get(current);
@@ -65,6 +66,7 @@ void select(Id id) {
 }
 Id create(int width,int height,const std::string& title,bool resizable,int monitor,bool bordered) {
     requireGL();
+    requireWindowView("createWindow()");
     blue::Window::validate({width,height});
     blue::Window::bounds(monitor);
     auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
@@ -99,6 +101,7 @@ void shutdown() {
     current=0;
 }
 void close(Id id) {
+    requireWindowView("closeWindow()");
     auto& state=get(id);
     if (all.size()==1) { frame.stopped=true; engineQuit(); return; }
     if (id==current) select(order.front()==id?order[1]:order.front());

@@ -1,5 +1,6 @@
 #include <nanobind/nanobind.h>
 #include "src/Primitives.h"
+#include "src/MeshExtract.h"
 #include "src/Physics.h"
 #include "src/Air.h"
 #include "src/Animation.h"
@@ -128,6 +129,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PixelStorei) \
     X(PolygonMode) \
     X(ReadBuffer) \
+    X(ReadPixels) \
     X(Scissor) \
     X(TexImage2D) \
     X(TexParameteri) \
@@ -182,6 +184,7 @@ void loadGLFunctions(){
 #define glPixelStorei ::gl.CorePixelStorei
 #define glPolygonMode ::gl.CorePolygonMode
 #define glReadBuffer ::gl.CoreReadBuffer
+#define glReadPixels ::gl.CoreReadPixels
 #define glScissor ::gl.CoreScissor
 #define glTexImage2D ::gl.CoreTexImage2D
 #define glTexParameteri ::gl.CoreTexParameteri
@@ -262,6 +265,7 @@ float hudOpacity(double value) {
 struct Canvas;
 struct MaterialSet {
     std::shared_ptr<Canvas> source;
+    std::shared_ptr<MaterialSet> backing; // extracted ranges retain the original GL texture owner
     std::uint64_t revision=++nextRevision;
     std::vector<Batch> batches;
     std::vector<GLuint> textures;
@@ -329,6 +333,11 @@ int w_x=1600;
 int w_y=800;
 SDL_Window* g_window=nullptr;
 SDL_GLContext g_context=nullptr;
+bool offscreenCaptureActive=false;
+void requireWindowView(const char* operation){
+    if(offscreenCaptureActive)
+        throw std::runtime_error(std::string("TRE ")+operation+" is not available during offscreen capture.");
+}
 bool g_glAlive=false;                  //true while the OpenGL context exists
 float g_shade[3]={1.0f,1.0f,1.0f};     //global shade color
 bool g_wireframe=false;
@@ -1233,7 +1242,7 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
         glBindTexture(GL_TEXTURE_BUFFER,m.skin->texture);
     }
     gl.Uniform1i(p.uInstanced,countInstances?1:0);
-    bool query=!lightPass && m.occlusion && m.occlusion->begin(item.cameraClip);
+    bool query=!offscreenCaptureActive && !lightPass && m.occlusion && m.occlusion->begin(item.cameraClip);
     gl.Uniform1i(p.uStatic,item.stream?1:0);
     gl.Uniform2f(p.uUVBase,m.uv[0],m.uv[1]);
     gl.Uniform2f(p.uUVScale,m.uv[2],m.uv[3]);
@@ -1512,7 +1521,7 @@ struct DrawBasis {
         if(std::isfinite(m.distanceLimit) || std::isfinite(m.shadowLimit))
             d=std::hypot(pos[0],pos[1],pos[2]);
         projectPosition(camera,view.vp,pos);
-        const bool visible=d<=m.distanceLimit && inVolume(camera,bounds) && (!m.occlusion || m.occlusion->visible(camera));
+        const bool visible=d<=m.distanceLimit && inVolume(camera,bounds) && (offscreenCaptureActive || !m.occlusion || m.occlusion->visible(camera));
         if(visible)stats.visibleModels+=n;
         else stats.culledModels+=n;
         blue::ShadowRegion region;
@@ -2257,6 +2266,7 @@ void requireGL(){
 }
 
 #include "src/CameraPass.h"
+#include "src/Offscreen.h"
 
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
 void applyProjection(){
@@ -2319,6 +2329,7 @@ void updateWindowSize(){
 
 void setResolution(int width,int height) {
     requireGL();
+    requireWindowView("setResolution()");
     if (g_frameStage==FrameStage::Drawing) throw std::runtime_error("Set resolution before drawing the frame");
     if (!width && !height) sceneTarget.destroy();
     else sceneTarget.resize(width,height,RenderTarget::Scene);
@@ -2396,6 +2407,7 @@ void engineQuit();
 void resetGroups();
 #include "src/WindowManager.h"
 void verifyCameraLinks() {
+    verifyOffscreenCameraLinks();
     if (g_camera.link) validateCameraTarget(g_camera.link->target.lock());
     for (auto& entry:windows::all)
         if (entry.first!=windows::current && entry.second.camera.link)
@@ -2491,6 +2503,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 
 //Frees the models and closes the window. Safe to call more than once
 void engineQuit(){
+    requireWindowView("quit()");
     clearResourceCache();
     paused=false; timeScale=1; rawDelta=physicsMs=0;
     if (stallTrace.enabled) stallTrace.report(SDL_GetCurrentVideoDriver());
@@ -2549,6 +2562,7 @@ void engineQuit(){
 }
 
 void toggleFullscreen(){
+    requireWindowView("toggleFullscreen()");
     win.toggle();
     updateWindowSize();
 }
@@ -2750,6 +2764,7 @@ void engineWindowColor(std::array<double,3> color){
 
 //Shows what was drawn
 void engineFlip(){
+    requireWindowView("flip()");
     g_camera.follow();
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Audio);
@@ -2785,6 +2800,8 @@ void engineFlip(){
         limitFrameRate();
     }
 }
+
+#include "src/ImageExport.h"
 
 //Sets the frame rate: a number = limit in frames per second, 0 = no limit, nothing = the default (vsync)
 //It can be called before or after start()
@@ -2957,6 +2974,7 @@ std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<
 }
 
 #include "src/GeometrySwap.h"
+#include "src/MeshEditBinding.h"
 
 // Independent transforms and animation clocks. Static geometry and textures
 // stay shared. syncPose() already makes vertex buffers private on first edit.
@@ -3148,6 +3166,8 @@ NB_MODULE(tre,m){
         .def("size",[](Canvas& c){ c.check(); return std::make_tuple(c.width,c.height); })
         .def("unload",&Canvas::unload);
     bindTextures(m);
+    bindOffscreen(m);
+    imageExport::bind(m);
     bindFonts(m);
     m.def("clearCache",&clearResourceCache);
     m.def("cacheStats",[](){
@@ -3168,13 +3188,14 @@ NB_MODULE(tre,m){
     media::bind(m);
     windows::bind(m);
     m.def("quit", []() {
+        requireWindowView("quit()");
         auto module=py::module_::import_("tre");
         module.attr("_shutdown")();
         module.attr("_scene")=py::none();
         cameraShake={};
         frame.stopped=true; engineQuit();
     });
-    m.def("stop", []() { frame.stopped = true; });
+    m.def("stop", []() { requireWindowView("stop()"); frame.stopped = true; });
     m.def("running", []() { return g_glAlive && !frame.stopped; });
     bindParticles(m);
     bindQueries(m);
@@ -3355,14 +3376,14 @@ NB_MODULE(tre,m){
     });
     m.def("windowMode",[](){ requireGL(); return win.mode; });
     m.def("windowMode",[](const std::string& mode, int width, int height, int refresh){
-        requireGL();
+        requireGL(); requireWindowView("windowMode()");
         win.change(mode,{width,height,refresh});
         updateWindowSize();
     },py::arg("mode"),py::arg("width")=0,py::arg("height")=0,py::arg("refresh")=0);
     m.def("toggleFullscreen",[](){ requireGL(); toggleFullscreen(); });
     m.def("windowSize",[](){ requireGL(); auto p=win.size(); return py::make_tuple(p[0],p[1]); });
     m.def("windowSize",[](int width,int height){
-        requireGL();
+        requireGL(); requireWindowView("windowSize()");
         blue::Window::validate({width,height});
         if (win.mode=="exclusive") win.change("exclusive",{width,height,0});
         else {
@@ -3374,10 +3395,10 @@ NB_MODULE(tre,m){
     },py::arg("width"),py::arg("height"));
     m.def("windowPosition",[](){ requireGL(); auto p=win.position(); return py::make_tuple(p[0],p[1]); });
     m.def("windowPosition",[](int x,int y){
-        requireGL(); win.windowed(); SDL_SetWindowPosition(g_window,x,y);
+        requireGL(); requireWindowView("windowPosition()"); win.windowed(); SDL_SetWindowPosition(g_window,x,y);
     },py::arg("x"),py::arg("y"));
     m.def("windowCenter",[](){
-        requireGL(); win.windowed();
+        requireGL(); requireWindowView("windowCenter()"); win.windowed();
         auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(win.monitor());
         SDL_SetWindowPosition(g_window,center,center);
     });
@@ -3391,7 +3412,7 @@ NB_MODULE(tre,m){
     },py::arg("monitor")=-1);
     m.def("windowMonitor",[](){ requireGL(); return win.monitor(); });
     m.def("windowMonitor",[](int index){
-        requireGL();
+        requireGL(); requireWindowView("windowMonitor()");
         blue::Window::bounds(index);
         if (win.mode=="windowed") {
             auto center=SDL_WINDOWPOS_CENTERED_DISPLAY(index);
@@ -3402,43 +3423,43 @@ NB_MODULE(tre,m){
         }
     },py::arg("index"));
     m.def("windowLimits",[](Pair minimum,Pair maximum){
-        requireGL(); win.limits(minimum,maximum,win.ratio); updateWindowSize();
+        requireGL(); requireWindowView("windowLimits()"); win.limits(minimum,maximum,win.ratio); updateWindowSize();
     },py::arg("minimum")=Pair{1,1},py::arg("maximum")=Pair{16384,16384});
     m.def("windowAspect",[](double ratio){
-        requireGL(); win.limits(win.minimum,win.maximum,ratio); updateWindowSize();
+        requireGL(); requireWindowView("windowAspect()"); win.limits(win.minimum,win.maximum,ratio); updateWindowSize();
     },py::arg("ratio")=0.);
     m.def("windowResizable",[](){ requireGL(); return win.resizable; });
     m.def("windowResizable",[](bool on){
-        requireGL(); win.resizable=on;
+        requireGL(); requireWindowView("windowResizable()"); win.resizable=on;
         if (win.mode=="windowed") SDL_SetWindowResizable(g_window,SDL_bool(on));
     },py::arg("on"));
     m.def("windowBordered",[](){ requireGL(); return win.bordered; });
     m.def("windowBordered",[](bool on){
-        requireGL(); win.bordered=on;
+        requireGL(); requireWindowView("windowBordered()"); win.bordered=on;
         if (win.mode=="windowed") SDL_SetWindowBordered(g_window,SDL_bool(on));
     },py::arg("on"));
     m.def("windowOpacity",[](){
         requireGL(); float f=1; blue::Window::check(SDL_GetWindowOpacity(g_window,&f)); return f;
     });
     m.def("windowOpacity",[](double value){
-        requireGL();
+        requireGL(); requireWindowView("windowOpacity()");
         if (!(value>=0 && value<=1)) throw py::value_error("Opacity must be in 0..1");
         blue::Window::check(SDL_SetWindowOpacity(g_window,float(value)));
     },py::arg("value"));
     m.def("windowAlwaysOnTop",[](bool on){
-        requireGL(); SDL_SetWindowAlwaysOnTop(g_window,SDL_bool(on));
+        requireGL(); requireWindowView("windowAlwaysOnTop()"); SDL_SetWindowAlwaysOnTop(g_window,SDL_bool(on));
     },py::arg("on"));
     m.def("windowIcon",[](const std::string& path){
-        requireGL();
+        requireGL(); requireWindowView("windowIcon()");
         setWindowIcon(blue::loadImage(path,4096));
     },py::arg("path"));
-    m.def("windowMaximize",[](){ requireGL(); win.windowed(); SDL_MaximizeWindow(g_window); updateWindowSize(); });
-    m.def("windowMinimize",[](){ requireGL(); SDL_MinimizeWindow(g_window); });
-    m.def("windowRestore",[](){ requireGL(); SDL_RestoreWindow(g_window); updateWindowSize(); });
-    m.def("windowShow",[](){ requireGL(); SDL_ShowWindow(g_window); });
-    m.def("windowHide",[](){ requireGL(); SDL_HideWindow(g_window); });
-    m.def("windowFocus",[](){ requireGL(); SDL_RaiseWindow(g_window); });
-    m.def("windowTitle",[](const std::string& t){ requireGL(); SDL_SetWindowTitle(g_window,t.c_str()); });
+    m.def("windowMaximize",[](){ requireGL(); requireWindowView("windowMaximize()"); win.windowed(); SDL_MaximizeWindow(g_window); updateWindowSize(); });
+    m.def("windowMinimize",[](){ requireGL(); requireWindowView("windowMinimize()"); SDL_MinimizeWindow(g_window); });
+    m.def("windowRestore",[](){ requireGL(); requireWindowView("windowRestore()"); SDL_RestoreWindow(g_window); updateWindowSize(); });
+    m.def("windowShow",[](){ requireGL(); requireWindowView("windowShow()"); SDL_ShowWindow(g_window); });
+    m.def("windowHide",[](){ requireGL(); requireWindowView("windowHide()"); SDL_HideWindow(g_window); });
+    m.def("windowFocus",[](){ requireGL(); requireWindowView("windowFocus()"); SDL_RaiseWindow(g_window); });
+    m.def("windowTitle",[](const std::string& t){ requireGL(); requireWindowView("windowTitle()"); SDL_SetWindowTitle(g_window,t.c_str()); });
     m.def("windowColor",&engineWindowColor,py::arg("color")=std::make_tuple(0.0,0.0,0.0),
           "windowColor((r,g,b)): color of the window background (0-255); the screen is cleared with it automatically");
     m.def("_flip",&engineFlip);
@@ -3554,6 +3575,7 @@ NB_MODULE(tre,m){
     bindRenderControls(m,modelClass,camera);
     bindLights(modelClass);
     bindMaterials(modelClass);
+    bindMeshEdit(modelClass);
     modelClass.def("replaceMesh",&replaceModelMesh,py::arg("source"),py::arg("keepMaterial")=true,
         "Share static geometry from a loaded model, retaining the receiving object and physics.");
     modelClass.def("reshapeSphere",[](Model& model,std::optional<double> radius,std::optional<int> segments,

@@ -242,6 +242,23 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 
 Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing when drag is zero. 2D and 3D wind are independent and reset on quit. Device sensors are never enabled automatically. Game report files remain local until the caller chooses to share.
 
+## Offscreen rendering, images, geometry and offline export
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-createrendertarget"></a>`tre.createRenderTarget(width, height)` | Create an independent persistent offscreen render view and completed reusable TextureSource. Requires an active TRE graphics context. |
+| <a name="rendertexture-capture"></a>`RenderTexture.capture(draw, background=(0,0,0))` | Synchronously render a callback into the target with its own persistent camera/effects. Switches be.camera to the target during the callback; restores main view afterwards. Does not flip or advance simulation. Sampling the same target uses previous completed image; nested capture/window operations are rejected. |
+| <a name="rendertexture-resize"></a>`RenderTexture.resize(width, height)` | Reallocate target outside capture; clears completed texture. Inherited size/unload work as on other texture sources. |
+| <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
+| <a name="tre-captureframe"></a>`tre.captureFrame()` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
+| <a name="tre-saveimage"></a>`tre.saveImage(path, width, height, rgba, *, quality=90)` | Atomically write top-down RGBA bytes to PNG or JPEG. PNG retains alpha; JPEG discards it and uses quality 1–100. No graphics context required. |
+| <a name="tre-screenshot"></a>`tre.screenshot(path, *, quality=90)` | Capture the current TRE frame and write PNG/JPEG. Call before flip after drawing. |
+| <a name="model-extracttriangles"></a>`Model.extractTriangles(triangles)` | Create an independent static Model from zero-based triangle indices in requested order, preserving UVs/normals/material ranges. Source unchanged; new body/attachment not inherited; rigged/animated meshes rejected. |
+| <a name="model-exportobj"></a>`Model.exportOBJ(path, overwrite=False)` | Export local static mesh geometry, UVs and normals as OBJ. No world transform, materials/textures, or animation; protects existing path unless overwrite authorized. |
+| <a name="tre-exportmedia"></a>`tre.exportMedia(source, destination, *, start=0, end=None, pitch=1, volume=1, size=None, crop=None, overwrite=False, timeout=120)` | Offline edit/export explicit local audio/video files with optional FFmpeg/FFprobe. Trim seconds, pitch .5–2 (approximately preserve tempo), volume 0–4, video crop (left,top,width,height) and output size. No live recording; format/codec availability depends on installed encoder; atomic output, bounded timeout and no overwrite by default. |
+
+RenderTexture capture requires a TRE graphics context. A target is not a window or a video recorder. Render HUDs to a texture then use that texture on a 3D model. See the [local packaging tool](tools/PACKAGING.md) for desktop game bundles.
+
 ## Alphabetical index
 
 - [AssetTask.ready](#assettask-ready)
@@ -275,6 +292,8 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 - [Model.collisionLayer](#model-collisionlayer)
 - [Model.collisionMask](#model-collisionmask)
 - [Model.crouch](#model-crouch)
+- [Model.exportOBJ](#model-exportobj)
+- [Model.extractTriangles](#model-extracttriangles)
 - [Model.group](#model-group)
 - [Model.hasLight](#model-haslight)
 - [Model.jump](#model-jump)
@@ -331,6 +350,8 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 - [RandomStream.shuffle](#randomstream-shuffle)
 - [RandomStream.state](#randomstream-state)
 - [RandomStream.uniform](#randomstream-uniform)
+- [RenderTexture.capture](#rendertexture-capture)
+- [RenderTexture.resize](#rendertexture-resize)
 - [SpriteAnimation.fps](#spriteanimation-fps)
 - [SpriteAnimation.frame](#spriteanimation-frame)
 - [SpriteAnimation.pause](#spriteanimation-pause)
@@ -348,6 +369,7 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 - [tre.atlas](#tre-atlas)
 - [tre.bugReport](#tre-bugreport)
 - [tre.cacheStats](#tre-cachestats)
+- [tre.captureFrame](#tre-captureframe)
 - [tre.clamp](#tre-clamp)
 - [tre.clearCache](#tre-clearcache)
 - [tre.controllerAxis](#tre-controlleraxis)
@@ -357,9 +379,12 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 - [tre.controllers](#tre-controllers)
 - [tre.controllerSensorData](#tre-controllersensordata)
 - [tre.controllerSensors](#tre-controllersensors)
+- [tre.createImage](#tre-createimage)
 - [tre.createParticles](#tre-createparticles)
 - [tre.createRandom](#tre-createrandom)
+- [tre.createRenderTarget](#tre-createrendertarget)
 - [tre.deviceSensors](#tre-devicesensors)
+- [tre.exportMedia](#tre-exportmedia)
 - [tre.getWind2D](#tre-getwind2d)
 - [tre.getWind](#tre-getwind)
 - [tre.hudGroup](#tre-hudgroup)
@@ -382,6 +407,8 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 - [tre.remap](#tre-remap)
 - [tre.restartScene](#tre-restartscene)
 - [tre.saveGame](#tre-savegame)
+- [tre.saveImage](#tre-saveimage)
+- [tre.screenshot](#tre-screenshot)
 - [tre.sensorData](#tre-sensordata)
 - [tre.setControllerSensor](#tre-setcontrollersensor)
 - [tre.setMaterialSorting](#tre-setmaterialsorting)

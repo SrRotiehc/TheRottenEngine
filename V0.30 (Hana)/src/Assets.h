@@ -55,6 +55,7 @@ Image loadImage(const std::string& path, unsigned limit);
 Image decodeImage(const Bytes& bytes, unsigned limit);
 Image decodePng(const Bytes& bytes, unsigned limit);
 Image decodeJpeg(const Bytes& bytes, unsigned limit);
+Bytes encodeJpeg(const Image& image, int quality);
 Image decodeContainer(const Bytes& bytes, unsigned limit);
 
 } // namespace blue

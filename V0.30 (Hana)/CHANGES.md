@@ -42,6 +42,14 @@ Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows
 - Independent 2D/3D wind and optional linear drag on dynamic bodies and particles (disabled by default).
 - Multi-touch pinch/pan/rotation deltas and explicit optional accelerometer/gyro device/controller APIs.
 
+## Roadmap milestone 3 foundations
+
+- Persistent offscreen render textures with independent view state, reusable for HUD and 3D surfaces.
+- Current-frame pixel capture, PNG/JPEG export and raw RGBA texture creation.
+- Extract selected static triangles as independent models and export OBJ geometry.
+- Local FFmpeg editing/export with trim, pitch/volume, crop/resize.
+- Local desktop packaging utility with a deterministic Linux .run and Windows embeddable-runtime staging.
+
 ## Validation
 
 The native solver tests cover capsule contacts, rays, cones, masks, steps and ceiling clearance. The [Python audit](tests/api.py) exercises both versions of the API. The [rendering suite](tests/rendering.py) checks pixels, shadow reuse and transitions between persistent and streamed instance buffers. The [workload benchmark](tests/hana_benchmark.py) uses built-in geometry and requires no game assets.
