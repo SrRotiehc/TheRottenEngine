@@ -67,7 +67,7 @@ near(8,24,(0,0,128));near(56,24,(0,0,0));b.flip()
 h.mask(None)
 # Source rect does not warp local shader coordinates. The input image is
 # still cropped by normal HUD semantics.
-h.texture(target);h.region(0,0,.5,1)
+h.color((255,255,255));h.texture(target);h.region(0,0,.5,1)
 h.shader(shader,(0,1,0,1));h.opacity(1)
 h.render();b.renderScene();near(8,24,(0,0,128));near(56,24,(0,128,0));b.flip()
 # Programs share the engine's context across windows.
