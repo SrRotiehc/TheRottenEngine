@@ -30,6 +30,17 @@ if "incompatible function arguments" not in code[start:end] or end-start>300:
 code = code[:start] + "    tre_usage(self, buf);\n\n" + code[end:]
 replace('buf.put("\\nInvoked with types: ");', 'buf.put("\\nReceived ");')
 replace('buf.put("Unable to convert function return value to a Python "', 'buf.put("TRE could not convert the result to a Python "')
+# Overload and return-conversion errors are produced directly by nanobind,
+# outside both exception translation paths.
+for function, tre_code in (("nb_func_error_overload(PyObject *self,", "TRE-E001"),
+                           ("nb_func_error_noconvert(PyObject *self,", "TRE-E012")):
+    start = code.index(function)
+    end = code.index("    PyErr_SetString(PyExc_TypeError, buf.get());", start)
+    insertion = end + len("    PyErr_SetString(PyExc_TypeError, buf.get());")
+    code = code[:insertion] + f'\n    tre_tag("{tre_code}");' + code[insertion:]
+replace('"1024) keyword arguments.");', '"1024) keyword arguments.");\n        tre_tag("TRE-E001");')
+replace('"could not be translated!");', '"could not be translated!");\n    tre_tag("TRE-E013");')
+
 replace('"nanobind::detail::nb_func_vectorcall(): too many (> "', '"TRE received too many (> "')
 if not output.exists() or output.read_text(encoding="utf-8") != code:
     output.write_text(code, encoding="utf-8")

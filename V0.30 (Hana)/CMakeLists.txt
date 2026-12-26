@@ -99,7 +99,7 @@ target_link_libraries(tre PRIVATE
     "${JPEG_CODEC}"
     ZLIB::ZLIB
     SDL2::SDL2
-    OpenGL::GL
+    $<$<NOT:$<PLATFORM_ID:Windows>>:OpenGL::GL>
     Threads::Threads
 )
 

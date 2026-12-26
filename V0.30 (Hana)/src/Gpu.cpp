@@ -1,6 +1,8 @@
 #include "Gpu.h"
 #ifdef _WIN32
+#include <windows.h>
 #include <dxgi.h>
+#include <SDL2/SDL.h>
 #include <wrl/client.h>
 #endif
 #include <nanobind/stl/string.h>
@@ -160,7 +162,9 @@ void selectGpu(const std::vector<Gpu>& gpus, int index, py::dict& backup,bool pr
 #endif
 
 std::string describe(py::list self) {
-    if (!py::len(self)) return "Available GPUs: none found (the system default is used)";
+    const bool mesa=py::cast<bool>(self.attr("_mesa"));
+    if (!py::len(self)) return mesa ? "Available GPUs: none found; Mesa requested" :
+        "Available GPUs: none found (the system default is used)";
     std::ostringstream out;
     out << "Available GPUs:";
     py::list tags = self.attr("_tags");
@@ -169,23 +173,77 @@ std::string describe(py::list self) {
         out << "\n  " << i << ": " << py::cast<std::string>(py::str(item));
         if (i < py::len(tags)) out << py::cast<std::string>(tags[i]);
     }
+    if (mesa) out << "\n  Mesa (explicit renderer request)";
     return out.str();
 }
 struct Selection {
     int index=-1;
-    bool preferred=false;
+    bool preferred=false,mesa=false;
     py::dict backup;
+    std::string mesaPath;
 };
 std::weak_ptr<Selection> active;
+#ifdef _WIN32
+HMODULE mesaHandle=nullptr;
+bool mesaSdlLoaded=false;
+#endif
 } // namespace
 
 bool fallbackGpu() {
     auto state=active.lock();
-    if (!state || !state->preferred) return false;
+    if (!state || !state->preferred || state->mesa) return false;
     state->preferred=false;
     selectGpu({},-1,state->backup);
     state->index=-1;
     return true;
+}
+
+void closeGpuLibrary() {
+#ifdef _WIN32
+    if (mesaSdlLoaded) SDL_GL_UnloadLibrary();
+    mesaSdlLoaded=false;
+    if (mesaHandle) FreeLibrary(mesaHandle);
+    mesaHandle=nullptr;
+#endif
+}
+
+void openGpuLibrary() {
+#ifdef _WIN32
+    auto state=active.lock();
+    if (!state || !state->mesa || state->mesaPath.empty()) return;
+    // Load the exact caller-approved path and its dependencies from the DLL
+    // directory and system/application directories, never the current directory.
+    // No global DLL search-path changes or automatic downloads.
+    auto path=fs::u8path(state->mesaPath);
+    mesaHandle=LoadLibraryExW(path.c_str(),nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if (!mesaHandle) throw std::runtime_error("TRE setGPU('mesa'): could not load the selected Mesa DLL. Windows error "+std::to_string(GetLastError())+".");
+    // SDL acquires its own reference to this exact module.
+    if (SDL_GL_LoadLibrary(state->mesaPath.c_str())<0) {
+        std::string error=SDL_GetError();
+        closeGpuLibrary();
+        throw std::runtime_error("TRE setGPU('mesa'): SDL could not use the selected Mesa DLL: "+error);
+    }
+    mesaSdlLoaded=true;
+#endif
+}
+
+void verifyGpu(const char* renderer, const char* version) {
+    const auto state=active.lock();
+    if (!state || !state->mesa) return;
+    const std::string name=renderer?renderer:"unknown";
+    const std::string glVersion=version?version:"";
+#ifdef _WIN32
+    if (glVersion.find("Mesa")==std::string::npos)
+        throw std::runtime_error("TRE setGPU('mesa'): Mesa OpenGL was not loaded. Pass an absolute path to a compatible Mesa opengl32.dll in setGPU('mesa', path=...). Actual renderer: "+name);
+#else
+    // Explicit software mode must never claim success when the GL loader
+    // ignored the requested driver. The version identifies Mesa itself,
+    // while the renderer identifies software rather than a hardware ICD.
+    if (glVersion.find("Mesa")==std::string::npos ||
+        (name.find("llvmpipe")==std::string::npos && name.find("softpipe")==std::string::npos))
+        throw std::runtime_error("TRE setGPU('mesa'): Mesa software rendering unavailable. Install Mesa's software DRI driver and restart Python. Actual renderer: "+name);
+#endif
 }
 
 void bindGpu(nanobind::module_& module, const bool& contextActive) {
@@ -199,22 +257,25 @@ void bindGpu(nanobind::module_& module, const bool& contextActive) {
     module.attr("_GPUList") = listType;
     auto state = std::make_shared<Selection>();
     active=state;
-    module.def("setGPU", [listType, &contextActive, state](py::object index) {
+    module.def("setGPU", [listType, &contextActive, state](py::object index,py::object path) {
         auto gpus = listGpus();
-        if (contextActive && !index.is_none())
+        if (contextActive && (!index.is_none() || !path.is_none()))
             throw std::runtime_error("setGPU must be called before start()");
         if (!contextActive) {
             int next = -1;
-            bool prefer=py::isinstance<py::str>(index);
-            if (prefer) {
-                if (py::cast<std::string>(index)!="discrete")
-                    throw py::value_error("TRE setGPU() expects 'discrete', an adapter index or None.");
+            bool prefer=false,mesa=false;
+            if (py::isinstance<py::str>(index)) {
+                const auto requested=py::cast<std::string>(index);
+                prefer=requested=="discrete";
+                mesa=requested=="mesa";
+                if (!prefer && !mesa)
+                    throw py::value_error("TRE setGPU() expects 'discrete', 'mesa', an adapter index or None.");
                 // WGL follows Windows per-application graphics preferences.
-                if (gpus.size()>1) for (int i=0;i<static_cast<int>(gpus.size());++i)
+                if (prefer && gpus.size()>1) for (int i=0;i<static_cast<int>(gpus.size());++i)
                     if (gpus[i].rank>(next<0?0:gpus[next].rank)) next=i;
             } else if (!index.is_none()) {
                 if (py::isinstance<py::bool_>(index) || !PyIndex_Check(index.ptr()))
-                    throw py::type_error("setGPU needs 'discrete', an integer GPU index or None");
+                    throw py::type_error("setGPU needs 'discrete', 'mesa', an integer GPU index or None");
                 auto number = py::steal<py::object>(PyNumber_Index(index.ptr()));
                 if (!number.is_valid()) throw py::python_error();
                 int overflow = 0;
@@ -223,7 +284,63 @@ void bindGpu(nanobind::module_& module, const bool& contextActive) {
                     throw py::value_error("GPU does not exist. Use print(setGPU()) to list devices.");
                 next = static_cast<int>(value);
             }
+            std::string mesaPath;
+            if (!path.is_none()) {
+                if (!mesa) throw py::value_error("TRE setGPU(): path is only accepted with 'mesa'.");
+#ifndef _WIN32
+                throw py::value_error("TRE setGPU('mesa'): a DLL path is only supported on Windows; Linux uses system Mesa.");
+#else
+                if (!py::isinstance<py::str>(path)) throw py::type_error("TRE setGPU('mesa'): path must be an absolute DLL path string.");
+                auto raw=py::cast<std::string>(path);
+                if (raw.find('\0')!=std::string::npos)
+                    throw py::value_error("TRE setGPU('mesa'): invalid DLL path.");
+                auto dll=fs::u8path(raw);
+                if (!dll.is_absolute() || dll.has_root_name()==false)
+                    throw py::value_error("TRE setGPU('mesa'): path must be absolute.");
+                std::error_code ec;
+                dll=fs::canonical(dll,ec);
+                if (ec || !fs::is_regular_file(dll,ec))
+                    throw py::value_error("TRE setGPU('mesa'): selected DLL does not exist.");
+                auto filename=dll.filename().u8string();
+                std::transform(filename.begin(),filename.end(),filename.begin(),[](unsigned char c){return char(std::tolower(c));});
+                if (filename!="opengl32.dll")
+                    throw py::value_error("TRE setGPU('mesa'): select the trusted Mesa opengl32.dll file.");
+                mesaPath=dll.u8string();
+#endif
+            }
             selectGpu(gpus,next,state->backup,prefer);
+#ifndef _WIN32
+            if (mesa) {
+                // Mesa reads these process-local settings when creating the
+                // first GL context. Restore every overridden value on the
+                // next selection; do not change machine or user settings.
+                py::object env=py::module_::import_("os").attr("environ");
+                auto set=[&](const char* key,const char* value) {
+                    state->backup[key]=env.attr("get")(key);
+                    if (value) env[key]=value;
+                    else env.attr("pop")(key,py::none());
+                };
+                set("LIBGL_ALWAYS_SOFTWARE","1");
+                set("GALLIUM_DRIVER","llvmpipe");
+                set("__GLX_VENDOR_LIBRARY_NAME","mesa");
+                set("LIBGL_ALWAYS_INDIRECT",nullptr);
+                set("DRI_PRIME",nullptr);
+                set("__NV_PRIME_RENDER_OFFLOAD",nullptr);
+                set("__NV_PRIME_RENDER_OFFLOAD_PROVIDER",nullptr);
+                set("__VK_LAYER_NV_optimus",nullptr);
+                set("MESA_LOADER_DRIVER_OVERRIDE",nullptr);
+                const char* egl=nullptr;
+                for (const char* path:{"/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+                                        "/etc/glvnd/egl_vendor.d/50_mesa.json"}) {
+                    std::error_code error;
+                    if (fs::exists(path,error)) { egl=path; break; }
+                }
+                set("__EGL_VENDOR_LIBRARY_FILENAMES",egl);
+                set("__EGL_VENDOR_LIBRARY_DIRS",nullptr);
+            }
+#endif
+            state->mesa=mesa;
+            state->mesaPath=std::move(mesaPath);
             state->preferred=prefer && next>=0;
             state->index = next;
         }
@@ -240,7 +357,8 @@ void bindGpu(nanobind::module_& module, const bool& contextActive) {
             tags.append(tag.empty() ? std::string() : "  [" + tag + "]");
         }
         result.attr("_tags") = tags;
+        result.attr("_mesa") = state->mesa;
         return result;
-    }, py::arg("index").none() = py::none());
+    }, py::arg("index").none() = py::none(), py::arg("path").none() = py::none());
 }
 } // namespace blue

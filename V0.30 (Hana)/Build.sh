@@ -54,6 +54,7 @@ NB_CMAKE_DIR="$("$NB_PYTHON" -m nanobind --cmake_dir)" ||
     die "Could not locate nanobind's CMake package."
 
 mkdir -p "$OUTPUT_DIR" "$BUILD_ROOT"
+cp "$ENGINE_DIR/LICENSE" "$OUTPUT_DIR/LICENSE.txt"
 
 build_target() {
     local python="$1"

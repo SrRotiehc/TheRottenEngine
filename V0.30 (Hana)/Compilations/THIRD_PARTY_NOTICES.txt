@@ -1,4 +1,4 @@
-TheRottenEngine V0.25 (Black Rainbows) — Linux x86_64 and Windows x64
+TheRottenEngine V0.30 (Hana) — Linux x86_64 and Windows x64
 Third-party code included in both extension modules
 
 nanobind 3.1.0

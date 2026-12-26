@@ -362,6 +362,8 @@ def media(folder):
     fontpath=Path(os.environ.get("WINDIR","C:/Windows"))/"Fonts/arial.ttf" if sys.platform=="win32" else Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
     font=call(e.loadFont,str(fontpath),22)
     assert call(font.size)==22
+    sign3d=call(e.loadText3D,"A",font)
+    sign3d.unload()
     label=call(e.loadText,"A",font)
     call(label.text,"Olá")
     assert call(label.font) is font and label.text()=="Olá"

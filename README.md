@@ -2,7 +2,7 @@
 
 ### TheRottenEngine (TRE)
 
-**V0.30 · Hana · development branch**
+**V0.30 · Hana · development branch** · [MIT License](V0.30%20%28Hana%29/LICENSE)
 
 A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a native C++17 module for graphics, input, animation, physics and audio. TRE runs on Windows x64 and Linux x86_64 using OpenGL 3.3 and SDL2.
 
@@ -21,7 +21,7 @@ Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download
 - **Linux** requires SDL2 2.0.16 or newer and zlib. The `.so` modules include the model, image, font and sound decoders.
 - **Video** requires `ffmpeg` and `ffprobe` on PATH. Silent image sequences and ordinary sound effects run without them. The engine requires no additional Python packages.
 
-Compare your downloads with [SHA256SUMS](V0.30%20%28Hana%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. Keep the [third-party notices](V0.30%20%28Hana%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.30%20%28Hana%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
+Compare your downloads with [SHA256SUMS](V0.30%20%28Hana%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. Hana's original engine code is available under the [MIT License](V0.30%20%28Hana%29/LICENSE): use, modify and redistribute it, including in commercial games, with the copyright and license notice retained. Your game stays yours. Keep the [engine license](V0.30%20%28Hana%29/Compilations/LICENSE.txt), [third-party notices](V0.30%20%28Hana%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.30%20%28Hana%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
 
 ## Your first scene
 
@@ -43,7 +43,7 @@ tre.quit()
 
 ### Moving from V0.25
 
-Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 88 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
+Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 112 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
 
 ### Moving from BlueEngine V0.15
 

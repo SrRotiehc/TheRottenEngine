@@ -29,6 +29,7 @@ if ($missing -or (Get-Content -LiteralPath "$Prefix/complete") -ne (Get-FileHash
 if ($DependenciesOnly) { return }
 $output = "$PSScriptRoot/Compilations"
 New-Item -ItemType Directory -Force $output | Out-Null
+Copy-Item "$PSScriptRoot/LICENSE" (Join-Path $output 'LICENSE.txt') -Force
 foreach ($version in '3.11','3.12') {
     $python = if ($version -eq '3.11') { $Python311 } else { $Python312 }
     $build = "$PSScriptRoot/.build/win-$version"

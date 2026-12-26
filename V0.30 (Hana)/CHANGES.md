@@ -19,6 +19,14 @@ Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows
 - Decoding jobs run on CPU workers. Asset caches cover images, meshes, fonts and sound. Camera, shadow, physics, texture and asynchronous GPU metrics supplement existing render statistics.
 - The Python convenience functions ship inside the extension. The runtime still uses `import tre` or `import tre as be` with no external Python packages.
 
+## Appearance, graphics and diagnostics
+
+- Local model-attached point/spot lights, reusable textures, live material overrides, modular spheres and sprite-sheet animation.
+- Real extruded font-outline geometry with `loadText3D()`; existing editable raster text stays unchanged.
+- Explicit Mesa selection through `setGPU("mesa")`, with actual renderer verification rather than silent fallback.
+- Stable error categories in `exc.tre_code` and traceback notes, preserving the existing Python exception classes and messages.
+- Original Hana code and documentation use the MIT License; dependency and asset notices retain their original terms.
+
 ## Validation
 
 The native solver tests cover capsule contacts, rays, cones, masks, steps and ceiling clearance. The [Python audit](tests/api.py) exercises both versions of the API. The [rendering suite](tests/rendering.py) checks pixels, shadow reuse and transitions between persistent and streamed instance buffers. The [workload benchmark](tests/hana_benchmark.py) uses built-in geometry and requires no game assets.

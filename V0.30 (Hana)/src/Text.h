@@ -1,6 +1,7 @@
 #pragma once
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include "TextMesh.h"
 #include <filesystem>
 #include <fstream>
 
@@ -61,6 +62,39 @@ public:
     size_t memory()const{return bytes.size();}
     ~Font(){ FT_Done_Face(face); FT_Done_FreeType(library); }
     Font(const Font&)=delete;
+    // One engine world unit per font em; depth is in the same units.
+    blue::MeshData extrude(const std::string& text,double depth){
+        if(!(std::isfinite(depth)&&depth>=1e-5&&depth<=10000.))
+            throw py::value_error("TRE loadText3D(): depth must be finite and in [0.00001, 10000].");
+        if(text.size()>16384)throw py::value_error("TRE loadText3D(): text exceeds 16384 UTF-8 bytes.");
+        blue::textMesh::Builder builder(depth);
+        const double inv=1./(64.*size);
+        const double lineHeight=std::max(1.,face->size->metrics.height*inv);
+        unsigned previous=0;
+        for(size_t i=0;i<text.size();){
+            unsigned cp=static_cast<unsigned char>(text[i++]);
+            if(cp>=192){
+                int n=cp<224?1:cp<240?2:3;
+                cp&=(1u<<(6-n))-1;
+                while(n--&&i<text.size())cp=cp*64+(text[i++]&63);
+            }
+            if(cp=='\r')continue;
+            if(cp=='\n'){builder.offsetX=0;builder.offsetY-=lineHeight;previous=0;continue;}
+            unsigned index=FT_Get_Char_Index(face,cp=='\t'?' ':cp);
+            if(previous&&index&&FT_HAS_KERNING(face)){
+                FT_Vector k{};
+                FT_Get_Kerning(face,previous,index,FT_KERNING_UNFITTED,&k);
+                builder.offsetX+=k.x*inv;
+            }
+            if(FT_Load_Glyph(face,index,FT_LOAD_NO_BITMAP|FT_LOAD_NO_HINTING)||
+               face->glyph->format!=FT_GLYPH_FORMAT_OUTLINE)
+                throw std::runtime_error("TRE loadText3D(): use a scalable outline font.");
+            builder.glyph(face->glyph->outline,inv);
+            builder.offsetX+=face->glyph->advance.x*inv*(cp=='\t'?4:1);
+            previous=index;
+        }
+        return builder.finish();
+    }
     blue::Image raster(const std::string& text) {
         // The Python str caster supplies valid UTF-8. Measure bearings and
         // descenders before painting so italic and accented glyphs fit.

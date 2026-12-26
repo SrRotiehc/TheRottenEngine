@@ -101,20 +101,91 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(PFNGLUNIFORM3FPROC,Uniform3f) \
     X(PFNGLUNIFORMMATRIX4FVPROC,UniformMatrix4fv)
 
+#ifdef _WIN32
+// Resolve even GL 1.1 from SDL's selected library; never bind to the
+// system opengl32.dll at import time when selecting an explicit Mesa DLL.
+#define TRE_CORE_GL_FUNCTIONS(X) \
+    X(BindTexture) \
+    X(BlendFunc) \
+    X(Clear) \
+    X(ClearColor) \
+    X(DeleteTextures) \
+    X(DepthFunc) \
+    X(DepthMask) \
+    X(DepthRange) \
+    X(Disable) \
+    X(DrawArrays) \
+    X(DrawBuffer) \
+    X(DrawElements) \
+    X(Enable) \
+    X(Flush) \
+    X(GenTextures) \
+    X(GetError) \
+    X(GetIntegerv) \
+    X(GetString) \
+    X(PixelStorei) \
+    X(PolygonMode) \
+    X(ReadBuffer) \
+    X(Scissor) \
+    X(TexImage2D) \
+    X(TexParameteri) \
+    X(TexSubImage2D) \
+    X(Viewport)
+#endif
+
 struct GLFunctions{
 #define X(type,name) type name=nullptr;
     GL_FUNCTION_LIST(X)
 #undef X
+#ifdef _WIN32
+#define X(name) decltype(&::gl##name) Core##name=nullptr;
+    TRE_CORE_GL_FUNCTIONS(X)
+#undef X
+#endif
 };
 GLFunctions gl;
 
 void loadGLFunctions(){
     std::string missing;
+#ifdef _WIN32
+#define X(name) gl.Core##name=reinterpret_cast<decltype(gl.Core##name)>(SDL_GL_GetProcAddress("gl" #name)); if (!gl.Core##name) missing+=" gl" #name;
+    TRE_CORE_GL_FUNCTIONS(X)
+#undef X
+#endif
 #define X(type,name) gl.name=reinterpret_cast<type>(SDL_GL_GetProcAddress("gl" #name)); if (!gl.name) missing+=" gl" #name;
     GL_FUNCTION_LIST(X)
 #undef X
     if (!missing.empty()) throw std::runtime_error("The OpenGL driver does not provide:"+missing+" (OpenGL 3.3 is required)");
 }
+
+#ifdef _WIN32
+#define glBindTexture ::gl.CoreBindTexture
+#define glBlendFunc ::gl.CoreBlendFunc
+#define glClear ::gl.CoreClear
+#define glClearColor ::gl.CoreClearColor
+#define glDeleteTextures ::gl.CoreDeleteTextures
+#define glDepthFunc ::gl.CoreDepthFunc
+#define glDepthMask ::gl.CoreDepthMask
+#define glDepthRange ::gl.CoreDepthRange
+#define glDisable ::gl.CoreDisable
+#define glDrawArrays ::gl.CoreDrawArrays
+#define glDrawBuffer ::gl.CoreDrawBuffer
+#define glDrawElements ::gl.CoreDrawElements
+#define glEnable ::gl.CoreEnable
+#define glFlush ::gl.CoreFlush
+#define glGenTextures ::gl.CoreGenTextures
+#define glGetError ::gl.CoreGetError
+#define glGetIntegerv ::gl.CoreGetIntegerv
+#define glGetString ::gl.CoreGetString
+#define glPixelStorei ::gl.CorePixelStorei
+#define glPolygonMode ::gl.CorePolygonMode
+#define glReadBuffer ::gl.CoreReadBuffer
+#define glScissor ::gl.CoreScissor
+#define glTexImage2D ::gl.CoreTexImage2D
+#define glTexParameteri ::gl.CoreTexParameteri
+#define glTexSubImage2D ::gl.CoreTexSubImage2D
+#define glViewport ::gl.CoreViewport
+#endif
 
 //A mesh that lives in the GPU memory
 //  VBO (vertex buffer):  the vertices, VERTEX_FLOATS floats each: x, y, z, u, v
@@ -2352,6 +2423,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24); //Depth buffer for 3D
 
     try{
+        blue::openGpuLibrary();
         blue::Window::bounds(monitor);
         if (mode=="exclusive" && !width && !height) {
             auto desktop=blue::Window::select(monitor,{});
@@ -2371,6 +2443,8 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         applyFrameSettings(); //Vsync, unless setFPS was used
 
         loadGLFunctions();
+        blue::verifyGpu(reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
+                        reinterpret_cast<const char*>(glGetString(GL_VERSION)));
         g_pipeline.build();
         g_opaque.build(true);
         g_hudPipeline.build();
@@ -2388,6 +2462,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         g_hudPipeline.destroy(); g_hudBatch.destroy();
         g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
         destroyWindow();
+        blue::closeGpuLibrary();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         throw;
     }
@@ -2465,6 +2540,7 @@ void engineQuit(){
     win={};
     if (g_window) {
         destroyWindow();
+        blue::closeGpuLibrary();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
 }
@@ -2846,6 +2922,30 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
         loadTextureInto(normalMap,material.textures.back(),w,h,GL_REPEAT);
         for (auto& batch:material.batches) batch.normalMap=material.textures.back();
     }
+    forgetReleasedModels();
+    g_models.push_back(md);
+    return md;
+}
+
+// Extruded scalable text is a regular model, with a single material and
+// independent transform/physics/lighting, just like a built-in primitive.
+std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<Font> font,
+    const phys::Vec& pos,const py::object& scale,const phys::Vec& rotation,const Color& color,
+    double depth,bool lit,std::optional<bool> castShadow,bool receiveShadow){
+    requireGL();
+    if(!font)throw py::type_error("TRE loadText3D(): expected a font from loadFont().");
+    auto md=std::make_shared<Model>();
+    auto& data=md->data;
+    data.pos=finiteValues(pos,"loadText3D().pos");
+    setScaleFrom(data,scale,"loadText3D().scale");
+    setModelRotation(data,rotation[0],rotation[1],rotation[2]);
+    data.color=checkColor(color);
+    data.lit=lit;
+    data.castShadow=castShadow.value_or(defaultCast);
+    data.receiveShadow=receiveShadow;
+    data.transparent=false;
+    data.mesh=uploadModelMesh(font->extrude(text,depth),"3D text");
+    data.material->batches.push_back({0,static_cast<std::uint32_t>(data.mesh->indexCount),0,{1,1,1,1}});
     forgetReleasedModels();
     g_models.push_back(md);
     return md;
@@ -3708,6 +3808,14 @@ NB_MODULE(tre,m){
           py::arg("latitude")=blue::Pixel{-90,90},py::arg("longitude")=blue::Pixel{-180,180},
           py::arg("smoothNormals")=true,py::arg("inside")=false,
           "Load a model file or a built-in shape such as cube, sphere or cylinder.");
+
+    m.def("loadText3D",&engineLoadText3D,
+          py::arg("text"),py::arg("font"),
+          py::arg("pos")=std::make_tuple(0.0,0.0,0.0),py::arg("scale")=1.0,
+          py::arg("rotation")=std::make_tuple(0.0,0.0,0.0),py::arg("color")=std::make_tuple(255,255,255),
+          py::kw_only(),py::arg("depth")=.1,py::arg("lit")=true,
+          py::arg("castShadow")=py::none(),py::arg("receiveShadow")=true,
+          "Create an extruded scalable text model. One font em equals one world unit.");
 
     //HUD: 2D images over the screen. Positions and sizes are in window pixels, (0,0) = top-left corner, y goes down (like mousePosXY)
     auto region=[](float x,float y,float w,float h){

@@ -1,8 +1,8 @@
 # TheRottenEngine (TRE) V0.30 · Hana
 
-[Modules](Compilations/) · [Hana API](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Build](#build) · [CI](../.github/workflows/v030.yml)
+[Modules](Compilations/) · [Hana API](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/v030.yml)
 
-This branch develops Hana alongside Black Rainbows. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
+This branch develops Hana alongside Black Rainbows. The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
 
 ## Using Hana
 
@@ -49,7 +49,7 @@ Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Copy the
 | 3.11 | `tre.cp311-win_amd64.pyd` and `SDL2.dll` | `tre.cpython-311-x86_64-linux-gnu.so` |
 | 3.12 through 3.15 | `tre.pyd` and `SDL2.dll` | `tre.abi3.so` |
 
-Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Video playback uses FFmpeg and FFprobe on PATH. [Media](#video-and-animated-images) · [Text](#editable-text) · [2D physics](#2d-physics) · [Windows](#multiple-windows) · [Attachments](#attach-a-model-to-an-angle). Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine.
+Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Video playback uses FFmpeg and FFprobe on PATH. [Media](#video-and-animated-images) · [Text](#editable-text) · [2D physics](#2d-physics) · [Windows](#multiple-windows) · [Attachments](#attach-a-model-to-an-angle). Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine; Mesa itself is not bundled. See [Choosing the GPU](#choosing-the-gpu-and-measuring-frame-time).
 
 ```python
 import tre as be
@@ -98,6 +98,21 @@ be.quit()
 - `play(loop=False, volume=None)` starts at the current seek position or restarts active or finished playback. `pause()`, `resume()`, `stop()` and `seek(seconds)` control playback. Stop returns to the first frame. `volume()` reads the gain and `volume(0.5)` sets it in the range 0 to 1. Master volume also controls video sound.
 - Query `time()`, `duration()`, `fps()`, `size()`, `hasAudio()`, `playing()`, `paused()` and `looping()`. Use `unload()` to release the decoder. Stop drawing the source before unloading it.
 - File playback uses bounded frame queues and one second of stereo PCM per audio stream. Audio playback drives the clock when enabled. The engine samples variable-rate video at the average frame rate and animated GIF/APNG at 50 Hz. Loading, seeking and changing the loop setting can start decoder processes and wait for the first frame. Do those operations on transitions, outside the normal drawing loop. Use local assets you trust.
+
+## Extruded 3D text
+
+Create an ordinary 3D model from the outline of a scalable font, with real geometry on its front, back and sides. It can rotate, scale, cast shadows, use materials, be cloned, and receive physics like other models. Glyph holes and multiline text are supported. The font em maps to one world unit before model scaling; the visible geometry is centered on its origin.
+
+```python
+font = be.loadFont("game.ttf", 48)
+title = be.loadText3D("Hana", font, pos=(0, 0, -4), depth=.15,
+                      scale=2, color=(220, 180, 255))
+# In the main loop:
+title.rotate(y=30 * be.deltaTime())
+title.render()
+```
+
+Load 3D text once rather than recreating its geometry every frame. For frequently changing text (scores, HUD and labels), keep using the editable texture source below. Use a scalable outline TTF/OTF. Complex shaping and bidirectional layout are not provided by this loader.
 
 ## Editable text
 
@@ -377,6 +392,25 @@ Rules run once per `flip()` even if a group is hidden. They move models directly
 
 Call `tre.setGPU("discrete")` before `start()`. On Linux, TRE checks bound PCI display adapters for NVIDIA drivers, AMD VRAM or recognizable discrete model names and Intel Arc devices outside the usual integrated slot. Detection is best effort. With a single adapter or no clear candidate the system chooses. If video setup fails with a preferred device, TRE restores the original environment and retries once. Windows WGL follows the per-app graphics settings. Check `tre.gpuName()` after opening the window.
 
+To explicitly select Mesa rather than the default hardware driver, call before `start()`:
+
+```python
+# Linux: system Mesa software rendering (llvmpipe).
+be.setGPU("mesa")
+be.start(960, 540)
+print(be.gpuName())
+```
+
+On Windows, install or extract a trusted, compatible 64-bit Mesa driver separately, keeping its dependencies beside the DLL. Pass its absolute file path; TRE loads it directly when creating the context, so an external preload is not required.
+
+```python
+be.setGPU("mesa", path=r"C:\Mesa\x64\opengl32.dll")
+be.start(960, 540)
+print(be.gpuName())
+```
+
+The default hardware path and the existing discrete/adapter selection remain available. The explicit Mesa mode validates the actual OpenGL implementation and raises an error if unavailable or incompatible. Mesa is not downloaded or bundled by TRE. Software rendering may be slower than a dedicated GPU. On Linux the mode requires a system Mesa software driver; the requested environment is local to the process.
+
 For integrated graphics, try `indirect_samples = 4` in the lighting file. The default is 12. Fewer samples can make indirect lighting less even. The direct light and shadow filter remain active.
 
 With `TRE_TRACE_STALLS=1`, call `renderStats()` after `flip()`. The previous frame includes `frameMs` (wall time), `threadMs` (calling thread CPU), `sceneMs`, `presentMs`, `flushMs`, `swapMs`, `limitMs`, `eventsMs` and `simulationMs`. `swapInterval` is the SDL setting. A long swap can include both display synchronization and waiting for queued GPU work. These numbers time host calls and cannot determine GPU utilization.
@@ -388,6 +422,19 @@ With `TRE_TRACE_STALLS=1`, call `renderStats()` after `flip()`. The previous fra
 - Use `print(tre.setGPU())` to list adapters. On Linux, call `tre.setGPU(index)` before startup for PRIME selection. On multi-GPU Windows systems the current WGL backend delegates selection to Windows. Choose the exact Python executable in Settings → System → Display → Graphics, relaunch it and check `tre.gpuName()` after startup.
 - A TRE message such as `TRE loadModel().pos expects three numbers (x, y, z). Received tuple with 2 items.` points to the parameter to change. For example, use `tre.loadModel("cube", pos=(1, 2, 0))`. A HUD position uses two numbers.
 - Missing assets report the path. Relative paths start in the current working directory. Pass UTF-8 names as Python strings. If an animation name is unknown, check `model.animations()` before playing it.
+
+### Machine-readable failures
+
+TRE exceptions keep their usual Python type and descriptive message. When TRE raises a recognized error, it also adds a stable `tre_code` string and a traceback note. Catch the usual exception type, inspect the code, and keep the message for diagnosis. Python exceptions from game callbacks are not relabeled.
+
+```python
+try:
+    model = be.loadModel("missing.glb")
+except RuntimeError as err:
+    print(getattr(err, "tre_code", "UNKNOWN"), str(err))
+```
+
+See [error code categories](API.md#error-codes). Codes distinguish categories; the original message identifies the specific cause. Import errors before TRE is initialized cannot be annotated by the engine.
 
 ## Movement and mouse controls
 

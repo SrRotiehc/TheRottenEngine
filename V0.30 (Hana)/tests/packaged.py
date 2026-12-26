@@ -6,6 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 dist = root / "Compilations"
+assert (dist / "LICENSE.txt").read_text(encoding="utf-8") == (root / "LICENSE").read_text(encoding="utf-8")
 expected = {"tre.abi3.so", "tre.cpython-311-x86_64-linux-gnu.so",
             "tre.pyd", "tre.cp311-win_amd64.pyd", "SDL2.dll"}
 manifest = (dist / "SHA256SUMS").read_text(encoding="ascii").splitlines()

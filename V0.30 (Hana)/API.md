@@ -23,6 +23,10 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 | <a name="timer-cancel"></a>`Timer.cancel()` | Cancel a timer. Repeated calls are safe. |
 | <a name="tre-lerp"></a>`tre.lerp(start, end, t)` | Interpolate numbers or equal-length vectors. Values outside 0 to 1 extrapolate. |
 
+## GPU selection
+
+In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", path=None)`. On Linux this requests the system Mesa software renderer (llvmpipe). On Windows use `path` with a trusted absolute path to a compatible Mesa `opengl32.dll`; TRE resolves OpenGL through the selected SDL library. Both modes require OpenGL 3.3 and verify the renderer on startup. Selecting a renderer is only allowed before `start()`. No argument resets the choice before startup and lists adapters; an active context may only list adapters. Mesa is external, not part of the compiled package.
+
 ## Loading
 
 | Call | Behavior |
@@ -127,6 +131,59 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 | <a name="particles-pause"></a>`Particles.pause(on=True)` | Freeze this emitter independently. |
 | <a name="particles-render"></a>`Particles.render()` | Advance once per rendered frame and submit instanced sprites. An emitter that is never rendered does not advance. |
 
+## Appearance and 3D text
+
+| Call | Behavior |
+| --- | --- |
+| <a name="hud-texture"></a>`Hud.texture(source)` | Replace the HUD texture with a path, loaded texture or live texture source without replacing the HUD object. |
+| <a name="model-haslight"></a>`Model.hasLight()` | Return whether this model's attached light is active. |
+| <a name="model-light"></a>`Model.light(color=None, intensity=None, radius=None, offset=None, angle=None)` | Create/update a point light (180°) or spotlight (half-angle below 180°) linked to the model; local offset in world units. Call light(True/False) to turn it on/off. |
+| <a name="model-material"></a>`Model.material(*, texture=None, normalMap=None, color=None, opacity=None, lit=None, castShadow=None, receiveShadow=None, smooth=None, transparent=None, specular=None, shininess=None, emission=None)` | Change supplied material properties together, without reloading geometry; omitted arguments keep current values. Use texture(None) and normalMap(None) to restore original maps. |
+| <a name="model-normalmap"></a>`Model.normalMap(source)` | Override the model's normal texture, or pass None to restore imported/original materials. |
+| <a name="model-opacity"></a>`Model.opacity(value)` | Set opacity to 0–1; omit the value to read it. Alpha settings determine blending. |
+| <a name="model-removelight"></a>`Model.removeLight()` | Remove the attached light. |
+| <a name="model-reshapesphere"></a>`Model.reshapeSphere(radius=None, segments=None, rings=None, latitude=None, longitude=None, smoothNormals=None, inside=None)` | Replace a sphere's geometry while preserving transform and body; omitted options keep current values. |
+| <a name="model-texture"></a>`Model.texture(source)` | Override diffuse texture with a path, cached handle or live source. None restores the original material. |
+| <a name="spriteanimation-fps"></a>`SpriteAnimation.fps(value)` | Set the animation speed in frames per second, or omit value to read it. |
+| <a name="spriteanimation-frame"></a>`SpriteAnimation.frame(index)` | Select a tile from the animation's sequence; omit index to read the current tile index. |
+| <a name="spriteanimation-pause"></a>`SpriteAnimation.pause()` | Pause animation. |
+| <a name="spriteanimation-play"></a>`SpriteAnimation.play(loop=None)` | Restart animation and optionally change looping. |
+| <a name="spriteanimation-playing"></a>`SpriteAnimation.playing()` | Return whether animation is running. |
+| <a name="spriteanimation-resume"></a>`SpriteAnimation.resume()` | Resume the current sequence. |
+| <a name="spriteanimation-stop"></a>`SpriteAnimation.stop()` | Stop and reset to the first tile. |
+| <a name="spriteanimation-update"></a>`SpriteAnimation.update(dt)` | Manually advance by seconds instead of automatically advancing on the next flip. |
+| <a name="spritesheet-animation"></a>`SpriteSheet.animation(frames=None, fps=12, loop=True, autoplay=True)` | Create an independent live texture source using tile indices; omitted frames use the entire grid. |
+| <a name="spritesheet-play"></a>`SpriteSheet.play(target, frames=None, fps=12, loop=True)` | Create an animation and apply it to an existing model or HUD; returns the animation handle. |
+| <a name="spritesheet-sprite"></a>`SpriteSheet.sprite(index, pos=(0,0), size=None)` | Create a HUD for one tile, with nearest sampling. |
+| <a name="tre-loadsphere"></a>`tre.loadSphere(texture='', pos=(0,0,0), radius=.5, segments=48, rings=24, *, latitude=(-90,90), longitude=(-180,180), smoothNormals=True, inside=False, scale=1, rotation=(0,0,0), color=(255,255,255), transparent=None, lit=True)` | Create configurable full or partial sphere geometry. Angles are degrees; inside reverses winding. |
+| <a name="tre-loadtexture"></a>`tre.loadTexture(path)` | Load or reuse a GPU texture handle. A loaded handle can be shared across models and HUDs. |
+| <a name="tre-spritesheet"></a>`tre.spriteSheet(image, columns, rows, margin=0, spacing=0)` | Create a sheet of uniform tiles from an image or loaded texture, with pixel margins and spacing. |
+| <a name="tre-loadtext3d"></a>`tre.loadText3D(text, font, pos=(0,0,0), scale=1.0, rotation=(0,0,0), color=(255,255,255), *, depth=.1, lit=True, castShadow=None, receiveShadow=True)` | Create an ordinary model with extruded font-outline geometry, real sides, glyph holes and a centered origin. One font em is one unscaled world unit. |
+
+Local lights are limited to the nearest active set supported by the renderer and act on lit models. They do not create a dedicated shadow map per light; emission is a material property, not a new light source.
+
+## Error codes
+
+Native TRE failures keep the usual exception class and original message. The engine adds `exception.tre_code` and a Python traceback note. Explicit TRE validations in the Python convenience layer also use these codes; ordinary Python exceptions and callbacks are not changed.
+
+| Code | Category |
+| --- | --- |
+| TRE-E001 | Invalid argument type or overload |
+| TRE-E002 | Invalid value |
+| TRE-E003 | Runtime, resource or state failure |
+| TRE-E004 | Index error |
+| TRE-E005 | Overflow |
+| TRE-E006 | Missing key |
+| TRE-E007 | Buffer failure |
+| TRE-E008 | Import failure reported through TRE |
+| TRE-E009 | Attribute error |
+| TRE-E010 | Memory allocation failure (best effort) |
+| TRE-E011 | OS failure |
+| TRE-E012 | Return value conversion failure |
+| TRE-E013 | Internal/system error |
+
+Do not rely on the code for finer-grained causes; retain the exception message. Annotation is best effort for severe failures.
+
 ## Alphabetical index
 
 - [AssetTask.ready](#assettask-ready)
@@ -145,6 +202,7 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 - [Hud.anchor](#hud-anchor)
 - [Hud.layer](#hud-layer)
 - [Hud.region](#hud-region)
+- [Hud.texture](#hud-texture)
 - [HudGroup.move](#hudgroup-move)
 - [HudGroup.render](#hudgroup-render)
 - [HudGroup.shake](#hudgroup-shake)
@@ -156,19 +214,27 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 - [Model.collisionMask](#model-collisionmask)
 - [Model.crouch](#model-crouch)
 - [Model.group](#model-group)
+- [Model.hasLight](#model-haslight)
 - [Model.jump](#model-jump)
 - [Model.layer](#model-layer)
+- [Model.light](#model-light)
 - [Model.lookAt](#model-lookat)
+- [Model.material](#model-material)
+- [Model.normalMap](#model-normalmap)
 - [Model.occlusionCulling](#model-occlusionculling)
 - [Model.onCollisionEnter](#model-oncollisionenter)
 - [Model.onCollisionExit](#model-oncollisionexit)
 - [Model.onCollisionStay](#model-oncollisionstay)
+- [Model.opacity](#model-opacity)
 - [Model.region](#model-region)
 - [Model.remove](#model-remove)
+- [Model.removeLight](#model-removelight)
 - [Model.renderDistance](#model-renderdistance)
+- [Model.reshapeSphere](#model-reshapesphere)
 - [Model.shadowDistance](#model-shadowdistance)
 - [Model.shadowQuality](#model-shadowquality)
 - [Model.staticInstances](#model-staticinstances)
+- [Model.texture](#model-texture)
 - [Model.walk](#model-walk)
 - [ModelGroup.activeCount](#modelgroup-activecount)
 - [ModelGroup.clear](#modelgroup-clear)
@@ -194,6 +260,17 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 - [Particles.spread](#particles-spread)
 - [Particles.velocity](#particles-velocity)
 - [Particles.wrap](#particles-wrap)
+- [SpriteAnimation.fps](#spriteanimation-fps)
+- [SpriteAnimation.frame](#spriteanimation-frame)
+- [SpriteAnimation.pause](#spriteanimation-pause)
+- [SpriteAnimation.play](#spriteanimation-play)
+- [SpriteAnimation.playing](#spriteanimation-playing)
+- [SpriteAnimation.resume](#spriteanimation-resume)
+- [SpriteAnimation.stop](#spriteanimation-stop)
+- [SpriteAnimation.update](#spriteanimation-update)
+- [SpriteSheet.animation](#spritesheet-animation)
+- [SpriteSheet.play](#spritesheet-play)
+- [SpriteSheet.sprite](#spritesheet-sprite)
 - [StaticInstances.render](#staticinstances-render)
 - [StaticInstances.update](#staticinstances-update)
 - [Timer.cancel](#timer-cancel)
@@ -205,6 +282,9 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
 - [tre.loadAsync](#tre-loadasync)
+- [tre.loadSphere](#tre-loadsphere)
+- [tre.loadText3D](#tre-loadtext3d)
+- [tre.loadTexture](#tre-loadtexture)
 - [tre.overlapBox](#tre-overlapbox)
 - [tre.overlapCone](#tre-overlapcone)
 - [tre.overlapSphere](#tre-overlapsphere)
@@ -215,5 +295,6 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 - [tre.restartScene](#tre-restartscene)
 - [tre.setMaterialSorting](#tre-setmaterialsorting)
 - [tre.setScene](#tre-setscene)
+- [tre.spriteSheet](#tre-spritesheet)
 - [tre.timer](#tre-timer)
 - [tre.timeScale](#tre-timescale)

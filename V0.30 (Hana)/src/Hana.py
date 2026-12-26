@@ -7,11 +7,18 @@ _scene = None
 _cleanup = None
 _elapsed = 0.0
 
+# Explicit validation errors in the embedded Python orchestration helpers
+# use the same category codes as the native dispatcher. Do not wrap or tag
+# errors thrown by callbacks, game objects or Python argument binding.
+def _tre_error(error, code):
+    error.tre_code = code
+    error.add_note(code)
+    return error
 
 class Timer:
     def __init__(self, seconds, callback, repeat):
         if not _math.isfinite(seconds) or seconds <= 0 or not callable(callback):
-            raise ValueError("TRE timer requires a positive duration and a function")
+            raise _tre_error(ValueError("TRE timer requires a positive duration and a function"), "TRE-E002")
         self.interval = self.remaining = seconds
         self.callback = callback
         self.repeat = repeat
@@ -51,7 +58,7 @@ def _leave():
 def setScene(factory):
     global _scene
     if not callable(factory):
-        raise TypeError("TRE setScene expects a scene factory")
+        raise _tre_error(TypeError("TRE setScene expects a scene factory"), "TRE-E001")
     _scene = factory
     restartScene()
 
@@ -59,14 +66,14 @@ def setScene(factory):
 def restartScene():
     global _cleanup
     if _scene is None:
-        raise RuntimeError("TRE register the scene first using setScene()")
+        raise _tre_error(RuntimeError("TRE register the scene first using setScene()"), "TRE-E003")
     _leave()
     pause(False)
     timeScale(1)
     _cleanup = _scene()
     if _cleanup is not None and not callable(_cleanup):
         _cleanup = None
-        raise TypeError("TRE scene should return a cleanup function or None")
+        raise _tre_error(TypeError("TRE scene should return a cleanup function or None"), "TRE-E001")
 
 
 def _afterFrame():
@@ -100,7 +107,7 @@ class _Shake:
 
     def start(self, intensity, duration, decay):
         if not (_math.isfinite(duration+intensity) and duration > 0 and intensity >= 0):
-            raise ValueError("TRE invalid shake")
+            raise _tre_error(ValueError("TRE invalid shake"), "TRE-E002")
         self.duration, self.intensity, self.decay = duration, intensity, decay
         self.end = _elapsed + duration
         self.last = -1
@@ -243,13 +250,13 @@ lighting = _Lighting()
 class Atlas:
     def __init__(self, image, columns, rows):
         if columns < 1 or rows < 1:
-            raise ValueError("TRE atlas needs positive grid dimensions")
+            raise _tre_error(ValueError("TRE atlas needs positive grid dimensions"), "TRE-E002")
         self.source = loadHud(image)
         self.columns,self.rows = columns,rows
 
     def sprite(self, index, pos=(0,0), size=None):
         if not 0 <= index < self.columns*self.rows:
-            raise IndexError("TRE tile outside atlas")
+            raise _tre_error(IndexError("TRE tile outside atlas"), "TRE-E004")
         h = self.source._sprite()
         x,y = index % self.columns,index // self.columns
         h.region(x/self.columns,y/self.rows,1/self.columns,1/self.rows)
@@ -283,7 +290,7 @@ def createParticles(image="square", count=100, mode="2D", size=None, seed=1, lay
         template.castShadow(False)
         template.alphaMode("additive" if additive else "blend")
     else:
-        raise ValueError("TRE particle mode must be 2D or 3D")
+        raise _tre_error(ValueError("TRE particle mode must be 2D or 3D"), "TRE-E002")
     return _particles(template,count,seed)
 
 
@@ -303,7 +310,7 @@ class AssetTask:
 
     def result(self):
         if not _graphicsThread():
-            raise RuntimeError("TRE call result() on the thread that created the window")
+            raise _tre_error(RuntimeError("TRE call result() on the thread that created the window"), "TRE-E003")
         if self._asset is None:
             self._future.result()
             self._asset = self._load(self._path, **self._options)
@@ -322,9 +329,9 @@ def loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None):
     if texture is not None:
         options["texture"]=texture
     if kind not in ("model","image","texture","font","sound"):
-        raise ValueError("TRE expected model, image, texture, font or sound")
+        raise _tre_error(ValueError("TRE expected model, image, texture, font or sound"), "TRE-E002")
     if not _graphicsThread():
-        raise RuntimeError("TRE start the window before loading assets")
+        raise _tre_error(RuntimeError("TRE start the window before loading assets"), "TRE-E003")
     if _workers is None:
         _workers = ThreadPoolExecutor(max_workers=4,thread_name_prefix="tre-asset")
     path = os.path.abspath(path)
@@ -357,15 +364,15 @@ class SpriteSheet:
         import operator
         self.texture = image if isinstance(image, TextureSource) else loadTexture(image)
         if type(self.texture) is not TextureSource:
-            raise TypeError("TRE spriteSheet expects a still image or loadTexture() handle")
+            raise _tre_error(TypeError("TRE spriteSheet expects a still image or loadTexture() handle"), "TRE-E001")
         self.grid = tuple(map(operator.index, (columns, rows, margin, spacing)))
         cols, rows, margin, spacing = self.grid
         if margin < 0 or spacing < 0:
-            raise ValueError("TRE negative margin or spacing")
+            raise _tre_error(ValueError("TRE negative margin or spacing"), "TRE-E002")
         for size, count in zip(self.texture.size(), (cols, rows)):
             inner = size - 2*margin - (count-1)*spacing
             if count < 1 or inner < count or inner % count:
-                raise ValueError("TRE sprite sheet dimensions must fit the grid exactly")
+                raise _tre_error(ValueError("TRE sprite sheet dimensions must fit the grid exactly"), "TRE-E002")
         self.count = cols*rows
 
     def animation(self, frames=None, fps=12, loop=True, autoplay=True):
