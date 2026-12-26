@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <limits>
+#include <numeric>
 #include <utility>
 
 namespace blue::physics {
@@ -425,6 +427,7 @@ bool Body::touches(Body& other) {
 void World::attach(Body& b) {
     b.slot=bodies.size();
     bodies.push_back(&b);
+    rayTopologyDirty=true;
     if (b.type!=Type::Static) ++movingBodies;
 }
 void World::detach(Body& b) {
@@ -433,10 +436,119 @@ void World::detach(Body& b) {
     bodies[b.slot]=bodies.back();
     bodies[b.slot]->slot=b.slot;
     bodies.pop_back();
+    rayTopologyDirty=true;
     if (b.type!=Type::Static) --movingBodies;
     shapes.clear();
     pairs.clear();
     if (bodies.empty()) time=0;
+}
+// Conservative AABB tree for static ray queries. The transform is public
+// native state, so compare the live pose/bounds instead of relying on
+// notifications from individual mutators (attachment, rebase, mesh edits...).
+std::size_t World::buildRayNode(std::size_t begin,std::size_t end){
+    RayNode node; node.begin=begin;node.end=end;
+    node.min.fill(std::numeric_limits<double>::infinity());
+    node.max.fill(-std::numeric_limits<double>::infinity());
+    for(std::size_t i=begin;i<end;++i){
+        const Shape& s=rayStatic[rayIndices[i]].shape;
+        for(int axis=0;axis<3;++axis){
+            const double c=s.center[axis],r=s.extent[axis];
+            const double pad=eps+32*std::numeric_limits<double>::epsilon()*std::max(std::abs(c),r);
+            node.min[axis]=std::min(node.min[axis],c-r-pad);
+            node.max[axis]=std::max(node.max[axis],c+r+pad);
+        }
+    }
+    auto index=rayNodes.size();
+    rayNodes.push_back(node);
+    if(end-begin>4){
+        int axis=0;
+        for(int i=1;i<3;++i)
+            if(node.max[i]-node.min[i]>node.max[axis]-node.min[axis])axis=i;
+        const auto middle=begin+(end-begin)/2;
+        std::nth_element(rayIndices.begin()+begin,rayIndices.begin()+middle,rayIndices.begin()+end,
+            [&](std::size_t a,std::size_t b){
+                return rayStatic[a].shape.center[axis]<rayStatic[b].shape.center[axis];
+            });
+        const auto left=buildRayNode(begin,middle),right=buildRayNode(middle,end);
+        rayNodes[index].left=left;rayNodes[index].right=right;
+    }
+    return index;
+}
+void World::refreshRayTree(){
+    if(rayTopologyDirty){
+        rayStatic.clear();rayMoving.clear();rayNodes.clear();rayIndices.clear();
+        rayStatic.reserve(bodies.size()-movingBodies);
+        rayMoving.reserve(movingBodies);
+        for(auto* b:bodies){
+            if(b->type==Type::Static)rayStatic.push_back({b->transform,b->local,Shape(*b),b->sphere,b->capsule});
+            else rayMoving.push_back(b);
+        }
+    }else{
+        bool changed=false;
+        for(auto& entry:rayStatic){
+            const Body& b=*entry.shape.body;
+            const Transform& t=b.transform;
+            if(entry.pose.pos!=t.pos || entry.pose.rot!=t.rot || entry.pose.scale!=t.scale ||
+                entry.local.center!=b.local.center || entry.local.size!=b.local.size ||
+                entry.sphere!=b.sphere || entry.capsule!=b.capsule){
+                // Mark the tree dirty before any potentially throwing shape construction.
+                rayTopologyDirty=true;
+                entry=RayEntry{t,b.local,Shape(*entry.shape.body),b.sphere,b.capsule};
+                changed=true;
+            }
+        }
+        if(!changed)return;
+    }
+    rayTopologyDirty=true;
+    rayNodes.clear();
+    rayIndices.resize(rayStatic.size());
+    std::iota(rayIndices.begin(),rayIndices.end(),std::size_t(0));
+    if(!rayStatic.empty())buildRayNode(0,rayStatic.size());
+    rayTopologyDirty=false;
+}
+std::pair<Body*,double> World::raycast(Vec origin,Vec direction,double distance,std::uint32_t mask){
+    refreshRayTree();
+    Body* hit=nullptr;
+    auto test=[&](const Shape& shape){
+        Body* b=shape.body;
+        if(!b->collision || !(mask&b->layer))return;
+        ++collisionChecks;
+        const double d=rayHit(shape,origin,direction,distance);
+        // Preserve registration-order ties even after body swaps or tree reordering.
+        if(d>=0 && (!hit || d<distance ||
+           (d==distance && (b->queryOrder<hit->queryOrder ||
+             (b->queryOrder==hit->queryOrder && b->slot<hit->slot))))){
+            hit=b;distance=d;
+        }
+    };
+    for(auto* b:rayMoving)
+        if(b->collision && (mask&b->layer))test(Shape(*b));
+    // Fixed depth stack: median splitting means depth <= number of bits
+    // in size_t; pending nodes never exceed that depth.
+    std::array<std::size_t,std::numeric_limits<std::size_t>::digits+1> stack{};
+    std::size_t count=0;
+    if(!rayNodes.empty())stack[count++]=0;
+    while(count){
+        const auto& node=rayNodes[stack[--count]];
+        double lo=0,hi=distance;
+        bool possible=true;
+        for(int i=0;i<3;++i){
+            if(direction[i]==0){
+                if(origin[i]<node.min[i] || origin[i]>node.max[i]){possible=false;break;}
+                continue;
+            }
+            const double a=(node.min[i]-origin[i])/direction[i],b=(node.max[i]-origin[i])/direction[i];
+            lo=std::max(lo,std::min(a,b));hi=std::min(hi,std::max(a,b));
+            if(hi<lo){possible=false;break;}
+        }
+        if(!possible)continue;
+        if(node.end-node.begin<=4){
+            for(auto i=node.begin;i<node.end;++i)test(rayStatic[rayIndices[i]].shape);
+        }else{
+            stack[count++]=node.right;stack[count++]=node.left;
+        }
+    }
+    return {hit,distance};
 }
 void World::setGravity(Vec v) { acceleration=checked(v); }
 void World::setWind(Vec v) { windVelocity=checked(v); }

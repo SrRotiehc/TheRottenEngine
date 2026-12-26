@@ -234,6 +234,60 @@ def check_controls(root):
     expect(ValueError, be.loadSound, "")
 
 
+
+def check_effects(root):
+    # Constant stereo fixture verifies independent saturation, original
+    # volume, channel signs and resetting to the unmodified voice.
+    sound = wav(root, "saturation.wav", struct.pack("<hh", 8192, -4096)*997)
+    path = output(root, "distortion")
+    first = be.playSound(sound,.5,True)
+    advance(path)
+    for value in (-.01,1.01,float("nan"),float("inf")):
+        expect(ValueError,be.setSoundDistortion,first,value)
+    for value in (.249,4.001,float("nan"),float("inf")):
+        expect(ValueError,be.setSoundPitch,first,value)
+    be.setSoundDistortion(first,1)
+    advance(path)
+    second=be.playSound(sound,.25,True)
+    advance(path)
+    be.stopSound(second)
+    expect(RuntimeError,be.setSoundPitch,second,1)
+    expect(RuntimeError,be.setSoundDistortion,second,0)
+    be.setSoundDistortion(first)
+    advance(path)
+    be.quit()
+    pcm=array("f",path.read_bytes())
+    pairs=list(zip(pcm[::2],pcm[1::2]))
+    for l,r in ((.125,-.0625),(.375,-.28125),(.4375,-.3125)):
+        assert sum(abs(a-l)<1e-6 and abs(b-r)<1e-6 for a,b in pairs)>=512,(l,r)
+    assert all(-1<=x<=1 for x in pcm)
+
+    # A short periodic PCM fixture: 1/2x linearly interpolates each half
+    # sample, 2x advances two samples and 1x restores the original rate.
+    source=(8192,0,-8192,0)
+    sound=wav(root,"pitch.wav",struct.pack("<4h",*source)*997,channels=1)
+    path=output(root,"pitch")
+    voice=be.playSound(sound,loop=True)
+    be.pauseSound(voice)
+    be.setSoundPitch(voice,.5)
+    assert be.isSoundPaused(voice)
+    be.resumeSound(voice)
+    advance(path)
+    be.setSoundPitch(voice,2)
+    advance(path)
+    be.setSoundPitch(voice)
+    advance(path)
+    be.quit()
+    pcm=array("f",path.read_bytes())[::2]
+    # Callback boundaries can start at any phase. Search within the captured
+    # output for each exact steady sample sequence repeated at least 64 times.
+    for pattern in ((.25,.125,0,-.125,-.25,-.125,0,.125),
+                    (.25,-.25),(.25,0,-.25,0)):
+        expected=array("f",list(pattern)*64)
+        assert any(pcm[i:i+len(expected)]==expected
+                   for i,x in enumerate(pcm) if x==pattern[0]),pattern
+    print("AUDIO_EFFECTS_OK")
+
 def check_codecs(root, fixtures):
     for ext in ("wav", "aiff", "flac", "mp3", "ogg"):
         path = output(root, ext)
@@ -256,6 +310,7 @@ with TemporaryDirectory() as tmp:
         check_levels(root)
         check_cursor(root)
         check_controls(root)
+        check_effects(root)
         check_spatial(root)
         if len(sys.argv) == 2:
             check_codecs(root, original / sys.argv[1])

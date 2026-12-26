@@ -352,6 +352,8 @@ def media(folder):
     e.stopSound(voice)
     player=call(e.playSound,sound,loop=True)
     call(e.setSoundVolume,player,.3)
+    call(e.setSoundPitch,player,.75)
+    call(e.setSoundDistortion,player,.5)
     call(e.setMasterVolume,.6)
     assert call(e.getMasterVolume)==.6
     call(e.pauseSound,player)
@@ -468,5 +470,20 @@ from texture_formats import verify as verify_texture_formats
 verify_texture_formats(e,call)
 from project_archive import verify as verify_project_archive
 verify_project_archive(e,call)
+from reflection import verify as verify_reflection
+verify_reflection(e,call)
+from liquid import verify as verify_liquid
+verify_liquid(e,call)
+from deformation import verify as verify_deformation
+verify_deformation(e,call)
+from audio_input import verify as verify_audio_input
+verify_audio_input(e,call)
+e.start(96,64)
+try:
+    call(e.renderVolume,(0,0,0),density=0)
+finally:
+    e.quit()
+from camera_input import verify as verify_camera_input
+verify_camera_input(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

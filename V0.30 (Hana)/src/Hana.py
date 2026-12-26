@@ -343,6 +343,7 @@ def loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None):
 
 def _shutdown():
     global _workers
+    _close_camera_inputs()
     _leave()
     if _workers is not None:
         _workers.shutdown(wait=True,cancel_futures=True)
@@ -1778,3 +1779,335 @@ class Project:
 def openProject(path):
     """Verify and safely extract a .tre to a disposable Project handle."""
     return Project(path)
+
+
+def _camera_device(device):
+    import re
+    import sys
+    if not isinstance(device,str):
+        raise _tre_error(TypeError("TRE camera input requires an explicit local device name or path"),"TRE-E001")
+    if sys.platform.startswith("linux"):
+        if re.fullmatch(r"/dev/video[0-9]{1,4}",device) is None:
+            raise _tre_error(ValueError("TRE Linux camera input requires an explicit /dev/videoN path"),"TRE-E002")
+        return "v4l2",device
+    if sys.platform=="win32":
+        # DShow's colon/equals grammar could introduce a second input (audio).
+        # Accept a single explicit printable device name, never a URL.
+        if (not device or len(device)>256 or not device.isprintable() or
+                device.strip()!=device or any(ch in device for ch in (":","=",'"'))):
+            raise _tre_error(ValueError("TRE Windows camera input requires one DirectShow video device name"),"TRE-E002")
+        return "dshow","video="+device
+    raise _tre_error(RuntimeError("TRE camera input supports Linux V4L2 and Windows DirectShow"),"TRE-E003")
+
+
+def _camera_command(device,size,fps,maxSeconds):
+    import os
+    import stat
+    backend,source=_camera_device(device)
+    if backend=="v4l2":
+        try:
+            info=os.lstat(source)
+            if not stat.S_ISCHR(info.st_mode):
+                raise ValueError("TRE camera input requires a local character device, not a file or symlink")
+        except ValueError as error:
+            raise _tre_error(error,"TRE-E002")
+        except OSError as error:
+            raise _tre_error(error,"TRE-E011")
+    w,h=size
+    return [_media_tool("ffmpeg"),"-nostdin","-v","error","-xerror",
+            "-protocol_whitelist","file,pipe","-filter_threads","1","-threads","2",
+            "-f",backend,"-thread_queue_size","4","-rtbufsize","16M",
+            "-framerate",str(fps),"-video_size",f"{w}x{h}","-i",source,
+            "-map","0:v:0","-an","-sn","-dn","-t",str(maxSeconds),
+            "-vf",f"scale={w}:{h},fps={fps}","-threads:v","1",
+            "-pix_fmt","rgba","-c:v","rawvideo","-f","rawvideo","pipe:1"]
+
+
+class _CameraSession:
+    # Child stdout is drained by a single reader; only the newest complete
+    # RGBA frame is retained. The daemon watchdog enforces wall-clock limits
+    # even if a camera/driver stalls before returning its first frame.
+    def __init__(self,args,size,maxSeconds,frameTimeout):
+        import subprocess
+        import sys
+        import threading
+        import time
+        self.size=size
+        self.started=time.monotonic()
+        self.last=self.started
+        self.maxSeconds=maxSeconds
+        self.timeout=frameTimeout
+        self.lock=threading.Lock()
+        self.process_lock=threading.Lock()
+        self.stopping=threading.Event()
+        self.done=threading.Event()
+        self.latest=None
+        self.frames=0
+        self.lost=0
+        self.failure=None
+        self.stderr=bytearray()
+        self.threads=[]
+        try:
+            self.process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE,bufsize=0,shell=False,
+                                          creationflags=0x08000000 if sys.platform=="win32" else 0)
+        except OSError as error:
+            raise _tre_error(error,"TRE-E011")
+        try:
+            for name,target in (("errors",self._errors),("frames",self._reader),("watch",self._watch)):
+                worker=threading.Thread(target=target,name="tre-camera-"+name,daemon=True)
+                worker.start()
+                self.threads.append(worker)
+        except BaseException:
+            self.stop()
+            raise
+
+    def _set_failure(self,message):
+        with self.lock:
+            if self.failure is None:
+                self.failure=message
+
+    def _errors(self):
+        try:
+            while True:
+                data=self.process.stderr.read(1024)
+                if not data:
+                    return
+                with self.lock:
+                    remaining=max(0,4096-len(self.stderr))
+                    self.stderr.extend(data[:remaining])
+        except OSError:
+            pass
+
+    def _terminate(self):
+        import subprocess
+        self.stopping.set()
+        # Stop and watchdog can race; serialize all termination attempts.
+        with self.process_lock:
+            if self.process.poll() is None:
+                try:
+                    self.process.terminate()
+                except OSError:
+                    pass
+                try:
+                    self.process.wait(timeout=.75)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait(timeout=2.)
+
+    def _reader(self):
+        import subprocess
+        import time
+        w,h=self.size
+        try:
+            buffer=bytearray(w*h*4)
+            view=memoryview(buffer)
+            while not self.stopping.is_set():
+                offset=0
+                while offset<len(view) and not self.stopping.is_set():
+                    count=self.process.stdout.readinto(view[offset:])
+                    if not count:
+                        break
+                    offset+=count
+                if offset!=len(view) or self.stopping.is_set():
+                    break
+                frame=bytes(buffer)
+                with self.lock:
+                    if self.latest is not None:
+                        self.lost+=1
+                    self.latest=(w,h,frame)
+                    self.frames+=1
+                    self.last=time.monotonic()
+        except (OSError,ValueError) as error:
+            if not self.stopping.is_set():
+                self._set_failure("TRE camera pipe error: "+str(error))
+        except BaseException:
+            if not self.stopping.is_set():
+                self._set_failure("TRE camera frame reader failed")
+        finally:
+            try:
+                status=self.process.wait(timeout=1.)
+                if not self.stopping.is_set():
+                    if status!=0:
+                        self._set_failure("TRE camera capture exited with status "+str(status))
+                    elif not self.frames or time.monotonic()-self.started<self.maxSeconds-.5:
+                        self._set_failure("TRE camera stream ended early")
+            except subprocess.TimeoutExpired:
+                if not self.stopping.is_set():
+                    self._set_failure("TRE camera stream stopped returning frames")
+                try:
+                    self._terminate()
+                except (OSError,subprocess.TimeoutExpired):
+                    self._set_failure("TRE could not terminate camera process")
+            finally:
+                self.done.set()
+
+    def _watch(self):
+        import subprocess
+        import time
+        while not self.done.wait(.05):
+            if self.stopping.is_set():
+                return
+            now=time.monotonic()
+            with self.lock:
+                last=self.last
+                frames=self.frames
+            if now-self.started>=self.maxSeconds:
+                if not frames:
+                    self._set_failure("TRE camera produced no frames before its duration limit")
+            elif now-last>=self.timeout:
+                self._set_failure("TRE camera frame timeout")
+            else:
+                continue
+            try:
+                self._terminate()
+            except (OSError,subprocess.TimeoutExpired):
+                self._set_failure("TRE could not terminate camera process")
+            return
+
+    def running(self):
+        return not self.stopping.is_set() and self.process.poll() is None
+
+    def read(self):
+        with self.lock:
+            frame=self.latest
+            self.latest=None
+            failure=self.failure
+            reason=bytes(self.stderr)
+        if frame is None and failure:
+            details=reason.decode("utf-8",errors="replace").strip()
+            raise _tre_error(RuntimeError(failure+(": "+details if details else "")),"TRE-E003")
+        return frame
+
+    def error(self):
+        with self.lock:
+            if not self.failure:
+                return None
+            details=bytes(self.stderr).decode("utf-8",errors="replace").strip()
+            return self.failure+(": "+details if details else "")
+
+    def stop(self):
+        import subprocess
+        import threading
+        try:
+            self._terminate()
+            for worker in self.threads:
+                if worker is not threading.current_thread():
+                    worker.join(timeout=3.)
+                    if worker.is_alive():
+                        raise RuntimeError("TRE camera reader did not finish")
+            self.process.stdout.close()
+            self.process.stderr.close()
+        except (OSError,subprocess.TimeoutExpired,RuntimeError) as error:
+            raise _tre_error(RuntimeError("TRE camera cleanup failed: "+str(error)),"TRE-E003") from error
+
+
+import weakref as _camera_weakref
+_camera_inputs=_camera_weakref.WeakSet()
+
+
+class CameraInput:
+    """Explicit local video-only capture; at most one pending RGBA frame."""
+    def __init__(self,device,size=(640,480),fps=30,*,maxSeconds=60,frameTimeout=5):
+        _camera_device(device) # lexical/device-backend validation, no open
+        w,h=_media_dims(size,"camera size",2)
+        fps=_int_value(fps)
+        if not 16<=w<=1920 or not 16<=h<=1080 or not 1<=fps<=60:
+            raise _tre_error(ValueError("TRE camera output size is 16..1920 x 16..1080, fps 1..60"),"TRE-E002")
+        self._device=device
+        self._size=w,h
+        self._fps=fps
+        self._duration=_media_number(maxSeconds,"maxSeconds",1,300)
+        self._timeout=_media_number(frameTimeout,"frameTimeout",.25,30)
+        self._session=None
+        self._closed=False
+        _camera_inputs.add(self)
+
+    def _check(self):
+        if self._closed:
+            raise _tre_error(RuntimeError("TRE camera input is closed"),"TRE-E003")
+
+    def start(self):
+        """Explicitly open the selected capture device and begin reading."""
+        self._check()
+        if self.running():
+            raise _tre_error(RuntimeError("TRE camera input is already running"),"TRE-E003")
+        if self._session is not None:
+            self._session.stop()
+        # Bound aggregate active children, not just the memory of one camera.
+        if sum(1 for camera_input in tuple(_camera_inputs) if camera_input.running())>=4:
+            raise _tre_error(RuntimeError("TRE supports at most four simultaneous camera inputs"),"TRE-E003")
+        self._session=_CameraSession(_camera_command(self._device,self._size,self._fps,self._duration),
+                                     self._size,self._duration,self._timeout)
+
+    def read(self):
+        """Consume the newest complete (width,height,RGBA bytes) or None."""
+        self._check()
+        return self._session.read() if self._session is not None else None
+
+    def running(self):
+        return not self._closed and self._session is not None and self._session.running()
+
+    def format(self):
+        return self._size+(self._fps,)
+
+    def received(self):
+        if self._session is None:
+            return 0
+        with self._session.lock:
+            return self._session.frames
+
+    def dropped(self):
+        if self._session is None:
+            return 0
+        with self._session.lock:
+            return self._session.lost
+
+    def error(self):
+        return self._session.error() if self._session is not None else None
+
+    def stop(self):
+        """Stop the child process and retain the last completed frame."""
+        self._check()
+        if self._session is not None:
+            self._session.stop()
+
+    def close(self):
+        """Release the device/process and discard any pending frame."""
+        if not self._closed:
+            if self._session is not None:
+                self._session.stop()
+                self._session=None
+            self._closed=True
+
+    def __enter__(self):
+        self._check()
+        return self
+
+    def __exit__(self,*_):
+        self.close()
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+def openCameraInput(device,size=(640,480),fps=30,*,maxSeconds=60,frameTimeout=5):
+    """Configure one local camera. No capture starts until CameraInput.start()."""
+    return CameraInput(device,size,fps,maxSeconds=maxSeconds,frameTimeout=frameTimeout)
+
+
+def _close_camera_inputs():
+    import warnings
+    for camera_input in tuple(_camera_inputs):
+        try:
+            camera_input.close()
+        except Exception as error:
+            # Continue closing other devices even if a driver failed.
+            warnings.warn("TRE camera shutdown: "+str(error),RuntimeWarning)
+
+
+import atexit as _camera_atexit
+_camera_atexit.register(_close_camera_inputs)

@@ -1358,6 +1358,65 @@ with be.openProject("MyGame.tre") as project:
 
 All selected-directory regular files are packed in one portable archive; choose a clean project folder without private credentials or unrelated builds. Paths between assets are preserved. Opening verifies the archive and temporarily extracts it behind the API; it never executes scripts. Keep the handle open while the engine streams media. Save progress outside the temporary directory. See the [format specification and security limits](tools/PROJECT_FORMAT.md).
 
+## Volumes, reflections, liquid surfaces and deformation
+
+```python
+reflection = be.createRenderTarget(640,360)
+reflection.captureReflection((0,0,0), (0,0,1), draw_scene)
+water = be.createLiquidSurface(size=(12,12), grid=(65,65))
+water.splash(0,0, strength=2, radius=1)
+water.step(be.deltaTime())
+water.render()
+be.renderVolume((0,4,-10), size=(8,3,8), density=.5, noise=.7, steps=48)
+model.deformWave(.1, frequency=2, phase=45)
+```
+
+Reflection captures use actual mirrored camera geometry; render only objects on the reflected side, and map the texture with screen-aligned projection as needed. Volume integration stops at the scene depth and is rendered after opaque geometry and before HUD. Height-field waves are not full-fluid simulation; use `water.height(x,z)` for interactions. Static model deformation retains material and UVs, and `resetDeformation()` restores the pre-effect mesh. It rejects skinned/animated geometry and assigned LODs.
+
+## Per-voice audio effects
+
+```python
+voice = be.playSound(sound, loop=True)
+be.setSoundPitch(voice, 1.25)
+be.setSoundDistortion(voice, 0.35)
+```
+
+Pitch changes playback speed; it is not independent time stretching. Saturation is applied before spatial gain and pan. Reset either setting to its default (1.0 or 0.0) without restarting the sound. See [audio mixer effects](tools/AUDIO_EFFECTS.md).
+
+## Explicit local audio input
+
+```python
+devices = be.audioInputDevices()
+capture = be.openAudioInput(sampleRate=44100, channels=1, sampleWidth=2)
+try:
+    capture.start()  # only after the player explicitly enables recording
+    # During gameplay, drain capture.read() regularly to avoid overflow.
+    capture.stop()
+    pcm = capture.read()
+    if pcm:
+        be.saveWave("recorded.wav", pcm, sampleRate=44100, channels=1, sampleWidth=2)
+finally:
+    capture.close()
+```
+
+The engine opens paused and does not save/upload anything automatically. Device support and OS permissions vary; CI uses the synthetic SDL dummy driver, not a physical microphone. The bounded buffer drops new frames rather than overwriting older queued data; inspect `dropped()` and drain promptly.
+
+## Explicit local camera frames
+
+```python
+camera_input = be.openCameraInput("/dev/video0", (640,480), fps=30)
+try:
+    camera_input.start()  # only after player permission
+    frame = camera_input.read()
+    if frame is not None:
+        w,h,rgba = frame
+        texture = be.createImage(w,h,rgba)
+finally:
+    camera_input.close()
+```
+
+Linux uses an explicit V4L2 character-device path; Windows takes one local DirectShow video device name. Requires installed FFmpeg with the matching backend and OS camera permission. Maximum size 1920×1080, FPS 60, session 300 seconds and one pending frame. The engine does not access a camera until start, capture audio, record, upload, or stream automatically. Keep one handle alive as required; close it when finished. Tests use synthetic local FFmpeg frames; physical cameras remain unverified.
+
 ## Build
 
 Run `Build.sh` or `Build.ps1` inside `V0.30 (Hana)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.

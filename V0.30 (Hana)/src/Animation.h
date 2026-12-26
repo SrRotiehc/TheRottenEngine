@@ -55,6 +55,7 @@ struct Rig {
     std::vector<Clip> clips;
     unsigned find(const std::string& name) const;
 };
+enum class DeformMode { Wave, Twist, Bend };
 struct Frame {
     double time;
     std::optional<Vec> pos,rotation,scale;
@@ -62,7 +63,8 @@ struct Frame {
 class Player {
     Rig rig;
     MeshData base, output;
-    std::optional<MeshData> backup;
+    std::optional<MeshData> backup,deformationBase;
+    bool deformationCreatedBackup=false;
     std::vector<Pose> pose,from,offset;
     std::vector<Matrix> world;
     std::vector<unsigned> order,originalParents;
@@ -109,5 +111,8 @@ public:
     void setMesh(const std::vector<Vec>& positions,const std::vector<Triangle>& triangles,
                  const std::optional<std::vector<UV>>& uv);
     void resetMesh();
+    bool meshModified() const { return backup.has_value(); }
+    void applyDeformation(DeformMode mode,double amount,int axis,double frequency=1,double phase=0);
+    bool resetDeformation();
 };
 } // namespace blue::anim

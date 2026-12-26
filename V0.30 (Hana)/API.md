@@ -302,11 +302,63 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 
 See [project archive format and limits](tools/PROJECT_FORMAT.md).
 
+
+## Visual effects, waves, deformation and local audio input
+
+| Call | Behavior |
+| --- | --- |
+| <a name="rendertexture-capturereflection"></a>`RenderTexture.captureReflection(point, normal, draw, background=(0,0,0))` | Render the active camera reflected geometrically across a world-space plane, with corrected handedness. Callback controls which side geometry is drawn; no automatic plane clipping or projected material UV. Main and stored cameras unchanged. |
+| <a name="tre-rendervolume"></a>`tre.renderVolume(pos, size=(4,4,4), color=(255,255,255), *, density=.8, noise=.65, steps=48, offset=(0,0,0))` | Ray-march an axis-aligned ellipsoidal density field with procedural 3D noise, front-to-back absorption and approximate directional lighting; depth clips rays. Draw after opaque scene and before HUD, far-to-near among overlapping volumes. No cloud shadows or interacting scattering. |
+| <a name="tre-createliquidsurface"></a>`tre.createLiquidSurface(size=(10,10), grid=(33,33), pos=(0,0,0), *, waveSpeed=2, damping=.5, maxHeight=1, color=(50,130,180), opacity=.8, lit=True, texture=None)` | Create XZ height-field with fixed edges, deterministic waves and dynamically updated mesh normals, grid 3–129 per axis. Not volumetric fluid/CFD. |
+| <a name="liquidsurface-splash"></a>`LiquidSurface.splash(x, z, strength=1, radius=.5)` | Apply bounded localized velocity impulse using world XZ coordinates. |
+| <a name="liquidsurface-step"></a>`LiquidSurface.step(dt)` | Advance the liquid by explicit seconds [0,1] with fixed 120Hz and bounded CFL subdivisions. |
+| <a name="liquidsurface-height"></a>`LiquidSurface.height(x, z)` | Sample world Y of rendered triangular surface at XZ, or None outside. |
+| <a name="liquidsurface-energy"></a>`LiquidSurface.energy()` | Read approximate wave energy diagnostic. |
+| <a name="liquidsurface-reset"></a>`LiquidSurface.reset()` | Reset surface displacement and velocity to zero. |
+| <a name="liquidsurface-render"></a>`LiquidSurface.render()` | Render updated liquid surface; does not step simulation automatically. |
+| <a name="liquidsurface-unload"></a>`LiquidSurface.unload()` | Release GPU model and surface resources. |
+| <a name="model-deformwave"></a>`Model.deformWave(amplitude, frequency=1, phase=0, axis="x")` | Sine-wave displaced static local mesh with analytic normals, evaluated from pre-effect baseline; frequency cycles per local unit, phase degrees. Axis displacement follows x→y→z→x. |
+| <a name="model-deformtwist"></a>`Model.deformTwist(degreesPerUnit, axis="y")` | Twist cross-sections of static local mesh from baseline; preserve UVs/materials and update automatic collider bounds. |
+| <a name="model-deformbend"></a>`Model.deformBend(degreesPerUnit, axis="y")` | Bend static local mesh along axis toward negative next axis; reject folded/invalid bend. |
+| <a name="model-resetdeformation"></a>`Model.resetDeformation()` | Restore pre-effect mesh, preserving earlier manual edits. No effect on original resetMesh semantics. |
+| <a name="tre-audioinputdevices"></a>`tre.audioInputDevices()` | List local SDL audio-input names. Empty enumeration may still permit a system default. Does not record. |
+| <a name="tre-openaudioinput"></a>`tre.openAudioInput(device=None, *, sampleRate=44100, channels=1, sampleWidth=2, bufferSeconds=5)` | Open a bounded local PCM capture device paused; caller must explicitly start it. Mono/stereo unsigned 8 or signed LE16/32 bit, 8–192k Hz, .05–30s, max 64 MiB. |
+| <a name="audioinput-start"></a>`AudioInput.start(clear=True)` | Explicitly start recording, optionally clear existing queued samples and overflow count. |
+| <a name="audioinput-stop"></a>`AudioInput.stop()` | Pause capture and preserve queued data. |
+| <a name="audioinput-running"></a>`AudioInput.running()` | Return whether capture currently runs. |
+| <a name="audioinput-format"></a>`AudioInput.format()` | Return (sampleRate, channels, sampleWidth) for actual PCM format. |
+| <a name="audioinput-available"></a>`AudioInput.available()` | Number of queued complete frames. |
+| <a name="audioinput-dropped"></a>`AudioInput.dropped()` | Count of dropped incoming frames when bounded ring is full. |
+| <a name="audioinput-read"></a>`AudioInput.read(maxFrames=None)` | Drain oldest complete PCM frames as bytes, optionally limited; compatible with saveWave. |
+| <a name="audioinput-clear"></a>`AudioInput.clear()` | Clear queue and dropped-frame counter. |
+| <a name="audioinput-close"></a>`AudioInput.close()` | Stop, discard data and release local device; idempotent. |
+| <a name="tre-setsoundpitch"></a>`tre.setSoundPitch(playback, pitch=1.0)` | Change pitch and playback speed of one current/paused voice (0.25–4) without restarting; fractional source position preserved. No time-stretch or seek. |
+| <a name="tre-setsounddistortion"></a>`tre.setSoundDistortion(playback, amount=0.0)` | Per-voice soft saturation (0–1) before spatial pan and gain, ramped over the mixer callback. Defaults preserve legacy audio path. |
+| <a name="tre-opencamerainput"></a>`tre.openCameraInput(device, size=(640,480), fps=30, *, maxSeconds=60, frameTimeout=5)` | Create unstarted capture handle for caller-selected local V4L2 /dev/videoN (Linux) or one explicit DirectShow video name (Windows) using installed FFmpeg. No automatic camera access, audio or recording. Bounded duration, resolution and frame timeout. |
+| <a name="camerainput-start"></a>`CameraInput.start()` | Explicitly open device and begin bounded frame capture after player approval. |
+| <a name="camerainput-read"></a>`CameraInput.read()` | Consume latest (width,height,RGBA bytes) or None; raises diagnostic on failed capture. |
+| <a name="camerainput-running"></a>`CameraInput.running()` | Return whether the local capture currently runs. |
+| <a name="camerainput-format"></a>`CameraInput.format()` | Return requested output (width,height,fps). |
+| <a name="camerainput-received"></a>`CameraInput.received()` | Count complete frames received. |
+| <a name="camerainput-dropped"></a>`CameraInput.dropped()` | Count overwritten pending frames. |
+| <a name="camerainput-error"></a>`CameraInput.error()` | Return capture diagnostic or None. |
+| <a name="camerainput-stop"></a>`CameraInput.stop()` | Stop and reap FFmpeg process, retaining latest completed frame. |
+| <a name="camerainput-close"></a>`CameraInput.close()` | Stop, discard pending frame and release; idempotent. |
+
 ## Alphabetical index
 
 - [AssetTask.ready](#assettask-ready)
 - [AssetTask.result](#assettask-result)
 - [Atlas.sprite](#atlas-sprite)
+- [AudioInput.available](#audioinput-available)
+- [AudioInput.clear](#audioinput-clear)
+- [AudioInput.close](#audioinput-close)
+- [AudioInput.dropped](#audioinput-dropped)
+- [AudioInput.format](#audioinput-format)
+- [AudioInput.read](#audioinput-read)
+- [AudioInput.running](#audioinput-running)
+- [AudioInput.start](#audioinput-start)
+- [AudioInput.stop](#audioinput-stop)
 - [Camera.axes](#camera-axes)
 - [Camera.distanceTo](#camera-distanceto)
 - [Camera.forward](#camera-forward)
@@ -317,6 +369,15 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [Camera.shake](#camera-shake)
 - [Camera.up](#camera-up)
 - [Camera.worldToScreen](#camera-worldtoscreen)
+- [CameraInput.close](#camerainput-close)
+- [CameraInput.dropped](#camerainput-dropped)
+- [CameraInput.error](#camerainput-error)
+- [CameraInput.format](#camerainput-format)
+- [CameraInput.read](#camerainput-read)
+- [CameraInput.received](#camerainput-received)
+- [CameraInput.running](#camerainput-running)
+- [CameraInput.start](#camerainput-start)
+- [CameraInput.stop](#camerainput-stop)
 - [FrameRecorder.append](#framerecorder-append)
 - [FrameRecorder.cancel](#framerecorder-cancel)
 - [FrameRecorder.finish](#framerecorder-finish)
@@ -333,6 +394,13 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [HudGroup.move](#hudgroup-move)
 - [HudGroup.render](#hudgroup-render)
 - [HudGroup.shake](#hudgroup-shake)
+- [LiquidSurface.energy](#liquidsurface-energy)
+- [LiquidSurface.height](#liquidsurface-height)
+- [LiquidSurface.render](#liquidsurface-render)
+- [LiquidSurface.reset](#liquidsurface-reset)
+- [LiquidSurface.splash](#liquidsurface-splash)
+- [LiquidSurface.step](#liquidsurface-step)
+- [LiquidSurface.unload](#liquidsurface-unload)
 - [Model.addLOD](#model-addlod)
 - [Model.airDrag](#model-airdrag)
 - [Model.alphaMode](#model-alphamode)
@@ -341,6 +409,9 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [Model.collisionLayer](#model-collisionlayer)
 - [Model.collisionMask](#model-collisionmask)
 - [Model.crouch](#model-crouch)
+- [Model.deformBend](#model-deformbend)
+- [Model.deformTwist](#model-deformtwist)
+- [Model.deformWave](#model-deformwave)
 - [Model.exportOBJ](#model-exportobj)
 - [Model.extractTriangles](#model-extracttriangles)
 - [Model.group](#model-group)
@@ -361,6 +432,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [Model.removeLight](#model-removelight)
 - [Model.renderDistance](#model-renderdistance)
 - [Model.replaceMesh](#model-replacemesh)
+- [Model.resetDeformation](#model-resetdeformation)
 - [Model.reshapeSphere](#model-reshapesphere)
 - [Model.shadowDistance](#model-shadowdistance)
 - [Model.shadowQuality](#model-shadowquality)
@@ -408,6 +480,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [RenderCamera.rotation](#rendercamera-rotation)
 - [RenderTexture.camera](#rendertexture-camera)
 - [RenderTexture.capture](#rendertexture-capture)
+- [RenderTexture.captureReflection](#rendertexture-capturereflection)
 - [RenderTexture.resize](#rendertexture-resize)
 - [SpriteAnimation.fps](#spriteanimation-fps)
 - [SpriteAnimation.frame](#spriteanimation-frame)
@@ -428,6 +501,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [TextureSource.textureFormat](#source-textureformat)
 - [Timer.cancel](#timer-cancel)
 - [tre.atlas](#tre-atlas)
+- [tre.audioInputDevices](#tre-audioinputdevices)
 - [tre.bugReport](#tre-bugreport)
 - [tre.cacheStats](#tre-cachestats)
 - [tre.captureFrame](#tre-captureframe)
@@ -441,6 +515,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.controllerSensorData](#tre-controllersensordata)
 - [tre.controllerSensors](#tre-controllersensors)
 - [tre.createImage](#tre-createimage)
+- [tre.createLiquidSurface](#tre-createliquidsurface)
 - [tre.createParticles](#tre-createparticles)
 - [tre.createRandom](#tre-createrandom)
 - [tre.createRenderTarget](#tre-createrendertarget)
@@ -461,6 +536,8 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.loadText3D](#tre-loadtext3d)
 - [tre.loadTexture](#tre-loadtexture)
 - [tre.noise2D](#tre-noise2d)
+- [tre.openAudioInput](#tre-openaudioinput)
+- [tre.openCameraInput](#tre-opencamerainput)
 - [tre.openProject](#tre-openproject)
 - [tre.overlapBox](#tre-overlapbox)
 - [tre.overlapCone](#tre-overlapcone)
@@ -474,6 +551,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.rebaseOrigin](#tre-rebaseorigin)
 - [tre.recordVideo](#tre-recordvideo)
 - [tre.remap](#tre-remap)
+- [tre.renderVolume](#tre-rendervolume)
 - [tre.restartScene](#tre-restartscene)
 - [tre.saveGame](#tre-savegame)
 - [tre.saveImage](#tre-saveimage)
@@ -484,6 +562,8 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.setMaterialSorting](#tre-setmaterialsorting)
 - [tre.setScene](#tre-setscene)
 - [tre.setSensor](#tre-setsensor)
+- [tre.setSoundDistortion](#tre-setsounddistortion)
+- [tre.setSoundPitch](#tre-setsoundpitch)
 - [tre.setWind2D](#tre-setwind2d)
 - [tre.setWind](#tre-setwind)
 - [tre.smoothstep](#tre-smoothstep)

@@ -33,6 +33,7 @@ namespace py = nanobind;
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_opengl.h>
 #include "src/InputDevices.h"
+#include "src/AudioInput.h"
 #include <iostream>
 #include <string>
 #include <tuple>
@@ -115,6 +116,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(BlendFunc) \
     X(Clear) \
     X(ClearColor) \
+    X(CopyTexSubImage2D) \
     X(DeleteTextures) \
     X(DepthFunc) \
     X(DepthMask) \
@@ -175,6 +177,7 @@ void loadGLFunctions(){
 #define glBlendFunc ::gl.CoreBlendFunc
 #define glClear ::gl.CoreClear
 #define glClearColor ::gl.CoreClearColor
+#define glCopyTexSubImage2D ::gl.CoreCopyTexSubImage2D
 #define glDeleteTextures ::gl.CoreDeleteTextures
 #define glDepthFunc ::gl.CoreDepthFunc
 #define glDepthMask ::gl.CoreDepthMask
@@ -1881,6 +1884,7 @@ float scaleFactor(float s){
 
 //A model that python holds. Its texture is freed when python releases it or when the engine quits
 phys::World physicsWorld;
+std::uint64_t nextModelQueryOrder=0;
 bool physicsAuto=true, physicsStepped=false;
 
 // Only static geometry needs a one-time readback, on its first edit or clip.
@@ -1937,6 +1941,7 @@ class Model:public std::enable_shared_from_this<Model>{
 public:
     std::optional<ObjectLight> lamp;
     bool registered=false;
+    std::uint64_t queryOrder=0;
     std::weak_ptr<ModelGroup> owner;
     Model_set data;
     std::optional<Attachment> link;
@@ -2048,7 +2053,7 @@ public:
         return *player;
     }
     phys::Bounds bounds() const {
-        if(sphereOptions && sphereOptions->full()){
+        if(sphereOptions && sphereOptions->full() && (!player || !player->meshModified())){
             double d=sphereOptions->radius*2;
             return {{},{d,d,d}};
         }
@@ -2173,6 +2178,7 @@ public:
         bool sphere=collider=="sphere" || (collider=="auto" && sphereMesh);
         auto next=std::make_unique<phys::Body>(data,bounds,type,sphere,mass,gravity,friction,restitution,sensor);
         next->capsule=collider=="capsule";
+        next->queryOwner=this;next->queryOrder=queryOrder;
         (void)phys::Shape(*next);
         physicsWorld.attach(*next);
         autoSize=!size;
@@ -2442,6 +2448,7 @@ void requireGL(){
 
 #include "src/CameraPass.h"
 #include "src/Offscreen.h"
+#include "src/Volume.h"
 
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
 void applyProjection(){
@@ -2690,6 +2697,7 @@ void engineQuit(){
     g_camera.zoom=1;
     effects::shutdown();
     releaseAlphaCaptureProgram();
+    volume::shutdown();
     scene.clear();
     for(auto& layer:layers)layer.clear();
     metrics::clock.shutdown(); ++metrics::epoch;
@@ -2724,6 +2732,7 @@ void engineQuit(){
     hudShaders.clear();
     for (auto* item:canvases) item->unload();
     spatial::active.reset();
+    blue::audioInput::shutdown();
     blue::audio::shutdown();
     hudPhysics::reset();
     g_hudsPruneAt=64;
@@ -3124,6 +3133,7 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
         for (auto& batch:material.batches) batch.normalMap=material.textures.back();
     }
     forgetReleasedModels();
+    md->queryOrder=nextModelQueryOrder++;
     g_models.push_back(md);
     return md;
 }
@@ -3148,12 +3158,14 @@ std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<
     data.mesh=uploadModelMesh(font->extrude(text,depth),"3D text");
     data.material->batches.push_back({0,static_cast<std::uint32_t>(data.mesh->indexCount),0,{1,1,1,1}});
     forgetReleasedModels();
+    md->queryOrder=nextModelQueryOrder++;
     g_models.push_back(md);
     return md;
 }
 
 #include "src/GeometrySwap.h"
 #include "src/MeshEditBinding.h"
+#include "src/MeshDeformBinding.h"
 
 // Independent transforms and animation clocks. Static geometry and textures
 // stay shared. syncPose() already makes vertex buffers private on first edit.
@@ -3175,6 +3187,7 @@ std::shared_ptr<Model> copyModel(const Model& original,const Model_set& state,st
     }
     if(!copy->registered){
         forgetReleasedModels();
+        copy->queryOrder=nextModelQueryOrder++;
         g_models.push_back(copy);
         copy->registered=true;
     }
@@ -3230,6 +3243,7 @@ std::uint64_t simulationFrame=1;
 #include "src/RenderControls.h"
 #include "src/LightBinding.h"
 #include "src/MaterialBinding.h"
+#include "src/LiquidSurface.h"
 void resetGroups() { clips2D.clear(); rules.clear(); listeners.clear(); staticSets.clear(); emitters.clear(); defaultCast=true; defaultAlpha.reset(); sortMaterials=false; }
 
 // Validate both parameters before committing either one.
@@ -3383,6 +3397,7 @@ NB_MODULE(tre,m){
     m.def("stop", []() { requireWindowView("stop()"); frame.stopped = true; });
     m.def("running", []() { return g_glAlive && !frame.stopped; });
     bindParticles(m);
+    bindLiquid(m);
     bindQueries(m);
     m.def("pause",[](bool on){paused=on;frame.delta=on?0:rawDelta*timeScale;},py::arg("on")=true);
     m.def("isPaused",[](){return paused;});
@@ -3470,8 +3485,13 @@ NB_MODULE(tre,m){
           "Retarget one playing or paused sound. None restores normal stereo.");
     bindSoundControls<audio::Sound>(m);
     bindSoundControls<audio::Playback>(m);
+    m.def("setSoundPitch",&audio::setSoundPitch,py::arg("playback"),py::arg("pitch")=1.0,
+          "Change one voice's playback speed/pitch (0.25..4) without restarting.");
+    m.def("setSoundDistortion",&audio::setSoundDistortion,py::arg("playback"),py::arg("amount")=0.0,
+          "Apply per-voice soft saturation (0..1) before spatial pan and volume.");
     m.def("stopAllSounds", &audio::stopAllSounds);
     m.def("setMasterVolume", &audio::setMasterVolume, py::arg("volume"));
+    blue::audioInput::bind(m);
     m.def("getMasterVolume", &audio::getMasterVolume);
 
     // Low-level entry points kept for existing games.
@@ -3502,6 +3522,10 @@ NB_MODULE(tre,m){
         finishLayers();
         effects::finish();
     });
+    m.def("renderVolume",&volume::draw,py::arg("pos"),py::arg("size")=phys::Vec{4,4,4},
+        py::arg("color")=Color{255,255,255},py::kw_only(),py::arg("density")=.8f,
+        py::arg("noise")=.65f,py::arg("steps")=48,py::arg("offset")=phys::Vec{0,0,0},
+        "Ray-march a bounded cloud after opaque geometry and before HUD.");
     m.def("setInstancing",[](bool on){
         requireGL();
         if (on!=instancing) { flushScene(); instancing=on; }
@@ -3764,6 +3788,7 @@ NB_MODULE(tre,m){
     bindLights(modelClass);
     bindMaterials(modelClass);
     bindMeshEdit(modelClass);
+    bindMeshDeform(modelClass);
     modelClass.def("replaceMesh",&replaceModelMesh,py::arg("source"),py::arg("keepMaterial")=true,
         "Share static geometry from a loaded model, retaining the receiving object and physics.");
     modelClass.def("reshapeSphere",[](Model& model,std::optional<double> radius,std::optional<int> segments,

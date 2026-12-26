@@ -1,4 +1,5 @@
 #pragma once
+#include "ReflectionMath.h"
 // A render view and a distinct completed image. Never sample the color
 // attachment being drawn into, even if the callback uses its own TextureSource.
 // Transparent HUD targets accumulate premultiplied RGB + source-over alpha.
@@ -129,7 +130,7 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
         width=w;height=h;
         camera.dirty=true;
     }
-    void publishView(bool transparent){
+    void publishView(bool transparent,bool flipX){
         // Queued submissions retain LiveFrame snapshots. They have normally
         // already been flushed here; allocate a fresh image if one survives.
         RenderTarget replacement;
@@ -144,7 +145,7 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
                 gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,dest.fbo);
                 // Engine asset images store their first row at the lowest texture Y.
                 // Invert the FBO image once on the GPU so HUD/Model UVs stay unchanged.
-                gl.BlitFramebuffer(0,0,w_x,w_y,0,w_y,w_x,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+                gl.BlitFramebuffer(0,0,w_x,w_y,flipX?w_x:0,w_y,flipX?0:w_x,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);
             }
             gl.BindFramebuffer(GL_FRAMEBUFFER,sceneTarget.fbo);
             if(glGetError()!=GL_NO_ERROR)
@@ -161,7 +162,7 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
         }
         image->revision=++nextRevision;
     }
-    void capture(py::handle draw,Color background,bool transparent){
+    void captureView(py::handle draw,Color background,bool transparent,const Camera* alternate,bool flipX){
         checkTextureThread();
         check();
         requireWindowView("RenderTexture.capture()");
@@ -184,7 +185,7 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
         offscreenCaptureActive=true;
         offscreenAlphaCapture=transparent;
         offscreenSavedCamera=&savedCamera;
-        g_camera=camera;
+        g_camera=alternate?*alternate:camera;
         g_camera.dirty=true;
         g_windowColor=background;
         cameraShake={};
@@ -236,13 +237,42 @@ struct RenderTexture:Canvas,std::enable_shared_from_this<RenderTexture> {
             clearFrame();
             finishLayers();
             effects::finish();
-            publishView(transparent);
-            camera=g_camera;
+            publishView(transparent,flipX);
+            if(!alternate)camera=g_camera;
         }catch(...){
             restore();
             throw;
         }
         restore();
+    }
+    void capture(py::handle draw,Color background,bool transparent){
+        captureView(draw,background,transparent,nullptr,false);
+    }
+    void captureReflection(phys::Vec point,phys::Vec normal,py::handle draw,Color background){
+        checkTextureThread();
+        check();
+        requireWindowView("RenderTexture.captureReflection()");
+        g_camera.follow();
+        Camera mirrored=g_camera;
+        // Match the real view: camera shake is a rendered camera translation.
+        mirrored.pos[0]+=cameraShake[0];
+        mirrored.pos[1]+=cameraShake[1];
+        blue::reflection::Plane mirror(point,normal);
+        if(std::abs(mirror.distance(mirrored.pos))<=1e-9)
+            throw py::value_error("TRE reflection camera must not lie on the mirror plane.");
+        mirrored.pos=mirror.reflectPoint(mirrored.pos);
+        Camera::Angles angles{mirrored.yaw,mirrored.pitch,mirrored.roll};
+        auto orientation=Camera::orientation(mirror.cameraBasis(Camera::basis(angles)),angles);
+        mirrored.yaw=orientation[0];
+        mirrored.pitch=orientation[1];
+        mirrored.roll=orientation[2];
+        mirrored.freeRotation=true;
+        mirrored.link.reset();
+        mirrored.effects=camera.effects; // independent target effects; no double application of the main view filter
+        mirrored.dirty=true;
+        // Alternate cameras never write back to the target's ordinary saved
+        // camera, even if callback logic changes tre.camera.
+        captureView(draw,background,false,&mirrored,true);
     }
 };
 template<class F> void eachOffscreenCamera(F&& apply){
@@ -323,6 +353,9 @@ void bindOffscreen(py::module_& m){
             return RenderCamera{target.shared_from_this()};
         }, "Return a persistent camera handle. Use tre.camera inside capture callbacks.")
         .def("capture",&RenderTexture::capture,py::arg("draw"),py::arg("background")=Color{0,0,0},py::arg("transparent")=false)
+        .def("captureReflection",&RenderTexture::captureReflection,py::arg("point"),py::arg("normal"),py::arg("draw"),
+            py::arg("background")=Color{0,0,0},
+            "Capture the active camera reflected across a world plane. Open scene callback controls clipping; use screen-aligned UV mapping.")
         .def("resize",&RenderTexture::resize,py::arg("width"),py::arg("height"));
     m.def("createRenderTarget",[](int width,int height){
         checkTextureThread();
