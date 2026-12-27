@@ -379,6 +379,17 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 | <a name="appstorage-space"></a>`AppStorage.space()` | Root filesystem total/free bytes and configured maxBytes/maxEntries. |
 | <a name="tre-systeminfo"></a>`tre.systemInfo()` | Local non-identifying platform/CPU/RAM/Python resource facts and current TRE graphics/display capabilities; unavailable values None. No identifiers, raw environment, networking or telemetry. |
 
+## Compatibility
+
+The default remains strict. Select a profile before opening the primary window. Explicit GPU choices take priority. See the [distribution guide](tools/COMPATIBILITY.md) for packaging and device tests.
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-setcompatibility"></a>`tre.setCompatibility(profile="auto", *, mesa=None, silent=True)` | Choose auto, legacy, mobile or modern. None disables the policy for future starts. Linux accepts mesa=True for system Mesa. Windows accepts an absolute path to a trusted opengl32.dll. Without that opt-in only native choices are attempted. silent permits an inert playback when audio output fails. |
+| <a name="tre-capabilities"></a>`tre.capabilities()` | Return the requested and effective profile, real driver and GL report, GPU skinning state, desktop GPU tracing availability, shadow size, silent output state, Android media availability and startup retry details. Before start the graphics report is None. |
+| <a name="tre-safearea"></a>`tre.safeArea()` | Return (left, top, width, height) in top-left render pixels, including letterbox and Android cutout adjustments. Query again after orientation or resolution changes. |
+| <a name="tre-androidmedia"></a>`tre.androidMedia(action="status", path=None)` | Request video from a local app-private file, photo via the system camera, stop video or poll status. A completed camera preview returns photo: followed by a JPEG path in saves. Requests are asynchronous. Desktop status returns unavailable. |
+
 ## Performance controls
 
 Set display and lighting controls before submitting a frame. Display settings belong to the selected window. Cache budgets and the CPU ray worker setting are process-wide. A cache budget limits the retained entries, excluding objects still held by your game. A value of zero disables retention for that cache.
@@ -565,11 +576,13 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [SurfaceTransition.toWorld](#surfacetransition-toworld)
 - [TextureSource.textureFormat](#source-textureformat)
 - [Timer.cancel](#timer-cancel)
+- [tre.androidMedia](#tre-androidmedia)
 - [tre.appDirectory](#tre-appdirectory)
 - [tre.atlas](#tre-atlas)
 - [tre.audioInputDevices](#tre-audioinputdevices)
 - [tre.bugReport](#tre-bugreport)
 - [tre.cacheStats](#tre-cachestats)
+- [tre.capabilities](#tre-capabilities)
 - [tre.captureFrame](#tre-captureframe)
 - [tre.clamp](#tre-clamp)
 - [tre.clearCache](#tre-clearcache)
@@ -627,12 +640,14 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.remap](#tre-remap)
 - [tre.renderVolume](#tre-rendervolume)
 - [tre.restartScene](#tre-restartscene)
+- [tre.safeArea](#tre-safearea)
 - [tre.saveGame](#tre-savegame)
 - [tre.saveImage](#tre-saveimage)
 - [tre.saveWave](#tre-savewave)
 - [tre.screenshot](#tre-screenshot)
 - [tre.sensorData](#tre-sensordata)
 - [tre.setControllerSensor](#tre-setcontrollersensor)
+- [tre.setCompatibility](#tre-setcompatibility)
 - [tre.setDynamicResolution](#tre-setdynamicresolution)
 - [tre.setFrameInterpolation](#tre-setframeinterpolation)
 - [tre.setLightCulling](#tre-setlightculling)

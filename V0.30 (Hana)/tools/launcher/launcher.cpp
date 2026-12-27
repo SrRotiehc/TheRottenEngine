@@ -121,6 +121,20 @@ int wmain(int argc,wchar_t** argv) {
             std::wcerr<<L"TRE launcher: missing runtime/python.exe, launch.py, or app directory beside this executable.\n";
             return 2;
         }
+        // Check prerequisites before a missing CRT can stop python.exe
+        // itself. Never search the working directory or modify the OS.
+        std::array<wchar_t,32768> system{};
+        auto length=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));
+        if(!file(app/L"SDL2.dll")){
+            std::wcerr<<L"TRE launcher: missing app/SDL2.dll. Re-extract this package.\n";
+            return 2;
+        }
+        for(const auto* dll:{L"msvcp140.dll",L"msvcp140_2.dll",L"vcruntime140.dll",L"vcruntime140_1.dll"}){
+            if(file(runtime.parent_path()/dll) || file(app/dll) ||
+               (length && length<system.size() && file(fs::path(system.data())/dll)))continue;
+            std::wcerr<<L"TRE launcher: missing "<<dll<<L". Install the matching Microsoft Visual C++ v14 Redistributable.\n";
+            return 2;
+        }
         std::wstring command=quote(runtime.native())+L" -I "+quote(launcher.native());
         for (int i=1;i<argc;++i) {
             command+=L' ';

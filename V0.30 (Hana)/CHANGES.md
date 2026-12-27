@@ -2,6 +2,13 @@
 
 Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows%29/README.md). See the [guide](README.md), [new API](API.md) and [base reference](../API.md).
 
+## Compatibility update
+
+- Add opt-in startup profiles, capabilities, safe areas and Android media requests.
+- Supply native ARM64 targets and glibc 2.28 build tooling. Support SDL 2.0.16 for normal windows and reserve the newer hint API for explicit offscreen selection.
+- Check assets before export. Support a relocatable Linux runtime, flexible CPython selection and app-local Windows CRT files.
+- Build dual-ABI APK or AAB with alternate GLES profiles and recover lost Android contexts by restarting the process. Games must save and reload their own checkpoints.
+
 ## Performance update
 
 - Local lights use camera clipping, influence-based selection and tiled masks. Select up to 32 lights.

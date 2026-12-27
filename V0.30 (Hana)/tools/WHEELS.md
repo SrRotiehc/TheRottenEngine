@@ -1,9 +1,11 @@
 # Local binary wheels and PyPI feasibility (Hana)
 
-**Recommendation:** wheels are worthwhile for distributing the engine to Python
-developers, but do not publish the current Linux binaries as manylinux. First
-prove distribution compatibility. Keep the existing Compilations and desktop
-game bundle workflow for portable games played by non-developers.
+The Hana portable workflow builds separate Linux x86_64 and AArch64 wheels
+in manylinux_2_28 containers. It uses auditwheel to include SDL2 and runs
+rendering tests from isolated installations with system GL dispatch. Use
+artifacts from a successful run. Local builds with the commands below
+retain platform-specific tags. See [deployment guidance](COMPATIBILITY.md)
+for player packages, runtime dependencies and supported targets.
 
 The distribution name in this *local prototype* is `TheRottenEngine` (wheel
 normalization: `therottenengine`), while a game still uses `import tre as be`.
@@ -42,7 +44,9 @@ compile an extension or magically convert Python versions.
 | `tre.cp311-win_amd64.pyd` | `cp311-cp311-win_amd64` | CPython 3.11 x64 |
 | `tre.pyd` | `cp312-abi3-win_amd64` | CPython 3.12–3.15 x64 |
 
-Standard GIL-enabled CPython only; not ARM, 32-bit, free-threaded Python,
+Use `--arch arm64 --compilations Compilations/arm64` for the ARM64
+equivalents tagged with `linux_aarch64` or `win_arm64`. Standard GIL-enabled
+64-bit CPython is required. These wheels exclude free-threaded Python,
 PyPy, macOS, Android, or WebAssembly. The metadata restricts the tested Python
 range. ABI tags derive from the verified CI artifact convention: the tool
 does not prove ABI stability for arbitrary caller-supplied binaries.
@@ -55,14 +59,14 @@ rules include the extension's own folder
 ([CPython documentation](https://docs.python.org/3/whatsnew/3.8.html)).
 The wheel retains the original license and third-party notices under the
 dist-info licenses directory, validates SHA256SUMS against the supplied
-binary files, checks ELF/PE x86-64 headers and actual PE Python/SDL imports,
+binary files, checks ELF/PE x64 or ARM64 headers and actual PE Python/SDL imports,
 and generates standards-compliant METADATA, WHEEL and RECORD. The caller's
 revision and original binary hashes are recorded; they are integrity/provenance
 metadata, not a signed attestation. Deterministic layout and standard ZIP
 compression allow reproduction with the same input and compression version.
 No packages are fetched and no existing wheel is overwritten.
 
-## Compatibility limits and proof
+## Historical prototype measurements
 
 Linux prototype: M3 source candidate
 `62411ff49b5aee9b787bbb8418a440136aad6941` compiled artifact, not a new Hana
@@ -111,14 +115,10 @@ installation, uses an actual engine window/render smoke, and verifies uninstall.
 1. Establish an available distribution name owned by the maintainer and configure
    approved Trusted Publishing with versioned, tagged releases. Do not squat on
    existing `tre` or publish a development artifact as final.
-2. Build Linux wheels in a genuine manylinux image targeting a deliberate
-   supported glibc baseline; run `auditwheel show` and validate any repair and
-   redistribution before assigning a manylinux tag. Existing `linux_x86_64`
-   is a local platform tag, not evidence of manylinux compliance. SDL2 is an
-   external shared dependency; resolve its policy/redistribution deliberately.
-   Keep native system GPU driver/GL dispatch compatibility and don't blindly
-   bundle a graphics driver. Auditwheel wasn't installed in the local smoke
-   environment, so no manylinux claim was made.
+2. Review the portable job's auditwheel results, bundled SDL2 notices and
+   graphics dependencies for each release. Keep host graphics drivers and
+   dispatch libraries outside wheels. Local platform tags alone do not
+   establish compatibility with manylinux.
 3. Test installation of wheels, not merely raw extensions, on clean supported
    Linux and Windows systems and every supported CPython version; include
    representative driver/runtime and missing-dependency tests. Check ABI

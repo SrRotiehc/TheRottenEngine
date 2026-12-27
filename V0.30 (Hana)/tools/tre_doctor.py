@@ -6,7 +6,6 @@ import os
 import platform
 import re
 import shutil
-import struct
 import sys
 import sysconfig
 import unicodedata
@@ -22,7 +21,6 @@ EXTENSIONS = {".jpg",".png",".bmp",".webp",".obj",".dds",".ktx",".ktx2",".tga","
               ".fbx",".3ds",".stl",".ply",".dae",".tre",".mov",".webm",".avi",".csv"}
 
 def host(engine=None):
-    import ctypes
     from ctypes.util import find_library
     report={"os":platform.system(),"arch":platform.machine(),"version":platform.release(),
             "python":platform.python_version(),"issues":[],"warnings":[],
@@ -45,6 +43,9 @@ def host(engine=None):
                 raw=binary.read_bytes()
                 if raw[:6]!=b"\x7fELF\x02\x01" or int.from_bytes(raw[18:20],"little")!=(183 if arch in ("arm64","aarch64") else 62):
                     issues.append("Wrong module architecture")
+                for soname in (b"libOpenGL.so.0",b"libGLX.so.0"):
+                    if soname+b"\0" in raw and not find_library(soname[3:].split(b".")[0].decode()):
+                        issues.append("Missing "+soname.decode())
                 tags=[tuple(map(int,v.split(b"."))) for v in re.findall(rb"\bGLIBC_([0-9]+\.[0-9]+(?:\.[0-9]+)?)\x00",raw)]
                 if tags:
                     report["glibcRequired"]=".".join(map(str,max(tags)))

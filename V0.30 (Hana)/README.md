@@ -81,12 +81,14 @@ A reusable scene stores static geometry. Recreate it to include moved or edited 
 
 Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Copy the matching files from [Compilations](Compilations/) beside your game script. Check them against [SHA256SUMS](Compilations/SHA256SUMS). Keep their filenames.
 
+For **Windows ARM64 and Linux AArch64** select `Compilations/arm64` as a complete set. Avoid mixing it with the x64 files below. See [compatibility profiles, native dependencies and deployment](tools/COMPATIBILITY.md).
+
 | CPython | Windows x64 | Linux x86_64 |
 | --- | --- | --- |
 | 3.11 | `tre.cp311-win_amd64.pyd` and `SDL2.dll` | `tre.cpython-311-x86_64-linux-gnu.so` |
 | 3.12 through 3.15 | `tre.pyd` and `SDL2.dll` | `tre.abi3.so` |
 
-Windows requires the Microsoft Visual C++ x64 runtime. Linux requires SDL2 2.0.16 or newer and zlib. The packaged modules need no Python packages at runtime. Video playback uses FFmpeg and FFprobe on PATH. [Media](#video-and-animated-images) · [Text](#editable-text) · [2D physics](#2d-physics) · [Windows](#multiple-windows) · [Attachments](#attach-a-model-to-an-angle). Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine; Mesa itself is not bundled. See [Choosing the GPU](#choosing-the-gpu-and-measuring-frame-time).
+Windows requires the Microsoft Visual C++ runtime matching the target architecture. Linux requires SDL2 2.0.16 or newer, zlib, the GL/GLX dispatch libraries and compatible glibc and C++ runtimes. Explicit offscreen driver selection requires SDL 2.24+. The packaged modules need no Python packages at runtime. Video playback uses FFmpeg and FFprobe on PATH. [Media](#video-and-animated-images) · [Text](#editable-text) · [2D physics](#2d-physics) · [Windows](#multiple-windows) · [Attachments](#attach-a-model-to-an-angle). Both `import tre` and `import tre as be` access the same engine. The software OpenGL driver used for CI stays on the test machine; Mesa itself is not bundled. See [Choosing the GPU](#choosing-the-gpu-and-measuring-frame-time).
 
 ```python
 import tre as be
@@ -1536,17 +1538,17 @@ and OS-only operations are unsupported where documented. Browser save
 durability requires successful sync; concurrent tabs are not supported.
 No site is deployed automatically.
 
-## Android APK and XAPK export
+## Android APK, AAB and XAPK export
 
 The [Android local exporter](tools/android/PORTABILITY.md) uses the supplied
 toolchain and runtimes, native SDL Activity and verified .tre project. It
 supports debug, unsigned and explicit release signing; no private keys are
 bundled. x86_64 Android API24 was tested on the emulator; ARM64 is cross-built,
 signed and 16 KiB aligned, not certified on a physical device. GLES3.0 is a
-limited opt-in profile; GLES3.2 requires a compatible runtime. Older kernels may
+limited profile. Dual builds choose GLES 3.0 or 3.2 at launch. Older kernels may
 not provide atomic no-overwrite rename for project files/directories; errors
 are explicit and do not weaken the guarantee. Native FFmpeg/device operations
-are platform-limited; a lost EGL context requires a fresh Activity restart.
+remain platform-limited. The launcher requests a fresh process after EGL loss. See [native video, camera and recovery](tools/COMPATIBILITY.md#android).
 
 The separate [XAPK v2 tool](tools/android/XAPK.md) packs a signed, self-contained
 APK, validates metadata/signatures and extracts the original byte-for-byte.

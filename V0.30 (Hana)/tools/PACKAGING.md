@@ -2,10 +2,15 @@
 
 This opt-in tool packages your own game on your computer. It reads only the
 entry script, the assets and directories you explicitly list, the selected TRE
-compilation files, and a Windows runtime you explicitly provide. It does not
+compilation files, and the runtimes you explicitly provide. It does not
 download dependencies or upload anything.
 
-## Linux x86-64: runnable .run
+For ARM64, use `--arch arm64 --engine Compilations/arm64` and matching
+runtimes. x64 is the default. Use `--strict` to block export on diagnostic
+findings. Select `--compatibility auto` to enable adaptive startup in the
+bundle. See [deployment requirements and limitations](COMPATIBILITY.md).
+
+## Linux .run on x64 and ARM64
 
 From the Hana version directory:
 
@@ -22,14 +27,19 @@ working directory so relative texture/audio/font paths work normally. Pass game
 arguments after the launcher name; use `--` if the game itself has an
 `--extract` option.
 
-The .run contains the selected TRE module, game files and redistribution notices,
-**not** a Python interpreter or operating-system libraries. The recipient must
-have an x86-64 Linux environment with standard CPython of the exact selected
+By default the .run contains the selected TRE module, game files and
+redistribution notices. The target needs standard CPython of the exact selected
 version (3.11 through 3.15, with the GIL), SDL2 2.0.16+, zlib, a compatible glibc
 and C++ runtime, and an OpenGL 3.3 core driver. FFmpeg/FFprobe are needed only
 for games using those video features. Extra Python packages are not collected
 automatically. Use `TRE_PYTHON=/path/to/python3.12 ./MyGame.run` if python3
 points to a different interpreter.
+
+For tested abi3 games, `--flex-python` allows CPython 3.12 through 3.15.
+Alternatively, `--runtime /path/to/standalone-python` embeds a curated
+relocatable runtime with its license and dependencies. The latter mode
+uses the selected Python version and the target's system graphics driver.
+The [Linux checklist](COMPATIBILITY.md#linux) describes the expected layout.
 
 A direct .run launches in a fresh temporary directory and deletes it when the
 game exits. For persistent relative save paths or editable settings, extract it
@@ -45,9 +55,9 @@ executable permission, use `chmod +x MyGame.run` first. For extraction in a
 directory mounted noexec, choose a normal executable filesystem because the
 native extension must be loadable.
 
-## Windows x86-64: ZIP with an optional native launcher
+## Windows ZIP on x64 and ARM64
 
-Provide an extracted **trusted** x86-64 CPython embeddable distribution matching
+Provide an extracted **trusted** x64 or ARM64 CPython embeddable distribution matching
 the chosen Python version. The tool checks the expected runtime files and
 PE architecture, bundles the corresponding TRE module and SDL2.dll, includes
 the runtime and engine notices, and writes an isolated Python search-path file.
@@ -85,6 +95,10 @@ required. The CI test can use an embeddable-layout fixture built from its
 already installed CPython; that fixture is not distributed or a clean-PC
 compatibility guarantee. Android APK/XAPK and browser exports remain separate
 work.
+
+For an authorized app-local Visual C++ runtime, add `--vc-runtime DIR`
+and `--vc-notice NOTICE`. See [Windows prerequisites](COMPATIBILITY.md#windows).
+Build the launcher for the target architecture. For ARM64 use `-A ARM64`.
 
 ## Optional local Mesa fallback (Windows x64)
 
@@ -204,7 +218,7 @@ is temporary.
 
 ## Integrity and restrictions
 
-- The selected binary must have matching ELF/PE x86-64 architecture and the
+- The selected binary must have matching ELF/PE x64 or ARM64 architecture and the
   filename for CPython 3.11 or the stable ABI for 3.12–3.15. If the engine folder
   provides SHA256SUMS, the selected binaries must match it.
 - The archive uses sorted file names and fixed timestamps; the same files and

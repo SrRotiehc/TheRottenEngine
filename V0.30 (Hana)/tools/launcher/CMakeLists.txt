@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(TREGameLauncher LANGUAGES CXX)
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "The TRE game launcher requires the Windows x64 MSVC toolchain.")
+    message(FATAL_ERROR "The TRE game launcher requires the 64-bit Windows MSVC toolchain.")
 endif()
 add_executable(tre-game-launcher launcher.cpp)
 target_compile_features(tre-game-launcher PRIVATE cxx_std_17)

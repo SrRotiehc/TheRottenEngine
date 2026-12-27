@@ -513,6 +513,8 @@ def build_files(args,entry,game_root,from_project=False):
     findings=tre_doctor.scan(project_files,args.platform,12 if args.flex_python else int(args.python_version.split(".")[1]))
     for warning in findings: print("TRE check:",warning,file=sys.stderr)
     if args.strict and findings:fail("Resolve the compatibility warnings before packaging with --strict.")
+    if args.flex_python and any("check Python syntax" in warning for warning in findings):
+        fail("The selected scripts must support the oldest requested Python version.")
     if args.flex_python and any(n.endswith((".so",".pyd")) and not n.endswith(".abi3.so") for n in project_files):
         fail("A version-specific extension requires an exact Python target.")
     engine=strict_path(args.engine)
