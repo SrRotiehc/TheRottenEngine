@@ -319,6 +319,9 @@ class AssetTask:
 
 def loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None):
     global _workers
+    import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL loadAsync() cannot start OS threads; load assets synchronously between frames."), "TRE-E003")
     import os
     from concurrent.futures import ThreadPoolExecutor
     options=dict(options or {})
@@ -1530,11 +1533,23 @@ def _project_zip_info(name):
     return info
 
 
+def _android_publish_noreplace(source,destination):
+    import errno
+    import os
+    code=_androidRenameNoReplace(os.fspath(source),os.fspath(destination))
+    if code:
+        reason=("Android filesystem/kernel does not permit atomic no-overwrite rename"
+                if code in (errno.ENOSYS,errno.EINVAL,errno.EOPNOTSUPP,errno.EPERM,errno.EACCES)
+                else os.strerror(code))
+        raise OSError(code,"TRE "+reason,str(destination))
+
+
 def packProject(source, destination, entry="main.py", *, overwrite=False):
     """Pack a directory's regular files into a deterministic version-1 .tre."""
     import hashlib
     import json
     import os
+    import sys
     import tempfile
     import zipfile
     source = _project_path(source)
@@ -1604,24 +1619,27 @@ def packProject(source, destination, entry="main.py", *, overwrite=False):
         if overwrite:
             os.replace(temporary,destination)
             temporary = None
+        elif sys.platform == "emscripten":
+            # Pyodide's single-threaded virtual FS can check and publish
+            # synchronously; unlike a native hardlink it is not a cross-tab
+            # or persistent-storage transaction. The web runner syncs IDBFS.
+            if os.path.lexists(destination):
+                raise FileExistsError(str(destination))
+            os.rename(temporary,destination)
+            temporary = None
         elif os.name == "nt":
             # Windows rename refuses to replace an existing destination.
             os.rename(temporary,destination)
             temporary = None
         else:
-            # Atomic create without clobbering a file created by another
-            # process after our initial check. Fail on filesystems without
-            # hardlink support rather than silently replacing an existing file.
-            try:
+            import sys
+            if sys.platform=="android":
+                _android_publish_noreplace(temporary,destination)
+                temporary=None
+            else:
+                # Atomic create without clobbering a file created by another
+                # process after our initial check. Never weaken no-overwrite.
                 os.link(temporary,destination)
-            except PermissionError as error:
-                import sys
-                if sys.platform == "android":
-                    raise OSError(error.errno,
-                        "TRE Android storage denied hardlink publication required for atomic no-overwrite. "
-                        "Use overwrite=True only when replacement is explicitly allowed, or export on desktop.",
-                        str(destination)) from error
-                raise
         return str(destination)
     except OSError as error:
         raise _tre_error(error, "TRE-E011")
@@ -1831,8 +1849,19 @@ def _publish_project_directory(staging, destination):
     # can overwrite an existing empty directory during a race.
     import os
     import sys
-    if os.name == "nt":
+    if sys.platform == "emscripten":
+        # The supported Pyodide runtime has one Python thread. This check and
+        # rename execute synchronously without yielding to browser callbacks.
+        # The virtual filesystem publishes the verified directory in one step.
+        # IndexedDB durability still requires a subsequent browser sync; it is
+        # not a native disk transaction and concurrent tabs are not supported.
+        if os.path.lexists(destination):
+            raise FileExistsError(str(destination))
+        os.rename(staging, destination)
+    elif os.name == "nt":
         os.rename(staging, destination)  # Windows refuses existing targets
+    elif sys.platform=="android":
+        _android_publish_noreplace(staging,destination)
     elif sys.platform.startswith("linux"):
         import errno
         try:
@@ -1858,11 +1887,6 @@ def _publish_project_directory(staging, destination):
 
 def extractProject(path, destination):
     """Verify and persist a .tre project in a new directory; never run its code."""
-    import sys
-    if sys.platform == "emscripten":
-        raise _tre_error(RuntimeError("TRE WebGL cannot atomically extractProject() into a persistent directory; use openProject() for verified temporary files."), "TRE-E003")
-    if sys.platform == "android":
-        raise _tre_error(RuntimeError("TRE Android persistent project extraction is not available; use openProject() for verified temporary extraction."), "TRE-E003")
     import shutil
     import tempfile
     from pathlib import Path
