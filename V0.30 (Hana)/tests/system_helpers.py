@@ -182,3 +182,8 @@ if __name__=="__main__":
         marker="# Application-scoped storage and resource diagnostics"
         exec(code[code.index(marker):],tre.__dict__)
     verify(tre)
+    scopes=[tre]+[v for k,v in vars(tre).items() if not k.startswith('_') and isinstance(v,type)]
+    public={f.__qualname__ for cls in scopes for k,f in vars(cls).items() if not k.startswith('_') and callable(f) and not isinstance(f,type)}
+    print('SYSTEM_PUBLIC_APIS',len(public))
+    if args.source:
+        assert len(public)==489,len(public)

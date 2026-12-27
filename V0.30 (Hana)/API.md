@@ -352,8 +352,39 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 | <a name="tre-raycastbatch"></a>`tre.raycastBatch(rays, mask=0xffffffff)` | Up to 65,536 ordered ray specs (origin,direction,distance) or (origin,direction,distance,mask), validate whole input before querying. One world/BVH refresh, identical nearest-hit Model/distance/position or None per ray. Per-ray mask overrides default. |
 | <a name="tre-extractproject"></a>`tre.extractProject(path, destination)` | Verify every member/digest of a local .tre v1 and persist to a new destination directory atomically without overwriting. Returns absolute path. Existing target or unsupported atomic no-clobber filesystem rejects; never runs project code. Linux/Windows native implementation; Android requires kernel/filesystem RENAME_NOREPLACE, otherwise explicit error. Single-threaded browser virtual filesystem also supports no-overwrite publication. Browser persistence needs the exported save mount and synchronization. |
 
+## Application storage and non-identifying system diagnostics
+
+Desktop-only app directories and bounded file operations. Linux uses the
+per-user XDG roots; Windows uses LOCALAPPDATA. Relative member paths use /
+separators and reject traversal, symbolic links, junctions, nonregular files
+and hardlinks. Creation and replacement are opt-in. This is an application
+helper, not a security sandbox against hostile concurrent filesystem mutation.
+See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
+
+| Call / property | Behavior |
+| --- | --- |
+| <a name="tre-appdirectory"></a>`tre.appDirectory(appId, kind="data", create=False)` | Resolve absolute app-only directory under TRE/appId/kind, optionally create it. Kinds data, cache, config, log, temp; lowercase portable app ID. |
+| <a name="tre-openappstorage"></a>`tre.openAppStorage(appId, kind="data", create=False, *, maxBytes=67108864, maxEntries=4096)` | Open existing or explicitly create a scoped AppStorage. Per-file operation limit 1–256 MiB, list entry limit 1–10,000. Not disk quota. |
+| <a name="appstorage-root"></a>`AppStorage.root` | Read-only absolute app directory path property (not a callable). |
+| <a name="appstorage-mkdir"></a>`AppStorage.mkdir(path, parents=False)` | Create relative directory; optionally create safe parent directories. Returns None. |
+| <a name="appstorage-list"></a>`AppStorage.list(path="", recursive=False)` | Sorted (relativePath, kind, byteSize-or-None) rows within the app root. Bounded depth and entry count; rejects unsafe links/files. |
+| <a name="appstorage-read"></a>`AppStorage.read(path, *, text=False)` | Read bounded regular-file bytes or strict UTF-8 text. |
+| <a name="appstorage-write"></a>`AppStorage.write(path, data, *, overwrite=False)` | Atomically publish bounded bytes or UTF-8 text; returns byte count. No replacement by default. |
+| <a name="appstorage-copy"></a>`AppStorage.copy(source, destination, *, overwrite=False)` | Bounded atomic single-file copy; returns byte count. |
+| <a name="appstorage-move"></a>`AppStorage.move(source, destination, *, overwrite=False)` | Atomic same-filesystem rename of bounded regular file; no copy/delete fallback; returns None. |
+| <a name="appstorage-space"></a>`AppStorage.space()` | Root filesystem total/free bytes and configured maxBytes/maxEntries. |
+| <a name="tre-systeminfo"></a>`tre.systemInfo()` | Local non-identifying platform/CPU/RAM/Python resource facts and current TRE graphics/display capabilities; unavailable values None. No identifiers, raw environment, networking or telemetry. |
+
 ## Alphabetical index
 
+- [AppStorage.copy](#appstorage-copy)
+- [AppStorage.list](#appstorage-list)
+- [AppStorage.mkdir](#appstorage-mkdir)
+- [AppStorage.move](#appstorage-move)
+- [AppStorage.read](#appstorage-read)
+- [AppStorage.root](#appstorage-root)
+- [AppStorage.space](#appstorage-space)
+- [AppStorage.write](#appstorage-write)
 - [AssetTask.ready](#assettask-ready)
 - [AssetTask.result](#assettask-result)
 - [Atlas.sprite](#atlas-sprite)
@@ -509,6 +540,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [TextureSource.textureFormat](#source-textureformat)
 - [Timer.cancel](#timer-cancel)
 - [tre.atlas](#tre-atlas)
+- [tre.appDirectory](#tre-appdirectory)
 - [tre.audioInputDevices](#tre-audioinputdevices)
 - [tre.bugReport](#tre-bugreport)
 - [tre.cacheStats](#tre-cachestats)
@@ -547,6 +579,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.loadTexture](#tre-loadtexture)
 - [tre.muxMedia](#tre-muxmedia)
 - [tre.noise2D](#tre-noise2d)
+- [tre.openAppStorage](#tre-openappstorage)
 - [tre.openAudioInput](#tre-openaudioinput)
 - [tre.openCameraInput](#tre-opencamerainput)
 - [tre.openProject](#tre-openproject)
@@ -581,6 +614,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.smoothstep](#tre-smoothstep)
 - [tre.spriteSheet](#tre-spritesheet)
 - [tre.startOffscreen](#tre-startoffscreen)
+- [tre.systemInfo](#tre-systeminfo)
 - [tre.textureFormats](#tre-textureformats)
 - [tre.timer](#tre-timer)
 - [tre.timeScale](#tre-timescale)
