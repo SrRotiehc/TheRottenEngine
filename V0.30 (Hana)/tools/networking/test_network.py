@@ -246,11 +246,16 @@ class TlsTests(unittest.TestCase):
                 subprocess.run(["openssl", *args], cwd=p, check=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=TRE test CA",
-                    "-keyout", "ca.key", "-out", "ca.pem", "-addext", "basicConstraints=critical,CA:TRUE")
+                    "-keyout", "ca.key", "-out", "ca.pem",
+                    "-addext", "basicConstraints=critical,CA:TRUE",
+                    "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                    "-addext", "subjectKeyIdentifier=hash")
             for name, usage in (("server", "serverAuth"), ("client", "clientAuth")):
                 openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN=TRE {name}",
                         "-keyout", f"{name}.key", "-out", f"{name}.csr")
-                (p/f"{name}.ext").write_text(f"extendedKeyUsage={usage}\n" +
+                (p/f"{name}.ext").write_text("basicConstraints=critical,CA:FALSE\n" +
+                    "keyUsage=critical,digitalSignature,keyEncipherment\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n" +
+                    f"extendedKeyUsage={usage}\n" +
                     ("subjectAltName=IP:127.0.0.1,DNS:localhost\n" if name == "server" else ""))
                 openssl("x509", "-req", "-in", f"{name}.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
                         "-days", "1", "-extfile", f"{name}.ext", "-out", f"{name}.pem")
@@ -274,9 +279,11 @@ class TlsTests(unittest.TestCase):
                         Client.connect(port,tls=ct,server_hostname="wrong.invalid")
                     untrusted=ssl.create_default_context()
                     untrusted.load_cert_chain(p/"client.pem",p/"client.key")
+                    untrusted.verify_flags |= ssl.VERIFY_X509_STRICT
                     with self.assertRaises((ssl.SSLError, OSError, EOFError, TimeoutError)):
                         Client.connect(port,tls=untrusted)
                     no_cert=ssl.create_default_context(cafile=str(p/"ca.pem"))
+                    no_cert.verify_flags |= ssl.VERIFY_X509_STRICT
                     with self.assertRaises((ssl.SSLError, OSError, EOFError, TimeoutError, ProtocolError)):
                         Client.connect(port,tls=no_cert)
                     with self.assertRaises((ssl.SSLError, OSError, EOFError, TimeoutError, ProtocolError)):

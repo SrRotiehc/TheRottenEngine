@@ -195,6 +195,7 @@ def server_tls(certfile, keyfile, cafile):
     context.load_cert_chain(certfile, keyfile)
     context.load_verify_locations(cafile=cafile)
     context.verify_mode = ssl.CERT_REQUIRED
+    context.verify_flags |= ssl.VERIFY_X509_STRICT
     return context
 
 
@@ -203,6 +204,7 @@ def client_tls(certfile, keyfile, cafile):
     context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=cafile)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certfile, keyfile)
+    context.verify_flags |= ssl.VERIFY_X509_STRICT
     return context
 
 
@@ -215,9 +217,10 @@ def _security(ip, tls, allow_remote, server):
         expected = ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT
         if (not isinstance(tls, ssl.SSLContext) or tls.protocol != expected or
                 tls.verify_mode != ssl.CERT_REQUIRED or
+                not (tls.verify_flags & ssl.VERIFY_X509_STRICT) or
                 tls.minimum_version < ssl.TLSVersion.TLSv1_2 or
                 (not server and not tls.check_hostname)):
-            raise ValueError("use a TLS context with certificate verification and TLS >= 1.2")
+            raise ValueError("use a TLS context with strict certificate verification and TLS >= 1.2")
 
 
 def _readable(sock):
@@ -687,9 +690,12 @@ class Client:
         except (OSError, TimeoutError, EOFError, ValueError):
             reason = "connection_closed"
         finally:
+            # For a peer-initiated disconnect, publish the event before
+            # exposing connected=False to the render loop. Explicit close()
+            # joins this thread before it returns.
+            self._events.add({"type": "disconnected", "reason": reason})
             self._stop.set()
             _close_socket(self._sock)
-            self._events.add({"type": "disconnected", "reason": reason})
             self._done.set()
 
     def poll(self):

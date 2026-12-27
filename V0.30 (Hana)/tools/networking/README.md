@@ -95,7 +95,7 @@ finally:
 | `client.poll()` | Drain events; only latest unconsumed snapshot is retained. `connected`, `state`, `disconnected` (reason) and `overflow` if events discarded. |
 | `client.close()` | Close and join network worker; idempotent. Context manager closes automatically. |
 | `client.reconnect()` | Close old connection and return a new `Client` with same connection options; fresh server ID, not session/account resumption. Call outside render loop. |
-| `server_tls(certfile,keyfile,cafile)`, `client_tls(certfile,keyfile,cafile)` | Strict TLS >=1.2 contexts requiring certificate verification; local user-provided files. |
+| `server_tls(certfile,keyfile,cafile)`, `client_tls(certfile,keyfile,cafile)` | Strict TLS >=1.2 contexts requiring X.509 strict certificate verification; local user-provided files. |
 
 The server invokes `on_join(state,id)`, `on_input(state,id,payload)`,
 `on_leave(state,id)`, and `on_tick(state,dt)` (dt = 1/tick_rate seconds). Each
@@ -156,7 +156,7 @@ client = Client.connect(8765, host="192.168.1.10", tls=context,
 Host must be a literal IPv4/IPv6 unicast address, not a DNS name or wildcard;
 `server_hostname` is the expected certificate SAN name, **not** another
 socket destination. If omitted the certificate must match the chosen IP.
-Certificate files must already exist and be trusted by the game operator;
+Certificate files must already exist, use standards-compliant CA key usage and leaf extensions, and be trusted by the game operator;
 there is no certificate downloads, external login or NAT traversal. Mutual TLS
 was tested on real loopback sockets with a disposable local CA, not on an
 Internet or LAN deployment. Do not weaken certificate verification to make a
