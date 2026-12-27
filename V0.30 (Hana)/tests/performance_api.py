@@ -1,9 +1,44 @@
 """End-to-end performance features, including retained frames and scene lifetime."""
+from pathlib import Path
+import struct
+import tempfile
+
+
+def cache_cycle(b):
+    with tempfile.TemporaryDirectory() as directory:
+        paths = []
+        for i in range(129):
+            path = Path(directory)/f"{i}.tga"
+            path.write_bytes(struct.pack("<BBB9xHHBB",0,0,2,2,2,24,32)+bytes((0,0,i))*4)
+            paths.append(str(path))
+        for path in paths:
+            b.loadTexture(path)
+        before = b.cacheStats()
+        for path in paths:
+            b.loadTexture(path)
+        after = b.cacheStats()
+        assert after["hits"] - before["hits"] == 129 and after["misses"] == before["misses"]
+        b.clearCache()
+        b.setTextureCache(1,1,entries=2)
+        for i in [0,1,0,2]:
+            b.loadTexture(paths[i])
+        before = b.cacheStats()
+        b.loadTexture(paths[0])
+        assert b.cacheStats()["misses"] == before["misses"]
+        b.loadTexture(paths[1])
+        assert b.cacheStats()["misses"] > before["misses"]
+    b.clearCache()
+    b.setTextureCache(64)
+
+
 def verify(b,call=lambda f,*a,**kw:f(*a,**kw)):
     b.start(160,120)
     try:
         b.setFPS(0)
         b.camera.pos(0,0,0)
+        # Reflection tests leave the camera rolled across window lifetimes.
+        b.camera.rotate(0,0,free=False)
+        b.camera.fov(60)
         b.camera.yaw(0)
         b.camera.pitch(0)
         b.lighting.ambient(0)
@@ -12,6 +47,7 @@ def verify(b,call=lambda f,*a,**kw:f(*a,**kw)):
         b.lighting.specular(0)
         b.clearCache()
         call(b.setTextureCache,64,64)
+        cache_cycle(b)
         call(b.setMeshCache,64,32,entries=2)
         ball=b.loadSphere(segments=24)
         same=b.loadSphere(segments=24)

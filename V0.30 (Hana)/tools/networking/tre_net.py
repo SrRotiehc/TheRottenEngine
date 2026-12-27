@@ -631,6 +631,7 @@ class Server:
             while not self._stop.is_set():
                 started = time.perf_counter()
                 commands = []
+                active = []
                 joined = False
                 with self._lock:
                     peers = tuple(self._peers.values())
@@ -652,6 +653,10 @@ class Server:
                         self._enqueue(peer, _frame({"type": "welcome", "version": VERSION, "id": peer.id,
                                                    "heartbeat": max(.25, self.idle_timeout / 3)}, MAX_OUTPUT))
                         self._events.add({"type": "join", "id": peer.id, "certificate_sha256": peer.fingerprint})
+                    # Freeze membership when processing the join/leave callbacks.
+                    # A worker finishing mid-tick leaves at the next boundary.
+                    if peer.admitted.is_set():
+                        active.append(peer)
                     if peer.admitted.is_set() and not peer.stop.is_set():
                         for _ in range(8):  # fair, bounded work per peer each tick
                             try:
@@ -671,7 +676,6 @@ class Server:
                 if not self._callback(3, dt):
                     self._stop.set()
                     break
-                active = [p for p in peers if p.admitted.is_set() and not p.done.is_set()]
                 self._tick += 1
                 # A callback always receives a private copy. Replacements
                 # are detached by _state_copy, and snapshot() copies on read.

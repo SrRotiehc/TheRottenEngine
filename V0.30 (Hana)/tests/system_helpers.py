@@ -34,6 +34,12 @@ def verify(e,call=lambda f,*a,**kw:f(*a,**kw)):
             expect(FileNotFoundError,e.openAppStorage,app)
             paths={kind:Path(call(e.appDirectory,app,kind,True)) for kind in ("data","cache","config","log","temp")}
             assert len(set(paths.values()))==5 and all(path.is_relative_to(root) for path in paths.values())
+            # Cross two copy block boundaries and keep exact bytes and count.
+            large=e.openAppStorage("studio.streaming",create=True)
+            payload=bytes(range(256))*2305 + b"end"
+            large.write("source.bin",payload)
+            assert large.copy("source.bin","copy.bin")==len(payload)
+            assert large.read("copy.bin")==payload
             storage=call(e.openAppStorage,app,create=True,maxBytes=32,maxEntries=20)
             actual=Path(storage.root)
             assert actual.samefile(paths["data"])

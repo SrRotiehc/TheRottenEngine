@@ -118,7 +118,10 @@ class NetworkingTests(unittest.TestCase):
             with raw(self.port) as sock:
                 sock.sendall(payload)
                 self.assertTrue(closed(sock))
-            wait_state(a, lambda e: e["players"] == [a.id])
+            # An older snapshot can still be queued when the socket closes.
+            boundary = self.server.snapshot()["tick"]
+            after = wait_state(a, lambda e: e["tick"] > boundary and e["players"] == [a.id])
+            self.assertEqual(after["state"]["positions"], {str(a.id): [0, 0]})
         for version in (False, True, VERSION+1):
             with raw(self.port, False) as sock:
                 sock.sendall(_frame({"type": "hello", "version": version}, MAX_INPUT))
@@ -278,11 +281,13 @@ class TlsTests(unittest.TestCase):
                     with self.assertRaises((ssl.SSLError, OSError, EOFError, TimeoutError)):
                         Client.connect(port,tls=ct,server_hostname="wrong.invalid")
                     untrusted=ssl.create_default_context()
+                    untrusted.minimum_version=ssl.TLSVersion.TLSv1_2
                     untrusted.load_cert_chain(p/"client.pem",p/"client.key")
                     untrusted.verify_flags |= ssl.VERIFY_X509_STRICT
                     with self.assertRaises((ssl.SSLError, OSError, EOFError, TimeoutError)):
                         Client.connect(port,tls=untrusted)
                     no_cert=ssl.create_default_context(cafile=str(p/"ca.pem"))
+                    no_cert.minimum_version=ssl.TLSVersion.TLSv1_2
                     no_cert.verify_flags |= ssl.VERIFY_X509_STRICT
                     with self.assertRaises((ssl.SSLError, OSError, EOFError, TimeoutError, ProtocolError)):
                         Client.connect(port,tls=no_cert)
@@ -310,6 +315,22 @@ class NetworkPerformance(unittest.TestCase):
             _apply_delta(a,[[["items","missing"]]])
         with self.assertRaises(ValueError):
             Server(tick_rate=10,send_rate=20)
+
+    def test_leave_during_tick(self):
+        # A transport thread can finish while on_tick is running.
+        peer = _Peer(1, None)
+        peer.admitted.set()
+        def tick(state, dt):
+            peer.stop.set()
+            peer.done.set()
+            server._stop.set()
+        server = Server({"positions":{"1":[1,2]}}, on_tick=tick)
+        server._peers[1] = peer
+        server._simulate()
+        snap = server.snapshot()
+        self.assertEqual(snap["players"], [1])
+        self.assertEqual(snap["acks"], {"1":0})
+        self.assertIn("1",snap["state"]["positions"])
 
     def test_mixed_clients(self):
         batches = []
