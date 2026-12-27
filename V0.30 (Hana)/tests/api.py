@@ -469,6 +469,16 @@ from surface_transition import verify as verify_surface_transition
 verify_surface_transition(e,call)
 from texture_formats import verify as verify_texture_formats
 verify_texture_formats(e,call)
+e.start(96,64)
+try:
+    source=e.createImage(2,2,bytes((64,128,192,255))*4)
+    call(e.setUpscaling,"adaptive",.25)
+    enlarged=call(e.upscaleTexture,source,4,4)
+    mid=call(e.interpolateFrames,enlarged,enlarged,.5)
+    assert mid.size()==(4,4)
+    call(e.setUpscaling)
+finally:
+    e.quit()
 from project_archive import verify as verify_project_archive
 verify_project_archive(e,call)
 from project_extract import verify as verify_project_extract
