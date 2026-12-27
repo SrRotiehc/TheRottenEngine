@@ -1,10 +1,14 @@
-# TheRottenEngine V0.25 function reference
+# TheRottenEngine V0.30 · API by topic
+
+**[Complete V0.30 reference · 507 public calls](V0.30%20%28Hana%29/REFERENCE.md)** · [Keyboard list](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md)
+
+This page covers the 241 shared entries. The [Hana API](V0.30%20%28Hana%29/API.md) covers the other 266, including [scenes](V0.30%20%28Hana%29/API.md#scene-lifecycle), [ray queries](V0.30%20%28Hana%29/API.md#physics-and-groups), [controllers](V0.30%20%28Hana%29/API.md#local-game-saves-and-input-devices) and [profiling](V0.30%20%28Hana%29/API.md#performance-controls). See the [V0.30 guide](V0.30%20%28Hana%29/README.md) for full examples. For projects pinned to Black Rainbows, see the [original V0.25 reference](https://github.com/SrRotiehc/TheRottenEngine/blob/df1094a6a0de4f6b862e8a118abb53494d5c8bb9/API.md).
 
 [Project](README.md) · [V0.25 guide](V0.25%20%28Black%20Rainbows%29/README.md) · [Alphabetical index](#alphabetical-index) · [Compatibility helpers](#compatibility-helpers)
 
 Use `import tre` or `import tre as be`. With the alias, replace `tre.` with `be.` in the calls below. The names `model`, `hud` and `sound` stand for objects returned by `tre.loadModel()`, `tre.loadHud()` and `tre.loadSound()`. The names `font`, `text` and `video` refer to the objects returned by `tre.loadFont()`, `tre.loadText()` and `tre.loadVideo()` or `tre.loadAnimation()`.
 
-The tables list all 241 public functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255. Each method counts once across overloads. Text and video inherit two shared methods from `TextureSource`.
+The tables below list the shared functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255. Each method counts once across overloads. Text and video inherit two shared methods from `TextureSource`.
 
 ## Categories
 
@@ -50,7 +54,7 @@ Model clips use seconds. A node track animates the model visually. Move the phys
 
 ## Audio
 
-`tre.loadSound()` returns reusable audio data. `tre.playSound()` returns a `Playback` handle for one copy. Pause, resume, stop and volume controls accept either that handle or a `Sound` to affect all its active copies. Use `setSoundSource` on a single `Playback`. The camera is the listener for [spatial audio](V0.25%20%28Black%20Rainbows%29/README.md#spatial-audio). Volume ranges from 0 to 1.
+`tre.loadSound()` returns reusable audio data. `tre.playSound()` returns a `Playback` handle for one copy. Pause, resume, stop and volume controls accept either that handle or a `Sound` to affect all its active copies. Use `setSoundSource` on a single `Playback`. The camera is the listener for [spatial audio](V0.30%20%28Hana%29/README.md#spatial-audio). Volume ranges from 0 to 1.
 
 | Call | What it does |
 | --- | --- |
@@ -74,7 +78,7 @@ Model clips use seconds. A node track animates the model visually. Move the phys
 
 ## Camera
 
-Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking along negative Z. Angles use degrees. Set [effects](V0.25%20%28Black%20Rainbows%29/README.md#camera-effects) before the first draw of each window. Settings persist across frames.
+Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking along negative Z. Angles use degrees. Set [effects](V0.30%20%28Hana%29/README.md#camera-effects) before the first draw of each window. Settings persist across frames.
 
 | Call | What it does |
 | --- | --- |
@@ -92,7 +96,7 @@ Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking alo
 | <a name="camera-gamma"></a>`tre.camera.gamma()`<br>`tre.camera.gamma(value)` | Sets the gamma correction from 0.1 to 4. Values above 1 lighten midtones. Default 1. |
 | <a name="camera-includehud"></a>`tre.camera.includeHud()`<br>`tre.camera.includeHud(on)` | Includes 2D draws in the camera effects when enabled. Default `False` keeps the HUD sharp. Zoom applies only to 3D. |
 | <a name="camera-isattached"></a>`tre.camera.isAttached()` | Reports whether the camera is still following a loaded model. |
-| <a name="camera-loadfilter"></a>`tre.camera.loadFilter(path, strength=1.0)` | Compiles a local [GLSL filter](V0.25%20%28Black%20Rainbows%29/README.md#write-a-custom-filter) after `start()`. A failed load preserves the current filter. Strength is 0 to 1. |
+| <a name="camera-loadfilter"></a>`tre.camera.loadFilter(path, strength=1.0)` | Compiles a local [GLSL filter](V0.30%20%28Hana%29/README.md#write-a-custom-filter) after `start()`. A failed load preserves the current filter. Strength is 0 to 1. |
 | <a name="camera-pitch"></a>`tre.camera.pitch()`<br>`tre.camera.pitch(degrees)` | Reads or sets the vertical viewing angle. Use `20` to look down 20° or `340` to look up 20°. The normal rotation mode stops at 89° in either direction. In free mode, pitch wraps through 360°. |
 | <a name="camera-point"></a>`tre.camera.point(distance, yaw=0.0, pitch=0.0)` | Returns a world XYZ tuple at the given distance along the view direction. Offsets are in degrees. Positive yaw looks right and positive pitch looks down. A negative distance goes behind the camera. |
 | <a name="camera-pos"></a>`tre.camera.pos()`<br>`tre.camera.pos(x, y, z)`<br>`tre.camera.pos(xyz)` | Returns the camera’s world position as an XYZ tuple or sets it from three coordinates or one triple. |
@@ -112,9 +116,9 @@ Start the engine once, keep your loaded objects alive, draw the scene and HUD, t
 
 | Call | What it does |
 | --- | --- |
-| <a name="tre-deltatime"></a>`tre.deltaTime()` | Returns the previous frame interval in seconds. It starts at 1/60 and is capped at 0.1. Multiply a speed by this value to get the displacement for a frame. |
+| <a name="tre-deltatime"></a>`tre.deltaTime()` | Returns simulation seconds. The initial interval is 1/60. Hana caps raw time at 0.1 before applying timeScale and returns zero while paused. Multiply a speed by this value to get the displacement for a frame. |
 | <a name="tre-flip"></a>`tre.flip()` | Presents the selected window and all other views drawn this frame, applies the FPS cap, polls events, and advances automatic 2D and 3D physics, animation and video once. |
-| <a name="tre-quit"></a>`tre.quit()` | Closes all windows, stops media playback and audio, releases graphics resources and detaches physics bodies. Call `start()` to begin another session. |
+| <a name="tre-quit"></a>`tre.quit()` | Closes all windows, stops media and audio, releases graphics resources and detaches physics bodies. In Hana, scene cleanup errors propagate after teardown. Call `start()` to begin another session. |
 | <a name="tre-running"></a>`tre.running()` | Returns whether the engine is active. The loop can continue after closing a secondary window. |
 | <a name="tre-setfps"></a>`tre.setFPS(fps=None)` | Uses vertical sync when omitted or set to `None`. Pass `0` for uncapped rendering or a positive number for a frame rate limit. |
 | <a name="tre-start"></a>`tre.start(width=None, height=None, title="TheRottenEngine", resizable=False, mode="windowed", monitor=0, maximized=False, bordered=True, refresh=0)` | Creates the SDL window and OpenGL context. The default window is 1600 × 800. Loads `lighting.txt` from the working directory if present. See [Windows and displays](#windows-and-displays) for modes. |
@@ -134,13 +138,13 @@ Lighting is enabled by default. For individual objects, use [model controls](#mo
 | <a name="tre-renderscene"></a>`tre.renderScene()` | Flushes pending 3D and HUD draws without presenting the frame. Call it before reading pixels with OpenGL. |
 | <a name="tre-renderstats"></a>`tre.renderStats()` | Returns a dictionary of draw calls, instances, HUD items, shadow updates and pose uploads. `cameraPasses` counts full-screen effect draws. Read it after `flip()` for the completed frame or after `renderScene()` for the frame so far. With `TRE_TRACE_STALLS=1` it also reports timing for the last completed frame, including `frameMs`, `threadMs`, `swapMs`, `limitMs` and `swapInterval`. |
 | <a name="tre-resolution"></a>`tre.resolution()` | Returns the current internal render width and height in pixels. |
-| <a name="tre-setgpu"></a>`tre.setGPU(index=None)` | Before `start()`, use `"discrete"` to prefer a detected discrete GPU on Linux with a system-default retry on startup failure. An integer requests a specific Linux adapter. No argument lists adapters and resets the request before startup. WGL follows Windows graphics preferences. After startup only listing is allowed. Check `tre.gpuName()` for the actual renderer. |
+| <a name="tre-setgpu"></a>`tre.setGPU(index=None, path=None)` | In Hana, `"mesa"` requests software rendering. On Windows provide a trusted absolute DLL path. Before `start()`, use `"discrete"` to prefer a detected discrete GPU on Linux with a system-default retry on startup failure. An integer requests a specific Linux adapter. No argument lists adapters and resets the request before startup. WGL follows Windows graphics preferences. After startup only listing is allowed. Check `tre.gpuName()` for the actual renderer. |
 | <a name="tre-setgpuskinning"></a>`tre.setGpuSkinning(on)` | Enables or disables vertex-shader skinning. Enabled by default. Unsupported rigs automatically use CPU deformation. |
 | <a name="tre-sethudbatching"></a>`tre.setHudBatching(on)` | Groups compatible consecutive HUD items while preserving their order. Disabled by default. Turning it off submits pending HUD items. |
 | <a name="tre-setinstancing"></a>`tre.setInstancing(on)` | Enables or disables merging compatible opaque model draws. Enabled by default. Transparent objects keep their draw order. |
 | <a name="tre-setlighting"></a>`tre.setLighting(on)` | Turns lighting on or off for the scene. Per-model preferences are retained. |
 | <a name="tre-setrenderdepth"></a>`tre.setRenderDepth(depth=5000.0)` | Sets the selected window camera’s far clipping plane in world units. Pass a finite number greater than 0.1, before drawing or before start(). Call without arguments to restore 5000. Distances above 5000 enable logarithmic camera depth for closely spaced surfaces. Shadow distance, HUD and physics stay unchanged. |
-| <a name="tre-setresolution"></a>`tre.setResolution()`<br>`tre.setResolution(width, height)` | Sets a fixed internal render size in windowed and fullscreen modes. Call without arguments to follow the drawable size again. Change it before drawing. |
+| <a name="tre-setresolution"></a>`tre.setResolution()`<br>`tre.setResolution(width, height)` | Sets a fixed internal render size in windowed and fullscreen modes. Call without arguments to follow the drawable size again. Change it before drawing. In Hana, both forms disable dynamic resolution in the current window. |
 | <a name="tre-setshade"></a>`tre.setShade(color)` | Multiplies the color of subsequent 3D draws by an RGB tint. Use `(255, 255, 255)` to restore neutral shading. |
 | <a name="tre-setsmoothing"></a>`tre.setSmoothing(on)` | Sets the default filter for existing and new HUD images and model color textures. Also controls the final scaling of the internal resolution. Use `False` for nearest-neighbor sampling or `True` for linear interpolation. |
 | <a name="tre-setwireframe"></a>`tre.setWireframe(on)` | Draws 3D triangle edges instead of filled faces when enabled. The HUD keeps its normal appearance. |
@@ -202,12 +206,14 @@ Attach a body to each participating HUD, including floors. Positions use top-lef
 
 ## Input
 
+[All 226 key names](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Mouse](V0.30%20%28Hana%29/docs/INPUT.md#mouse) · [Controllers](V0.30%20%28Hana%29/docs/INPUT.md#controllers) · [Touch and sensors](V0.30%20%28Hana%29/docs/INPUT.md#touch-and-sensors)
+
 Read input inside the main loop. A press is an event for one frame, while a held state can span many frames. Mouse buttons accept `left`, `middle`, `right`, `x1` and `x2`, or the numbers 1 through 5 in that order.
 
 | Call | What it does |
 | --- | --- |
-| <a name="tre-keydown"></a>`tre.keyDown(key)` | Returns whether the named key is held, for example `tre.keyDown("w")`. |
-| <a name="tre-keypressed"></a>`tre.keyPressed(key)` | Returns whether the key was pressed during the latest event poll. Keyboard auto-repeat is ignored. |
+| <a name="tre-keydown"></a>`tre.keyDown(key)` | Returns the held state of a physical key. Use `"Return"` for Enter, `"Escape"` for Esc and `"Left Shift"` or `"Right Shift"`. Unknown names raise `ValueError`. |
+| <a name="tre-keypressed"></a>`tre.keyPressed(key)` | Returns whether the key was pressed during the latest event poll. Keyboard auto-repeat is ignored. The flag stays readable until the next poll. F11 and Alt + Return also toggle fullscreen. |
 | <a name="tre-mousebtdown"></a>`tre.mouseBTDown(button)` | Returns whether the specified mouse button is held. |
 | <a name="tre-mousebtpressed"></a>`tre.mouseBTPressed(button)` | Returns whether the specified mouse button was pressed during the latest event poll. |
 | <a name="tre-mousecap"></a>`tre.mouseCap()` | Returns whether the mouse is in relative mode. |
@@ -246,13 +252,13 @@ Keep the returned `ModelGroup` alive. Use `len(group)`, `group[i]` or iteration 
 | <a name="modelgroup-addphysics"></a>`group.addPhysics(body="static", collider="auto", mass=1, gravity=True, friction=0.5, restitution=0, sensor=False, size=None, offset=None)` | Creates one body per member. Rolls back the new bodies if any member fails. Use `"kinematic", sensor=True` for moving triggers. |
 | <a name="modelgroup-collideswith"></a>`group.collidesWith(other)` | Returns whether any member touches another model. Both sides need physics. The reverse call `other.collidesWith(group)` also works. |
 | <a name="modelgroup-color"></a>`group.color(rgb)` | Tints every member with the same RGB triple. |
-| <a name="modelgroup-hits"></a>`group.hits(other)` | Returns the current zero-based indices of members touching the supplied model, including sensors. Both sides need physics. |
+| <a name="modelgroup-hits"></a>`group.hits(other)` | A model argument returns indices in this group, including sensors. In Hana a group argument returns matching models in the other group. Both sides need physics. |
 | <a name="modelgroup-move"></a>`group.move(x=0, y=0, z=0, *, local=True, perSecond=False)` | Moves each member once. Set `local=False` for world axes and `perSecond=True` for a speed multiplied by the frame delta. |
-| <a name="modelgroup-remove"></a>`group.remove(index)` | Unloads one member and closes the gap in the list. Negative indices count from the end. |
+| <a name="modelgroup-remove"></a>`group.remove(index)`<br>`group.remove(model)` | An index unloads one member and returns None. Negative indices count from the end. The Hana model overload returns whether the member was found and removed. |
 | <a name="modelgroup-removephysics"></a>`group.removePhysics()` | Detaches every body and clears the contact target. A movement rule keeps running. |
 | <a name="modelgroup-render"></a>`group.render()` | Submits all remaining models in order. Compatible members share draws. Calling it twice does not advance the rule. |
 | <a name="modelgroup-rotate"></a>`group.rotate(x=0, y=0, z=0)` | Adds the same rotation in degrees to each member around its own origin. |
-| <a name="modelgroup-rule"></a>`group.rule(*, move=(0,0,0), removeOn=None, local=False)` | Replaces the rule. Each `flip()` moves the group in units per second, then unloads only members overlapping `removeOn` before automatic physics. Keep the external target alive and give both sides bodies. `rule()` clears the rule. |
+| <a name="modelgroup-rule"></a>`group.rule(*, move=(0,0,0), removeOn=None, local=False)` | Replaces the rule. Each `flip()` moves the group in units per second, then unloads only members overlapping `removeOn` before automatic physics. Keep the external target alive and give both sides bodies. `rule()` clears movement and both removal targets. In Hana, set movement before calling `removeOnCollision(otherGroup)`. |
 | <a name="modelgroup-unload"></a>`group.unload()` | Unloads every member, releases bodies and clears the rule. |
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
@@ -273,8 +279,8 @@ Create a model once with `tre.loadModel()` and draw it each frame. The loader ac
 | <a name="model-instances"></a>`model.instances(positions, rotations=None, scales=None, colors=None, *, collision=False)` | Creates a persistent `ModelGroup` without drawing. Use `collision=True` for static colliders, or `group.addPhysics()` to choose a body type. |
 | <a name="model-isattached"></a>`model.isAttached()` | Reports whether the link is still active. Unloading or releasing the target ends the link. |
 | <a name="model-lighting"></a>`model.lighting(on)` | Enables or disables lighting on this model. With lighting off, the model keeps its texture and tint. Its shadow casting is controlled separately. |
-| <a name="tre-loadmodel"></a>`tre.loadModel(obj="", texture="", pos=(0.0, 0.0, 0.0), scale=1.0, rotation=(0.0, 0.0, 0.0), transparent=None, color=(255, 255, 255), normalMap="", lit=True, castShadow=True, receiveShadow=True, smooth=None)` | Loads a mesh or built-in shape. Empty `obj` creates a plane. `texture` accepts an image path, text or video. With `transparent=None`, live sources enable transparency and other sources default to opaque. Use `normalMap` for surface detail and `smooth=False` for pixel art. |
-| <a name="model-move"></a>`model.move(x=0.0, y=0.0, z=0.0, local=True, perSecond=False)` | Moves on the rotated model axes. Pass `local=False` for world axes. The keyword-only option `perSecond=True` multiplies the inputs by `tre.deltaTime()` once. The default uses distance per call. Direct moves can skip thin obstacles. |
+| <a name="tre-loadmodel"></a>`tre.loadModel(obj="", texture="", pos=(0.0, 0.0, 0.0), scale=1.0, rotation=(0.0, 0.0, 0.0), transparent=None, color=(255, 255, 255), normalMap="", lit=True, castShadow=None, receiveShadow=True, smooth=None, *, radius=.5, segments=48, rings=24, latitude=(-90,90), longitude=(-180,180), smoothNormals=True, inside=False)` | Loads a mesh or built-in shape. Hana accepts the keyword-only geometry settings on `"sphere"`. Empty `obj` creates a plane. `texture` accepts an image path, text or video. With `transparent=None`, live sources enable transparency and other sources default to opaque. Use `normalMap` for surface detail and `smooth=False` for pixel art. |
+| <a name="model-move"></a>`model.move(x=0.0, y=0.0, z=0.0, *, local=True, perSecond=False)` | Moves on the rotated model axes. Pass `local=False` for world axes. The keyword-only option `perSecond=True` multiplies the inputs by `tre.deltaTime()` once. The default uses distance per call. Direct moves can skip thin obstacles. |
 | <a name="model-point"></a>`model.point(distance, yaw=0.0, pitch=0.0)` | Returns a world XYZ tuple along local −Z, including the model’s rotation and optional angular offsets. Distance ignores scale. Leaves the model in place. |
 | <a name="model-pos"></a>`model.pos()`<br>`model.pos(x, y, z)`<br>`model.pos(xyz)` | Returns the world position or sets an absolute position with three numbers or one XYZ triple. |
 | <a name="model-receiveshadow"></a>`model.receiveShadow(on)` | Toggles direct shadows falling on this model. It can still receive other lighting and cast shadows. |
@@ -286,7 +292,7 @@ Create a model once with `tre.loadModel()` and draw it each frame. The loader ac
 | <a name="model-scale"></a>`model.scale()`<br>`model.scale(x, y, z)`<br>`model.scale(value)` | Reads or sets scale uniformly or per axis. A value of `2` doubles the original size, `-2` halves it and `0` uses the original dimension. |
 | <a name="model-smooth"></a>`model.smooth()`<br>`model.smooth(on)` | Reads or sets filtering for this model’s color textures. Use `False` for nearest sampling, `True` for linear filtering or `None` to follow the global setting. Normal maps keep their filter. |
 | <a name="model-transparent"></a>`model.transparent()`<br>`model.transparent(on)` | Reads or sets whether rendering uses texture alpha and material opacity. Disabled by default for 3D models. |
-| <a name="model-unload"></a>`model.unload()` | Stops animation, detaches the physics body and releases the model’s references to graphics resources. |
+| <a name="model-unload"></a>`model.unload()` | Stops animation, detaches the physics body and releases graphics references. In Hana it also removes the model from its group. |
 
 [Categories](#categories) · [A–Z](#alphabetical-index)
 
@@ -296,7 +302,7 @@ Attach a body to each participating model, including floors and walls. Keep a re
 
 | Call | What it does |
 | --- | --- |
-| <a name="model-addphysics"></a>`model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True, friction=0.5, restitution=0.0, sensor=False, size=None, offset=None)` | Attaches a `dynamic`, `static` or `kinematic` body. Choose a `box`, `sphere` or `auto` collider. Use `sensor=True` to detect overlap without blocking. Remove an existing body before replacing it. |
+| <a name="model-addphysics"></a>`model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True, friction=0.5, restitution=0.0, sensor=False, size=None, offset=None)` | Attaches a `dynamic`, `static` or `kinematic` body. Choose `box`, `sphere`, `auto` or, in Hana, `capsule`. Use `sensor=True` to detect overlap without blocking. Remove an existing body before replacing it. |
 | <a name="model-angularvelocity"></a>`model.angularVelocity()`<br>`model.angularVelocity(xyz)`<br>`model.angularVelocity(x, y, z)` | Reads or sets angular velocity around the world X, Y and Z axes in degrees per second. Nonzero speed unlocks rotation. Static bodies reject this setter. |
 | <a name="model-applyimpulse"></a>`model.applyImpulse(xyz)` | Instantly changes a dynamic body’s velocity by the impulse vector divided by its mass. |
 | <a name="model-collideswith"></a>`model.collidesWith(other)` | Returns whether the two bodies are touching or overlapping now, including sensors. This query reports contact. Solid bodies and the solver handle blocking. |

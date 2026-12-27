@@ -1,0 +1,460 @@
+name: Test TheRottenEngine V0.30
+on:
+  push:
+    branches: [dev/v0.30, main]
+    paths:
+      - 'API.md'
+      - 'V0.30 (Hana)/**'
+      - 'Demos/V0.30/**'
+      - '.github/workflows/v030.yml'
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: V0.30 (Hana)
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: |
+            3.11
+            3.13
+            3.14
+            3.15
+            3.12
+      - name: Install build dependencies
+        run: |
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          sudo apt-get "${apt_options[@]}" update -qq
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends libopengl0 libglx0 libsdl2-dev libgl-dev zlib1g-dev nasm libturbojpeg0-dev libwebp-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth ffmpeg fonts-dejavu-core
+          python3.12 -m pip install nanobind==3.1.0
+      - name: Restore the static import libraries
+        id: formats
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/formats
+          key: blue-formats-linux-x64-assimp-6.0.6-webp-1.6.0-v1
+      - name: Check out Assimp 6.0.6
+        if: steps.formats.outputs.cache-hit != 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: assimp/assimp
+          ref: a79ff6bbce54d3e01186a918dc6374ed55317426
+          path: .ci-assimp
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/test/
+            !/samples/
+            !/port/
+          sparse-checkout-cone-mode: false
+      - name: Check out libwebp 1.6.0
+        if: steps.formats.outputs.cache-hit != 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: webmproject/libwebp
+          ref: 4fa21912338357f89e4fd51cf2368325b59e9bd9
+          path: .ci-webp
+          persist-credentials: false
+      - name: Build selected static model importers and the WebP decoder
+        if: steps.formats.outputs.cache-hit != 'true'
+        run: |
+          prefix="$RUNNER_TEMP/formats"
+          mkdir -p "$prefix"/{include,lib}
+          cmake -S ../.ci-assimp -B "$RUNNER_TEMP/assimp" -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DASSIMP_NO_EXPORT=ON \
+            -DASSIMP_BUILD_TESTS=OFF -DASSIMP_BUILD_ASSIMP_TOOLS=OFF -DASSIMP_BUILD_SAMPLES=OFF \
+            -DASSIMP_INSTALL=OFF -DASSIMP_BUILD_ZLIB=OFF -DASSIMP_BUILD_MINIZIP=ON \
+            -DASSIMP_WARNINGS_AS_ERRORS=OFF -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF \
+            -DASSIMP_BUILD_GLTF_IMPORTER=ON -DASSIMP_BUILD_FBX_IMPORTER=ON \
+            -DASSIMP_BUILD_COLLADA_IMPORTER=ON -DASSIMP_BUILD_3DS_IMPORTER=ON \
+            -DASSIMP_BUILD_PLY_IMPORTER=ON -DASSIMP_BUILD_STL_IMPORTER=ON
+          cmake --build "$RUNNER_TEMP/assimp" --target assimp --parallel 4
+          cp -r ../.ci-assimp/include/assimp "$prefix/include/"
+          cp -r "$RUNNER_TEMP/assimp/include/assimp/." "$prefix/include/assimp/"
+          cp "$(find "$RUNNER_TEMP/assimp" -name libassimp.a -print -quit)" "$prefix/lib/"
+          cmake -S ../.ci-webp -B "$RUNNER_TEMP/webp" -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF \
+            -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
+            -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
+          cmake --build "$RUNNER_TEMP/webp" --target webpdecoder --parallel 4
+          cp -r ../.ci-webp/src/webp "$prefix/include/"
+          cp "$(find "$RUNNER_TEMP/webp" -name libwebpdecoder.a -print -quit)" "$prefix/lib/"
+      - name: Cache the import libraries
+        if: steps.formats.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/formats
+          key: ${{ steps.formats.outputs.cache-primary-key }}
+      - name: Check native asset readers with sanitizers
+        run: |
+          c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+            tests/assets.cpp src/{Image,Jpeg,Png,Obj,Container}.cpp -lz -lturbojpeg -lwebp -o "$RUNNER_TEMP/assets"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/assets" "$RUNNER_TEMP"
+      - name: Test physics with sanitizers
+        run: |
+          c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/physics.cpp src/Physics.cpp -o "$RUNNER_TEMP/physics"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/physics"
+          c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/physics_regressions.cpp src/Physics.cpp -o "$RUNNER_TEMP/physics_regressions"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/physics_regressions"
+          c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/wind.cpp src/Physics.cpp -o "$RUNNER_TEMP/wind"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/wind"
+          c++ -std=c++17 -O2 tests/raycast_broadphase.cpp src/Physics.cpp -o "$RUNNER_TEMP/raycast_broadphase"
+          "$RUNNER_TEMP/raycast_broadphase"
+          c++ -std=c++17 -O2 tests/raycast_batch.cpp src/Physics.cpp -o "$RUNNER_TEMP/raycast_batch"
+          "$RUNNER_TEMP/raycast_batch"
+          c++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/raytrace.cpp -o "$RUNNER_TEMP/raytrace"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/raytrace"
+          c++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/liquid.cpp -o "$RUNNER_TEMP/liquid"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/liquid"
+          c++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/deformation.cpp src/Animation.cpp -o "$RUNNER_TEMP/deformation"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/deformation"
+          c++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/audio_input_ring.cpp -o "$RUNNER_TEMP/audio_input_ring"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/audio_input_ring"
+      - name: Check primitive winding, closed edges and UVs
+        run: |
+          c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+            tests/primitives.cpp src/Primitives.cpp -o "$RUNNER_TEMP/primitives"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/primitives"
+      - name: Check out libjpeg-turbo 3.2.2
+        uses: actions/checkout@v6
+        with:
+          repository: libjpeg-turbo/libjpeg-turbo
+          ref: 1c00544ba99ec151c3f4aa3c93c099f9079950cc
+          path: .ci-jpeg
+          persist-credentials: false
+      - name: Build a position-independent JPEG archive for the extensions
+        run: |
+          cmake -S ../.ci-jpeg -B "$RUNNER_TEMP/jpeg" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DENABLE_SHARED=OFF -DENABLE_STATIC=ON \
+            -DWITH_TOOLS=OFF -DWITH_TESTS=OFF -DWITH_SYSTEM_ZLIB=ON
+          cmake --build "$RUNNER_TEMP/jpeg" --target turbojpeg-static --parallel 4
+          mkdir -p "$RUNNER_TEMP/codec/lib" "$RUNNER_TEMP/codec/include"
+          cp "$RUNNER_TEMP/jpeg/libturbojpeg.a" "$RUNNER_TEMP/codec/lib/"
+          cp ../.ci-jpeg/src/turbojpeg.h "$RUNNER_TEMP/codec/include/"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/codec:$RUNNER_TEMP/formats" >> "$GITHUB_ENV"
+          echo "TRE_STATIC_JPEG=ON" >> "$GITHUB_ENV"
+      - name: Verify packaged Linux modules and API reference
+        if: hashFiles('V0.30 (Hana)/Compilations/SHA256SUMS') != ''
+        run: |
+          for v in 3.11 3.12 3.13 3.14 3.15; do
+            python$v -ISBu tests/packaged.py
+          done
+      - name: Verify signatures, input names and runnable documentation
+        if: hashFiles('V0.30 (Hana)/Compilations/SHA256SUMS') != ''
+        run: |
+          python3.12 -ISB tools/reference.py --check
+          SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3.12 -ISBu tests/documentation.py
+      - name: Build CPython 3.11 and 3.12 stable ABI modules
+        run: |
+          # Build from source even when the checkout includes prebuilt modules.
+          rm -f Compilations/tre.abi3.so Compilations/tre.cpython-311-x86_64-linux-gnu.so
+          ./Build.sh --help
+          ./Build.sh
+          (cd Compilations && sha256sum -c SHA256SUMS)
+          grep 'Py_LIMITED_API=0x030[Cc]0000' .build/python-3.12/CMakeFiles/tre.dir/flags.make
+          cd Compilations
+          test "$(find . -maxdepth 1 -type f -name '*.so' | wc -l)" -eq 2
+          for f in *.so; do
+            readelf -d "$f" | grep NEEDED
+            test "$(nm -D --defined-only "$f" | awk '/ PyInit_/ {print $3}')" = PyInit_tre
+            if readelf -d "$f" | grep -Ei 'libpython|libturbojpeg|libwebp|libassimp'; then exit 1; fi
+          done
+          sha256sum *.so | tee SHA256SUMS
+      - name: Test audio output and playback controls
+        run: |
+          mkdir -p "$RUNNER_TEMP/tones"
+          for spec in 'wav 48000 pcm_s16le 1' 'aiff 22050 pcm_s16be 2' 'flac 96000 flac 2' 'mp3 44100 libmp3lame 2' 'ogg 32000 libvorbis 1'; do
+            read -r ext rate codec nc <<< "$spec"
+            ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=440:sample_rate=$rate:duration=0.5" -ac "$nc" -c:a "$codec" "$RUNNER_TEMP/tones/tone.$ext"
+          done
+          c++ -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -I.build/audio-codecs tests/audio.cpp src/{Audio,AudioDecode}.cpp $(pkg-config --cflags --libs sdl2) -o "$RUNNER_TEMP/audio"
+          SDL_AUDIODRIVER=dummy UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/audio" "$RUNNER_TEMP/tones"
+          c++ -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/audio_effects_native.cpp $(pkg-config --cflags --libs sdl2) -o "$RUNNER_TEMP/audio-effects"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/audio-effects"
+          for v in 3.11 3.12 3.13 3.14 3.15; do
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python$v -I -S -u -X faulthandler tests/audio.py "$RUNNER_TEMP/tones"
+          done
+      - name: Render with isolated interpreters and no site packages
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEODRIVER: x11
+        run: |
+          for v in 3.11 3.12 3.13 3.14 3.15; do
+            xvfb-run -a python$v -I -S -u -X faulthandler smoke.py --events
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/formats.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/primitives.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/diagnostics.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/api.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/camera.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/logic_regressions.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/mouse_lock.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/mesa.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/text3d.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/error_codes.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/rebase.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/floating_view.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/input_devices.py
+            python$v -I -S -u -X faulthandler tests/game_saves.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/tools_math.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/raycast2d.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/wind.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/replace_mesh.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/offscreen.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/image_export.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/mesh_edit.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/masks.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/layer_composite.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/headless.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/render_camera.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/hud_shader.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/surface_transition.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/texture_formats.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/upscaling.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/reflection.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/volume.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/liquid.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/deformation.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/raycast_broadphase.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/raycast_batch.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/raytrace_image.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/raytrace_gpu.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/audio_input.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/camera_input.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/gl_capabilities.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/mesh_slice.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/data_creation.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/project_archive.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/frame_recording.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/media_export.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/media_mux.py
+          done
+          cd Compilations
+          sha256sum -c SHA256SUMS
+      - name: Smoke-test Hana example games
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEODRIVER: x11
+        run: |
+          xvfb-run -a python3.12 -ISBu ../Demos/V0.30/catch_the_light.py --smoke
+          xvfb-run -a python3.12 -ISBu ../Demos/V0.30/crystal_circuit.py --smoke
+          xvfb-run -a python3.12 -ISBu tests/package_game.py
+          xvfb-run -a python3.12 -ISBu tests/project_runner.py
+      - name: Verify local Web export and optional tools
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEODRIVER: x11
+        run: |
+          python3.12 -ISBu tests/web_export.py
+          python3.12 -ISBu tests/android_project_builder.py
+          python3.12 -ISBu tests/mesa_bundle.py
+          xvfb-run -a python3.12 -ISBu tests/project_extract.py
+          python3.12 -ISBu tests/site_links.py
+          python3.12 -ISBu tools/networking-local/test_loopback.py
+          xvfb-run -a python3.12 -ISBu tools/scene_editor.py --smoke
+      - name: Verify locally-built Python wheels (Linux)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEODRIVER: x11
+        run: xvfb-run -a python3.12 -ISBu tests/wheel_package.py --platform linux --version 0.30 --revision "$GITHUB_SHA"
+      - name: Test streamed movies, audio, image sequences and alpha
+        run: xvfb-run -a python3.12 -ISBu tests/media.py
+      - name: Measure simulation, submission and full-frame latency
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LP_NUM_THREADS: "3"
+          SDL_VIDEODRIVER: x11
+        run: xvfb-run -a python3.12 -ISBu tests/benchmark.py
+      - name: Compare matched unlit raster workload with Godot 4.8
+        if: github.ref_name == 'dev/v0.30-roadmap-m5'
+        continue-on-error: true
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LP_NUM_THREADS: "3"
+          SDL_VIDEODRIVER: x11
+          SDL_AUDIODRIVER: dummy
+        run: |
+          curl -fL --retry 3 --max-time 180 'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' -o "$RUNNER_TEMP/godot.zip"
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $RUNNER_TEMP/godot.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          xvfb-run -a -s "-screen 0 800x600x24" python3.12 -ISBu tools/comparison/rendering/tre_draw.py
+          xvfb-run -a -s "-screen 0 800x600x24" "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" --path tools/comparison/rendering/godot --display-driver x11 --rendering-method gl_compatibility --rendering-driver opengl3 --audio-driver Dummy --resolution 640x360
+      - name: Check the CPython stable ABI
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/python" -m pip install -q abi3audit
+          "$RUNNER_TEMP/audit/bin/abi3audit" --verbose --strict --assume-minimum-abi3 3.12 Compilations/tre.abi3.so
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TRE-V0.30-Linux-x86_64
+          path: |
+            V0.30 (Hana)/Compilations/tre*.so
+            V0.30 (Hana)/Compilations/SHA256SUMS
+            V0.30 (Hana)/Compilations/THIRD_PARTY_NOTICES.txt
+            V0.30 (Hana)/Compilations/LICENSE.txt
+          if-no-files-found: error
+          retention-days: 30
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: V0.30 (Hana)
+    env:
+      PYTHONUTF8: "1"
+      LP_NUM_THREADS: "3"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v5
+        id: deps
+        with:
+          path: ${{ runner.temp }}/tre-win
+          key: windows-x64-vs2022-${{ hashFiles('**/cmake/Windows.ps1') }}
+      - name: Compile pinned Windows libraries
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          choco install nasm --no-progress -y
+          $env:PATH += ";$env:ProgramFiles/NASM"
+          nasm -v
+          ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -DependenciesOnly
+      - uses: actions/cache/save@v5
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/tre-win
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - uses: actions/setup-python@v6
+        id: py311
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - uses: actions/setup-python@v6
+        id: py313
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: actions/setup-python@v6
+        id: py314
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - uses: actions/setup-python@v6
+        id: py315
+        with:
+          python-version: '3.15'
+          architecture: x64
+      - uses: actions/setup-python@v6
+        id: py312
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Verify packaged Windows modules and API reference
+        if: hashFiles('V0.30 (Hana)/Compilations/SHA256SUMS') != ''
+        run: |
+          $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
+          foreach ($python in $pythons) {
+            & $python -ISBu tests/packaged.py
+            if ($LASTEXITCODE) { throw "Packaged module check failed on $python" }
+          }
+          Remove-Item Compilations/tre.cp311-win_amd64.pyd,Compilations/tre.pyd,Compilations/SDL2.dll
+      - name: Build both Python extension modules
+        run: |
+          python -m pip install nanobind==3.1.0
+          ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -Python311 '${{ steps.py311.outputs.python-path }}' -Python312 '${{ steps.py312.outputs.python-path }}'
+          if ((Get-Content Compilations/SHA256SUMS).Count -lt 3) { throw 'Missing platform hashes' }
+          # Artifacts contain only the current platform. The checkout includes both.
+          $files = 'tre.cp311-win_amd64.pyd','tre.pyd','SDL2.dll','SDL2-LICENSE.txt','THIRD_PARTY_NOTICES.txt'
+          $files | ForEach-Object { (Get-FileHash "Compilations/$_").Hash.ToLower() + '  ' + $_ } |
+            Set-Content Compilations/SHA256SUMS -Encoding ascii
+          Get-Content Compilations/SHA256SUMS
+      - name: Check imports on Windows and exercise OpenGL with test-only Mesa
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = "$env:RUNNER_TEMP/mesa.7z"
+          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'Unexpected Mesa checksum' }
+          7z x $archive "-o$env:RUNNER_TEMP/mesa" "x64/*" -y
+          $mesa = "$env:RUNNER_TEMP/mesa/x64"
+          if (!(Test-Path "$mesa/opengl32.dll")) { throw 'Missing Mesa OpenGL driver for testing' }
+          $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
+          foreach ($python in $pythons) {
+            & $python -ISB -c "import sys; sys.path.insert(0,'Compilations'); import tre; print(sys.version,tre.__file__,tre.setGPU())"
+            if ($LASTEXITCODE) { throw "Import failed on $python" }
+            & $python -ISBu -X faulthandler tests/mesa.py "$mesa/opengl32.dll"
+            if ($LASTEXITCODE) { throw "Direct Mesa selection failed on $python (exit $LASTEXITCODE)" }
+            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/logic_regressions.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py','tests/rebase.py','tests/floating_view.py','tests/input_devices.py','tests/game_saves.py','tests/tools_math.py','tests/raycast2d.py','tests/wind.py','tests/replace_mesh.py','tests/offscreen.py','tests/image_export.py','tests/mesh_edit.py','tests/masks.py','tests/layer_composite.py','tests/headless.py','tests/render_camera.py','tests/hud_shader.py','tests/surface_transition.py','tests/texture_formats.py','tests/upscaling.py','tests/reflection.py','tests/volume.py','tests/liquid.py','tests/deformation.py','tests/raycast_broadphase.py','tests/raycast_batch.py','tests/raytrace_image.py','tests/raytrace_gpu.py','tests/audio_input.py','tests/gl_capabilities.py','tests/mesh_slice.py','tests/data_creation.py','tests/project_archive.py') {
+              & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
+              if ($LASTEXITCODE) { throw "$test failed on $python" }
+            }
+          }
+      - name: Smoke-test Hana example games
+        run: |
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" ../Demos/V0.30/catch_the_light.py --smoke
+          if ($LASTEXITCODE) { throw '2D example failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" ../Demos/V0.30/crystal_circuit.py --smoke
+          if ($LASTEXITCODE) { throw '3D example failed' }
+      - name: Verify local Web export and optional tools
+        run: |
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/web_export.py
+          if ($LASTEXITCODE) { throw 'Web export host validation failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/android_project_builder.py
+          if ($LASTEXITCODE) { throw 'Android export host validation failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/mesa_bundle.py
+          if ($LASTEXITCODE) { throw 'Mesa bundle structural validation failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/project_extract.py
+          if ($LASTEXITCODE) { throw 'Project extractor/visualizer validation failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/site_links.py
+          if ($LASTEXITCODE) { throw 'Site links failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tools/networking-local/test_loopback.py
+          if ($LASTEXITCODE) { throw 'Local networking tests failed' }
+      - name: Verify locally-built Python wheels (Windows)
+        run: |
+          $mesa = "$env:RUNNER_TEMP/mesa/x64"
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/wheel_package.py --platform windows --version 0.30 --revision '${{ github.sha }}' --mesa "$mesa/opengl32.dll"
+          if ($LASTEXITCODE) { throw 'Windows wheel installation failed' }
+      - name: Test native Windows game launcher
+        run: |
+          $mesa = "$env:RUNNER_TEMP/mesa/x64"
+          & '${{ steps.py312.outputs.python-path }}' -ISBu -X faulthandler tests/windows_package.py --mesa "$mesa/opengl32.dll"
+          if ($LASTEXITCODE) { throw 'Windows native launcher failed' }
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/project_runner.py --mesa "$mesa/opengl32.dll"
+          if ($LASTEXITCODE) { throw 'Windows project runner failed' }
+      - name: Measure simulation, submission and full-frame latency
+        run: |
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/benchmark.py
+      - name: Test streamed movies, audio, image sequences and alpha
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
+          $mesa = "$env:RUNNER_TEMP/mesa/x64"
+          $pythons = @('${{ steps.py311.outputs.python-path }}','${{ steps.py312.outputs.python-path }}','${{ steps.py313.outputs.python-path }}','${{ steps.py314.outputs.python-path }}','${{ steps.py315.outputs.python-path }}')
+          foreach ($python in $pythons) {
+            foreach ($test in 'tests/media.py','tests/media_export.py','tests/media_mux.py','tests/frame_recording.py','tests/camera_input.py','tests/api.py') {
+              & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
+              if ($LASTEXITCODE) { throw "$test failed on $python" }
+            }
+          }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TRE-V0.30-Windows-x64
+          path: |
+            V0.30 (Hana)/Compilations/tre*.pyd
+            V0.30 (Hana)/Compilations/SDL2.dll
+            V0.30 (Hana)/Compilations/SDL2-LICENSE.txt
+            V0.30 (Hana)/Compilations/SHA256SUMS
+            V0.30 (Hana)/Compilations/THIRD_PARTY_NOTICES.txt
+            V0.30 (Hana)/Compilations/LICENSE.txt
+          if-no-files-found: error
+          retention-days: 30

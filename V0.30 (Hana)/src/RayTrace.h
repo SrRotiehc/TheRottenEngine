@@ -1,0 +1,311 @@
+#pragma once
+// An opt-in CPU triangle ray renderer. Independent of OpenGL, physics and
+// Python; default raster rendering never builds, stores or traverses this BVH.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <numeric>
+#include <atomic>
+#include <future>
+#include <thread>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace blue::raytrace {
+using Vec=std::array<double,3>;
+inline constexpr std::size_t maxTriangles=200000;
+inline constexpr std::size_t maxVertices=600000;
+inline constexpr std::size_t maxModels=512;
+inline constexpr std::uint64_t maxSamples=2097152;
+inline constexpr std::uint64_t workLimit=100000000;
+
+inline Vec add(Vec a,const Vec& b){for(int i=0;i<3;++i)a[i]+=b[i];return a;}
+inline Vec sub(Vec a,const Vec& b){for(int i=0;i<3;++i)a[i]-=b[i];return a;}
+inline Vec mul(Vec a,double t){for(auto& x:a)x*=t;return a;}
+inline double dot(const Vec& a,const Vec& b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+inline Vec cross(const Vec& a,const Vec& b){return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};}
+inline double norm(const Vec& a){return std::hypot(a[0],a[1],a[2]);}
+inline Vec unit(const Vec& a){
+    const double length=norm(a);
+    if(!(length>0 && std::isfinite(length)))throw std::invalid_argument("TRE ray tracing requires a finite nonzero vector.");
+    return {a[0]/length,a[1]/length,a[2]/length};
+}
+inline Vec normalOr(const Vec& a,const Vec& fallback){
+    const double length=norm(a);
+    if(!(length>1e-30 && std::isfinite(length)))return fallback;
+    return {a[0]/length,a[1]/length,a[2]/length};
+}
+inline bool finite(const Vec& v){return std::isfinite(v[0])&&std::isfinite(v[1])&&std::isfinite(v[2]);}
+inline bool validColor(const Vec& v){return finite(v)&&v[0]>=0&&v[0]<=1&&v[1]>=0&&v[1]<=1&&v[2]>=0&&v[2]<=1;}
+struct Material {
+    Vec color{1,1,1}; // normalized display RGB; simple Whitted shading, no HDR or color management
+    double reflectivity=0;
+    bool lit=true,casts=true,receives=true;
+};
+struct Triangle {
+    Vec a,b,c; // camera-relative world coordinates
+    Vec na{},nb{},nc{}; // inverse-transpose transformed vertex normals, or zero
+    Material material;
+};
+struct Camera {
+    Vec origin{},right{1,0,0},up{0,1,0},forward{0,0,-1};
+    double halfHeight=std::tan(3.14159265358979323846/6),nearDepth=.1,farDepth=5000;
+};
+struct Settings {
+    int width=256,height=256,samples=1,bounces=1;
+    Vec light=unit({.4,1,.3}),background{0,0,0};
+    double ambient=.2;
+    bool shadows=true;
+};
+inline void validate(const Settings& s){
+    if(s.width<1 || s.height<1 || s.width>2048 || s.height>2048 ||
+       (s.samples!=1 && s.samples!=4 && s.samples!=9 && s.samples!=16) ||
+       std::uint64_t(s.width)*s.height*s.samples>maxSamples || s.bounces<0 || s.bounces>3)
+        throw std::invalid_argument("TRE ray tracing image/sample/bounce limits exceeded (2048 per side, samples 1/4/9/16, 2097152 total primary samples, bounces 0-3).");
+    if(!validColor(s.background) || !std::isfinite(s.ambient) || s.ambient<0 || s.ambient>1)
+        throw std::invalid_argument("TRE ray tracing background and ambient must be in range.");
+    (void)unit(s.light);
+}
+inline void validate(const Camera& c){
+    if(!finite(c.origin) || !finite(c.right) || !finite(c.up) || !finite(c.forward) ||
+       !std::isfinite(c.halfHeight) || c.halfHeight<=0 || c.halfHeight>1e6 || !std::isfinite(c.nearDepth) ||
+       !std::isfinite(c.farDepth) || c.nearDepth<=0 || c.farDepth<=c.nearDepth ||
+       std::abs(norm(c.right)-1)>1e-6 || std::abs(norm(c.up)-1)>1e-6 ||
+       std::abs(norm(c.forward)-1)>1e-6 || std::abs(dot(c.right,c.up))>1e-6 ||
+       std::abs(dot(c.right,c.forward))>1e-6 || std::abs(dot(c.up,c.forward))>1e-6)
+        throw std::invalid_argument("TRE ray tracing camera has an invalid perspective or basis.");
+}
+class Scene {
+    struct Face {
+        Vec a,e1,e2,normal,na,nb,nc,center,min,max;
+        Material material;
+        double parallelEps;
+    };
+    struct Node {Vec min,max;std::size_t begin,end,left=0,right=0;};
+    struct Hit {
+        std::size_t index=std::numeric_limits<std::size_t>::max();
+        double distance,u=0,v=0;
+        bool found()const{return index!=std::numeric_limits<std::size_t>::max();}
+    };
+    std::vector<Face> faces;
+    std::vector<std::size_t> order;
+    std::vector<Node> nodes;
+
+    std::size_t build(std::size_t begin,std::size_t end){
+        const double inf=std::numeric_limits<double>::infinity();
+        Node node{{inf,inf,inf},{-inf,-inf,-inf},begin,end};
+        Vec centerMin=node.min,centerMax=node.max;
+        for(std::size_t i=begin;i<end;++i){
+            const auto& f=faces[order[i]];
+            for(int k=0;k<3;++k){
+                node.min[k]=std::min(node.min[k],f.min[k]);
+                node.max[k]=std::max(node.max[k],f.max[k]);
+                centerMin[k]=std::min(centerMin[k],f.center[k]);
+                centerMax[k]=std::max(centerMax[k],f.center[k]);
+            }
+        }
+        const auto index=nodes.size();
+        nodes.push_back(node);
+        if(end-begin>4){
+            int axis=0;
+            for(int k=1;k<3;++k)if(centerMax[k]-centerMin[k]>centerMax[axis]-centerMin[axis])axis=k;
+            const auto mid=begin+(end-begin)/2;
+            std::nth_element(order.begin()+begin,order.begin()+mid,order.begin()+end,
+                [&](std::size_t a,std::size_t b){
+                    if(faces[a].center[axis]!=faces[b].center[axis])return faces[a].center[axis]<faces[b].center[axis];
+                    return a<b;
+                });
+            const auto left=build(begin,mid),right=build(mid,end);
+            nodes[index].left=left;nodes[index].right=right;
+        }
+        return index;
+    }
+    // Reserve work in small blocks instead of contending for one atomic
+    // on every triangle. The limit belongs to the whole image, not a row.
+    struct Work {
+        std::atomic<std::uint64_t>& remaining;
+        unsigned credit=0;
+        ~Work(){if(credit)remaining.fetch_add(credit,std::memory_order_relaxed);}
+    };
+    static void checkWork(Work& work){
+        if(!work.credit){
+            auto available=work.remaining.load(std::memory_order_relaxed);
+            for(;;){
+                if(!available)throw std::runtime_error("TRE CPU ray tracing work limit reached; reduce image, samples, bounces or geometry.");
+                unsigned take=available>=65536?1024:1;
+                if(work.remaining.compare_exchange_weak(available,available-take,std::memory_order_relaxed)){
+                    work.credit=take;
+                    break;
+                }
+            }
+        }
+        --work.credit;
+    }
+    static bool slab(const Node& node,const Vec& p,const Vec& d,double lo,double hi,double& entry){
+        for(int k=0;k<3;++k){
+            if(d[k]==0){if(p[k]<node.min[k] || p[k]>node.max[k])return false;continue;}
+            double a=(node.min[k]-p[k])/d[k],b=(node.max[k]-p[k])/d[k];
+            lo=std::max(lo,std::min(a,b));hi=std::min(hi,std::max(a,b));
+            if(hi<lo)return false;
+        }
+        entry=lo;return true;
+    }
+    static bool intersect(const Face& face,const Vec& p,const Vec& d,double lo,double hi,double& t,double& u,double& v){
+        // Möller–Trumbore, two-sided. Scale the parallel tolerance by
+        // triangle area so very small valid triangles remain intersectable.
+        const auto h=cross(d,face.e2);
+        const double det=dot(face.e1,h);
+        if(std::abs(det)<=face.parallelEps)return false;
+        const auto s=sub(p,face.a);
+        u=dot(s,h)/det;
+        if(u<-1e-12 || u>1+1e-12)return false;
+        const auto q=cross(s,face.e1);
+        v=dot(d,q)/det;
+        if(v<-1e-12 || u+v>1+1e-12)return false;
+        u=std::clamp(u,0.,1.);v=std::clamp(v,0.,1-u);
+        t=dot(face.e2,q)/det;
+        return t>=lo && t<=hi && std::isfinite(t);
+    }
+    Hit nearest(const Vec& p,const Vec& d,double lo,double hi,bool shadow,std::size_t ignore,Work& work)const{
+        Hit hit;hit.distance=hi;
+        std::array<std::size_t,std::numeric_limits<std::size_t>::digits+1> stack{};
+        std::size_t count=0;
+        if(!nodes.empty())stack[count++]=0;
+        while(count){
+            const auto& n=nodes[stack[--count]];
+            double entry;
+            checkWork(work);
+            if(!slab(n,p,d,lo,hit.distance,entry))continue;
+            if(n.end-n.begin<=4){
+                for(auto j=n.begin;j<n.end;++j){
+                    const auto i=order[j];
+                    if(i==ignore || (shadow&&!faces[i].material.casts))continue;
+                    checkWork(work);
+                    double t,u,v;
+                    if(intersect(faces[i],p,d,lo,hit.distance,t,u,v)&&(!hit.found() || t<hit.distance || (t==hit.distance && i<hit.index))){
+                        hit={i,t,u,v};
+                        if(shadow)return hit;
+                    }
+                }
+            }else{
+                // Traverse the child whose bounds enter first so a close
+                // intersection can prune farther geometry.
+                double l=0,r=0;
+                const auto& left=nodes[n.left];const auto& right=nodes[n.right];
+                checkWork(work);checkWork(work);
+                const bool a=slab(left,p,d,lo,hit.distance,l),b=slab(right,p,d,lo,hit.distance,r);
+                if(a&&b){
+                    if(l<=r){stack[count++]=n.right;stack[count++]=n.left;}
+                    else {stack[count++]=n.left;stack[count++]=n.right;}
+                }else if(a)stack[count++]=n.left;
+                else if(b)stack[count++]=n.right;
+            }
+        }
+        return hit;
+    }
+    Vec trace(const Vec& p,const Vec& d,double lo,double hi,const Settings& s,const Vec& light,int bounces,
+              std::size_t ignore,Work& work)const{
+        const auto hit=nearest(p,d,lo,hi,false,ignore,work);
+        if(!hit.found())return s.background;
+        const auto& f=faces[hit.index];
+        const auto at=add(p,mul(d,hit.distance));
+        auto geom=f.normal;
+        if(dot(geom,d)>0)geom=mul(geom,-1);
+        auto shading=normalOr(add(add(mul(f.na,1-hit.u-hit.v),mul(f.nb,hit.u)),mul(f.nc,hit.v)),geom);
+        if(dot(shading,geom)<0)shading=mul(shading,-1);
+        if(dot(shading,d)>0)shading=geom;
+        // Offset secondary rays along the geometric normal, not a smoothed
+        // normal that might point into the surface. Relative precision at
+        // far positions matters; use a small scale-aware offset.
+        const double bias=1e-8+32*std::numeric_limits<double>::epsilon()*std::max({std::abs(at[0]),std::abs(at[1]),std::abs(at[2])});
+        const auto secondary=add(at,mul(geom,bias));
+        double illumination=1;
+        if(f.material.lit){
+            double diffuse=dot(geom,light)>0?std::max(0.,dot(shading,light)):0;
+            if(diffuse>0 && s.shadows && f.material.receives &&
+               nearest(secondary,light,0,std::numeric_limits<double>::infinity(),true,hit.index,work).found())diffuse=0;
+            illumination=s.ambient+(1-s.ambient)*diffuse;
+        }
+        const auto direct=mul(f.material.color,std::clamp(illumination,0.,1.));
+        if(!bounces || f.material.reflectivity==0)return direct;
+        auto reflected=unit(sub(d,mul(shading,2*dot(d,shading))));
+        if(dot(reflected,geom)<=0)reflected=unit(sub(d,mul(geom,2*dot(d,geom))));
+        const auto indirect=trace(secondary,reflected,0,std::numeric_limits<double>::infinity(),s,light,bounces-1,hit.index,work);
+        return add(mul(direct,1-f.material.reflectivity),mul(indirect,f.material.reflectivity));
+    }
+public:
+    explicit Scene(std::vector<Triangle> triangles){
+        if(triangles.size()>maxTriangles)throw std::invalid_argument("TRE CPU ray tracing accepts at most 200000 triangles.");
+        faces.reserve(triangles.size());
+        for(const auto& t:triangles){
+            for(const auto& p:{t.a,t.b,t.c})for(auto x:p)
+                if(!std::isfinite(x)||std::abs(x)>1e9)throw std::invalid_argument("TRE ray tracing geometry must be finite and within 1e9 units of the camera.");
+            if(!finite(t.na)||!finite(t.nb)||!finite(t.nc)||!validColor(t.material.color)||
+               !std::isfinite(t.material.reflectivity)||t.material.reflectivity<0||t.material.reflectivity>1)
+                throw std::invalid_argument("TRE ray tracing material/normal values are invalid.");
+            auto e1=sub(t.b,t.a),e2=sub(t.c,t.a);
+            auto n=cross(e1,e2);
+            const double area=norm(n);
+            if(!(area>1e-30))continue; // zero-area mesh faces cannot intersect a ray
+            Face f{t.a,e1,e2,unit(n),t.na,t.nb,t.nc,{},{},{},t.material,1e-14*norm(e1)*norm(e2)};
+            for(int k=0;k<3;++k){
+                f.center[k]=(t.a[k]+t.b[k]+t.c[k])/3;
+                const double min=std::min({t.a[k],t.b[k],t.c[k]}),max=std::max({t.a[k],t.b[k],t.c[k]});
+                const double pad=1e-12+8*std::numeric_limits<double>::epsilon()*std::max(std::abs(min),std::abs(max));
+                f.min[k]=min-pad;f.max[k]=max+pad;
+            }
+            faces.push_back(f);
+        }
+        order.resize(faces.size());std::iota(order.begin(),order.end(),std::size_t(0));
+        if(!order.empty()){nodes.reserve(2*order.size());build(0,order.size());}
+    }
+    std::vector<std::uint8_t> render(const Camera& camera,const Settings& settings,unsigned threads=1)const{
+        validate(camera);validate(settings);
+        const auto light=unit(settings.light);
+        const int side=static_cast<int>(std::sqrt(settings.samples));
+        const double halfWidth=camera.halfHeight*settings.width/settings.height;
+        std::vector<std::uint8_t> image(std::size_t(settings.width)*settings.height*4);
+        std::atomic<int> row{0};
+        std::atomic<std::uint64_t> remaining{workLimit};
+        auto worker=[&]{
+            Work work{remaining};
+            for(;;){
+                int y=row.fetch_add(1,std::memory_order_relaxed);
+                if(y>=settings.height)return;
+                constexpr std::size_t noIgnore=std::numeric_limits<std::size_t>::max();
+                for(int x=0;x<settings.width;++x){
+                    Vec color{};
+                    for(int sy=0;sy<side;++sy)for(int sx=0;sx<side;++sx){
+                        const double u=(2*(x+(sx+.5)/side)/settings.width-1)*halfWidth;
+                        const double v=(1-2*(y+(sy+.5)/side)/settings.height)*camera.halfHeight;
+                        const auto dir=unit(add(add(camera.forward,mul(camera.right,u)),mul(camera.up,v)));
+                        const double forward=dot(dir,camera.forward);
+                        const auto rgb=trace(camera.origin,dir,camera.nearDepth/forward,camera.farDepth/forward,
+                                             settings,light,settings.bounces,noIgnore,work);
+                        color=add(color,rgb);
+                    }
+                    auto i=(std::size_t(y)*settings.width+x)*4;
+                    for(int k=0;k<3;++k)image[i+k]=static_cast<std::uint8_t>(std::lround(255*std::clamp(color[k]/settings.samples,0.,1.)));
+                    image[i+3]=255;
+                }
+            }
+        };
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(__EMSCRIPTEN__)
+        std::vector<std::future<void>> pending;
+        auto count=std::min({threads,32u,unsigned(settings.height),
+                            1u+unsigned(settings.width*settings.height*settings.samples)/4096u});
+        for(unsigned i=1;i<count;++i)pending.emplace_back(std::async(std::launch::async,worker));
+        worker();
+        for(auto& job:pending)job.get();
+#else
+        (void)threads;
+        worker();
+#endif
+        return image;
+    }
+};
+} // namespace blue::raytrace

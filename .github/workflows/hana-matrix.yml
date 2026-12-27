@@ -1,0 +1,163 @@
+name: Hana desktop compatibility matrix
+on:
+  workflow_dispatch:
+    inputs:
+      lab:
+        description: Also run on dedicated Windows 10 and 11 clean test hosts
+        type: boolean
+        default: false
+  push:
+    branches: [dev/v0.30, main]
+    paths:
+      - '.github/workflows/hana-matrix.yml'
+      - 'V0.30 (Hana)/Compilations/**'
+      - 'V0.30 (Hana)/tests/compatibility.py'
+      - 'V0.30 (Hana)/tests/logic_regressions.py'
+      - 'V0.30 (Hana)/tests/portability_tools.py'
+      - 'V0.30 (Hana)/tools/launcher/**'
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: V0.30 (Hana)
+jobs:
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: |
+            3.11
+            3.13
+            3.14
+            3.15
+            3.12
+      - name: Verify shipped modules across Python ABIs and X11
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libopengl0 libgl1-mesa-dri libglx-mesa0 libsdl2-2.0-0 xvfb xauth xwayland weston
+          e=Compilations
+          if [ "$(uname -m)" = aarch64 ]; then e=Compilations/arm64; fi
+          echo "ENGINE=$e" >> "$GITHUB_ENV"
+          (cd "$e" && sha256sum -c SHA256SUMS)
+          for minor in 11 12 13 14 15; do
+            xvfb-run -a python3.$minor -ISBu tests/compatibility.py --engine "$e" --driver x11 --no-audio
+          done
+          SDL_VIDEODRIVER=x11 xvfb-run -a python3 -ISBu tests/logic_regressions.py --engine "$e"
+          python3 -ISB tests/game_saves.py --engine "$e"
+          python3 -ISB tests/portability_tools.py
+          python3 -ISB tools/tre_doctor.py --engine "$e"
+      - name: Native Wayland and XWayland
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)" WAYLAND_DISPLAY=hana
+          # Give SDL 2.0.20 on Jammy a keyboard and pointer seat to match a desktop.
+          backend=headless-backend.so
+          if [[ "${{ matrix.os }}" = ubuntu-22.04 ]]; then
+            backend=x11-backend.so
+            export DISPLAY=:91
+            Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp &
+            for n in {1..30}; do test -S /tmp/.X11-unix/X91 && break; sleep 0.5; done
+          fi
+          weston --backend="$backend" --socket=hana --idle-time=0 --xwayland --log="$RUNNER_TEMP/weston.log" &
+          pid=$!
+          trap 'cat "$RUNNER_TEMP/weston.log"; kill "$pid" || true' EXIT
+          for n in {1..60}; do test -S "$XDG_RUNTIME_DIR/hana" && break; sleep 0.5; done
+          python3 -ISBu tests/compatibility.py --engine "$ENGINE" --driver wayland --no-audio || {
+            gdb --batch -ex run -ex bt --args python3 -ISBu tests/compatibility.py --engine "$ENGINE" --driver wayland --no-audio
+            exit 1
+          }
+          export DISPLAY=$(grep -ioE 'display :[0-9]+' "$RUNNER_TEMP/weston.log" | tail -1 | cut -d' ' -f2)
+          test -n "$DISPLAY"
+          python3 -ISBu tests/compatibility.py --engine "$ENGINE" --driver x11 --no-audio
+  distributions:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12','debian:13','fedora:45','archlinux:base']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          docker run --rm -v "$PWD:/tre:ro" -w /tre -e LIBGL_ALWAYS_SOFTWARE=1 '${{ matrix.image }}' bash -ec '
+            if command -v apt-get; then
+              apt-get update -qq
+              apt-get install -y python3 libopengl0 libgl1-mesa-dri libglx-mesa0 libsdl2-2.0-0 xvfb xauth
+            elif command -v dnf; then
+              dnf install -y python3 sdl2-compat libglvnd-opengl libglvnd-glx mesa-dri-drivers mesa-libGL xorg-x11-server-Xvfb
+            else
+              pacman -Syu --noconfirm --needed python sdl2-compat mesa libglvnd xorg-server-xvfb
+            fi
+            Xvfb :88 -screen 0 1024x768x24 -nolisten tcp &
+            export DISPLAY=:88
+            for n in {1..20}; do test -S /tmp/.X11-unix/X88 && break; sleep 1; done
+            python3 -ISBu tests/compatibility.py --driver x11 --no-audio'
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [windows-2022,windows-2025]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Test deployed runtime and all compatibility modes with Mesa
+        run: |
+          $archive="$env:RUNNER_TEMP/mesa.7z"
+          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'Unexpected Mesa checksum' }
+          7z x $archive "-o$env:RUNNER_TEMP/mesa" "x64/*" -y
+          python -ISB tools/tre_doctor.py --engine Compilations
+          if ($LASTEXITCODE) { throw "Runtime diagnostic failed" }
+          python -ISBu tests/compatibility.py --mesa "$env:RUNNER_TEMP/mesa/x64/opengl32.dll" --no-audio
+          if ($LASTEXITCODE) { throw "Compatibility test failed" }
+          python -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/logic_regressions.py
+  windows-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          architecture: arm64
+          python-version: '3.12'
+      - name: Verify native ARM64 prerequisite checks and build the ARM64 launcher
+        run: |
+          python -ISB tools/tre_doctor.py --engine Compilations/arm64
+          if ($LASTEXITCODE) { throw 'ARM64 runtime diagnostic failed' }
+          python -ISB -c "import sys, pathlib; sys.path.insert(0, str(pathlib.Path('Compilations/arm64').resolve())); import tre; print(tre.__file__)"
+          if ($LASTEXITCODE) { throw 'ARM64 import failed' }
+          cmake -S tools/launcher -B .build/launcher-arm64 -A ARM64
+          if ($LASTEXITCODE) { throw 'ARM64 configure failed' }
+          cmake --build .build/launcher-arm64 --config Release
+  lab:
+    if: github.event_name == 'workflow_dispatch' && inputs.lab
+    strategy:
+      matrix:
+        system: [windows-10-clean,windows-11-clean]
+    runs-on: [self-hosted, Windows, X64, "${{ matrix.system }}"]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python -ISBu tests/compatibility.py
