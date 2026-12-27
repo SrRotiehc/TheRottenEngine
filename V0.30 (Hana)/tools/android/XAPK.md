@@ -148,3 +148,20 @@ read successfully by apkfile and each extracted APK passed SDK signing checks.
 |---|---|---|
 | x86_64 GLES 3.0 probe (revised) | `5ffd7e04d461a5ba28af15b7bc9f39c8a130b9b9f10d7b28dc92fe8e7eac813c` | `705d719f152f57710627f86c37a8453a6f31c2ae210522ac4d8fed5d835bba6e` |
 | arm64-v8a GLES 3.2 probe (revised) | `d906a41872afcc498623d00088be5075b94406c52cf254d454fee6bfa214b8e7` | `65edf1970a4c7840b53a1bda74bbe50659d1f53eb3dbb02a5c1941e36655e59a` |
+
+### Final v2 runtime proof artifacts
+
+The startup test was corrected to isolate prior save state and write the
+synthetic save atomically. The current debug APKs were rebuilt, independently
+parsed as single-APK XAPK v2, extracted byte-identically and verified again
+by Android Build Tools. The x86_64 V2 APK passed startup on the actual API 24
+emulator: project assets/save, fail-safe legacy no-clobber handling, PNG/WAV/font
+operations and exact red cube/blue HUD renderer pixels. This establishes working
+native runtime in the tested GLES 3.0 emulator profile; ARM64 is cross-built
+but still not executed on physical hardware. Proprietary XAPK installer and
+multi-split compatibility remain untested.
+
+| Build | Original/extracted APK SHA-256 | XAPK SHA-256 |
+|---|---|---|
+| x86_64 final v2 | `77edfcdb2b3ade3307daed7b9267dff9e2bec66e07aacacab775d0a8e5cf7a2a` | `721081cd039e46a862d63223fbf2c7713e86522e0ac8197314f0c8baf5bbb1a8` |
+| arm64-v8a final v2 | `b5ae4a56dd97231b7048dc47240ee395a9c75e137e9dc8e2639eaa496a69fa34` | `ae79fd8743738493128ee7a8e95e484280eab4f131dd3e2fea23c44938ebcd16` |
