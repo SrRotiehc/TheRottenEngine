@@ -2,10 +2,15 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
+import argparse
 
 root = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(root / "Compilations"))
+parser = argparse.ArgumentParser()
+parser.add_argument("--engine", type=Path, default=root / "Compilations")
+engine = parser.parse_args().engine.resolve()
+sys.path.insert(0, str(engine))
 import tre
+assert Path(tre.__file__).resolve().parent == engine
 
 
 def fail(code, fn, *args):

@@ -12,6 +12,7 @@ on:
       - '.github/workflows/hana-matrix.yml'
       - 'V0.30 (Hana)/Compilations/**'
       - 'V0.30 (Hana)/tests/compatibility.py'
+      - 'V0.30 (Hana)/tests/logic_regressions.py'
       - 'V0.30 (Hana)/tests/portability_tools.py'
       - 'V0.30 (Hana)/tools/launcher/**'
 permissions:
@@ -52,6 +53,8 @@ jobs:
           for minor in 11 12 13 14 15; do
             xvfb-run -a python3.$minor -ISBu tests/compatibility.py --engine "$e" --driver x11 --no-audio
           done
+          SDL_VIDEODRIVER=x11 xvfb-run -a python3 -ISBu tests/logic_regressions.py --engine "$e"
+          python3 -ISB tests/game_saves.py --engine "$e"
           python3 -ISB tests/portability_tools.py
           python3 -ISB tools/tre_doctor.py --engine "$e"
       - name: Native Wayland and XWayland
@@ -124,6 +127,8 @@ jobs:
           python -ISB tools/tre_doctor.py --engine Compilations
           if ($LASTEXITCODE) { throw "Runtime diagnostic failed" }
           python -ISBu tests/compatibility.py --mesa "$env:RUNNER_TEMP/mesa/x64/opengl32.dll" --no-audio
+          if ($LASTEXITCODE) { throw "Compatibility test failed" }
+          python -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/logic_regressions.py
   windows-arm:
     runs-on: windows-11-arm
     timeout-minutes: 12

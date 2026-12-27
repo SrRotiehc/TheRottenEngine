@@ -100,7 +100,10 @@ jobs:
               adb shell pidof org.tre.probe:tre | tr -d '\r'
             fi
           }
+          # Keep the launch PID so exit information remains available after
+          # a very early failure, even when another service also crashed.
           adb shell am start -W -n org.tre.probe/.TreActivity
+          launch_pid=$(game_pid || true)
           for i in {1..45}; do
             adb logcat -d -s TREProbe >activity.log
             if grep -q TRE_ANDROID_RENDER_OK activity.log; then
@@ -127,5 +130,12 @@ jobs:
           cat activity.log
           adb shell dumpsys activity activities | head -100 || true
           adb logcat -d -s AndroidRuntime linker SDL ActivityTaskManager ActivityManager | grep -E 'org.tre.probe|TRE|SDL|FATAL|Exception' | tail -120 || true
+          if (( ${{ matrix.api }} >= 30 )); then
+            adb shell dumpsys activity exit-info org.tre.probe | head -120 || true
+          fi
+          if [[ "$launch_pid" =~ ^[0-9]+$ ]]; then
+            adb logcat -d -b main -b system -b crash --pid="$launch_pid" | tail -120 || true
+          fi
+          adb logcat -d -b crash | grep -C 8 'org.tre.probe' | tail -100 || true
           adb logcat -d -b crash | tail -80 || true
           exit 1
