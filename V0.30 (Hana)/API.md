@@ -365,7 +365,7 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 | --- | --- |
 | <a name="tre-appdirectory"></a>`tre.appDirectory(appId, kind="data", create=False)` | Resolve absolute app-only directory under TRE/appId/kind, optionally create it. Kinds data, cache, config, log, temp; lowercase portable app ID. |
 | <a name="tre-openappstorage"></a>`tre.openAppStorage(appId, kind="data", create=False, *, maxBytes=67108864, maxEntries=4096)` | Open existing or explicitly create a scoped AppStorage. Per-file operation limit 1–256 MiB, list entry limit 1–10,000. Not disk quota. |
-| <a name="appstorage-root"></a>`AppStorage.root` | Read-only absolute app directory path property (not a callable). |
+| `AppStorage.root` | Read-only absolute app directory path property (not a callable). |
 | <a name="appstorage-mkdir"></a>`AppStorage.mkdir(path, parents=False)` | Create relative directory; optionally create safe parent directories. Returns None. |
 | <a name="appstorage-list"></a>`AppStorage.list(path="", recursive=False)` | Sorted (relativePath, kind, byteSize-or-None) rows within the app root. Bounded depth and entry count; rejects unsafe links/files. |
 | <a name="appstorage-read"></a>`AppStorage.read(path, *, text=False)` | Read bounded regular-file bytes or strict UTF-8 text. |
@@ -382,7 +382,6 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 - [AppStorage.mkdir](#appstorage-mkdir)
 - [AppStorage.move](#appstorage-move)
 - [AppStorage.read](#appstorage-read)
-- [AppStorage.root](#appstorage-root)
 - [AppStorage.space](#appstorage-space)
 - [AppStorage.write](#appstorage-write)
 - [AssetTask.ready](#assettask-ready)
@@ -539,8 +538,8 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 - [SurfaceTransition.toWorld](#surfacetransition-toworld)
 - [TextureSource.textureFormat](#source-textureformat)
 - [Timer.cancel](#timer-cancel)
-- [tre.atlas](#tre-atlas)
 - [tre.appDirectory](#tre-appdirectory)
+- [tre.atlas](#tre-atlas)
 - [tre.audioInputDevices](#tre-audioinputdevices)
 - [tre.bugReport](#tre-bugreport)
 - [tre.cacheStats](#tre-cachestats)

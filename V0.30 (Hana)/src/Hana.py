@@ -2763,7 +2763,8 @@ class AppStorage:
                     for entry in scan:
                         rel=parts+(entry.name,)
                         _storage_parts("/".join(rel))
-                        info=entry.stat(follow_symlinks=False)
+                        # On Windows DirEntry.stat omits inode/link counts; use a real stat.
+                        info=self._stat(directory,entry.name)
                         folder=_storage_stat.S_ISDIR(info.st_mode)
                         _storage_check(info,folder)
                         if len(rows)>=self._maxEntries:

@@ -187,3 +187,13 @@ if __name__=="__main__":
     print('SYSTEM_PUBLIC_APIS',len(public))
     if args.source:
         assert len(public)==489,len(public)
+        import re
+        tables,index=(ROOT.parent/'API.md').read_text(encoding='utf-8').split('## Alphabetical index')
+        tables=tables.split('## Compatibility helpers')[0]
+        extra,links=(ROOT/'API.md').read_text(encoding='utf-8').split('## Alphabetical index')
+        rows=re.findall(r'<a name="([^"]+)"></a>',tables+extra)
+        refs=re.findall(r'\]\(#([a-z0-9]+-[a-z0-9]+)\)',index+links)
+        anchors={(('tre.'+name if '.' not in name else name).lower().replace('texturesource.','source.').replace('.','-')) for name in public}
+        assert len(rows)==len(refs)==len(public),(len(rows),len(refs),len(public))
+        assert set(rows)==set(refs)==anchors,(anchors-set(rows),set(rows)-anchors)
+        print('SYSTEM_PACKAGED_API_DOCS_OK',len(public))
