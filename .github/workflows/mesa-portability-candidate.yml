@@ -1,5 +1,6 @@
 name: Portable Mesa package proof
 on:
+  workflow_dispatch:
   push:
     branches: [dev/v0.30-portability-mesa]
     paths:
