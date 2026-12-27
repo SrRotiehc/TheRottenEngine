@@ -128,3 +128,61 @@ device codecs and forced EGL context-loss restoration across drivers
 remain unverified. SDL's normal preserved-context resume and the explicit
 context-loss failure policy are distinct; no transparent GPU asset rebuild
 is claimed.
+
+### Verified consolidated API24 runtime
+
+A real x86_64 Android API24 AVD booted under forced TCG (no KVM), using
+GLES 3.0 SwiftShader. The target-SDK35 debug APK was extracted from the
+final local XAPK, compared byte-for-byte with the signed original, then
+installed on that emulator. The actual embedded Python entry ran the
+official synthetic .tre archive. Test-only Android UiAutomation injected
+separate keyboard and SOURCE_MOUSE events, real touchscreen input and a
+two-pointer gesture; these were not SDL_PushEvent simulations.
+
+Observed log markers (the game exits as soon as all input assertions pass):
+
+```text
+TRE_ANDROID_ACTIVITY_IMPORT_OK
+TRE_ANDROID_PROJECT_ENTRY .../project-v2-.../main.py
+TRE_ANDROID_RELAUNCH_SAVE_OK
+TRE_PROJECT_ASSET_AND_SAVE_OK
+TRE_ANDROID_PLATFORM_GUARDS_OK
+TRE_ANDROID_ATOMIC_NOCLOBBER_UNAVAILABLE 38
+TRE_ANDROID_ATOMIC_EXTRACT_FAILSAFE_OK
+TRE_ANDROID_GL_VERSION 'OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)'
+TRE_ANDROID_IMAGE_WAVE_OK
+TRE_ANDROID_FONT_OK
+TRE_ANDROID_RAYCAST_BATCH_OK
+TRE_ANDROID_PROJECT_RENDER_OK (128, 96, (255, 0, 0), (0, 0, 255))
+TRE_ANDROID_RESUME_OK 4.641831754000009
+TRE_ANDROID_KEYBOARD_OK
+TRE_ANDROID_MOUSE_OK (26, 26)
+TRE_ANDROID_TOUCH_OK [(0, 0, 0.34375, 0.2982456088066101, 1.0)]
+TRE_ANDROID_MULTITOUCH_OK [(0, 0, ...), (0, 1, ...)]
+TRE_ANDROID_RUNTIME_ALL_OK
+TRE Android Activity script finished
+INSTRUMENTATION_CODE: 0
+```
+
+The Home/return cycle blocked for approximately 4.64 seconds; the proof
+asserted resumed rawDeltaTime was zero and captured the same exact red
+cube/blue HUD pixels, demonstrating preserved-context resume. A fresh
+Activity process loaded the previously atomically written app-private save.
+The two touch events used real touchscreen source ID 0, not SDL's
+synthetic mouse-to-touch ID -1. Pointer-up injections may return false
+because the synthetic game has already completed and its Activity exits.
+
+Final signed debug proof files (not release-signed user games):
+
+| Artifact | SHA-256 | Evidence |
+|---|---|---|
+| x86_64 GLES30 APK | `77edfcdb2b3ade3307daed7b9267dff9e2bec66e07aacacab775d0a8e5cf7a2a` | Actual API24 runtime PASS |
+| x86_64 GLES30 XAPK | `721081cd039e46a862d63223fbf2c7713e86522e0ac8197314f0c8baf5bbb1a8` | Independently parsed; extracted APK equals original and ran |
+| ARM64 GLES32 APK | `b5ae4a56dd97231b7048dc47240ee395a9c75e137e9dc8e2639eaa496a69fa34` | Cross-linked, signed/aligned; physical device untested |
+| ARM64 GLES32 XAPK | `ae79fd8743738493128ee7a8e95e484280eab4f131dd3e2fea23c44938ebcd16` | Independently parsed, extracted APK equals original |
+| x86_64 GLES32 APK | `de128caa0a43659dc8a442100745e50d0a1f56bc72c35ee45945a73aa5d21436` | Separate real cross-link and signed/aligned build; runtime requires GLES3.2 |
+
+Host project-input regression returned ANDROID_PROJECT_INPUT_OK. The
+optional microphone manifest flag was checked using a locally assembled
+unsigned APK: `RECORD_AUDIO` appears only with the explicit opt-in. No
+actual microphone was recorded and no physical inputs or phone were used.
