@@ -135,3 +135,16 @@ project's then-current no-clobber filesystem assertion stopped on API 24's
 `ENOSYS` for atomic no-replace rename. This is not an XAPK extraction or APK
 signature failure. Do not treat this particular artifact as a complete
 renderer/gameplay test. Follow the Android runtime guide for revised proof.
+
+### Revised no-clobber-safe synthetic project
+
+After revising the Android synthetic project to explicitly check the old
+kernel failure and use an opted-in new-file overwrite for the test, both
+full debug APKs were rebuilt with the current Activity exporter, wrapped and
+extracted byte-identically. Both revised package manifests were independently
+read successfully by apkfile and each extracted APK passed SDK signing checks.
+
+| Build | Original/extracted APK SHA-256 | XAPK SHA-256 |
+|---|---|---|
+| x86_64 GLES 3.0 probe (revised) | `5ffd7e04d461a5ba28af15b7bc9f39c8a130b9b9f10d7b28dc92fe8e7eac813c` | `705d719f152f57710627f86c37a8453a6f31c2ae210522ac4d8fed5d835bba6e` |
+| arm64-v8a GLES 3.2 probe (revised) | `d906a41872afcc498623d00088be5075b94406c52cf254d454fee6bfa214b8e7` | `65edf1970a4c7840b53a1bda74bbe50659d1f53eb3dbb02a5c1941e36655e59a` |
