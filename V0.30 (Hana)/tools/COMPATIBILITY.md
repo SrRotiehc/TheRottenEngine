@@ -38,7 +38,7 @@ The standalone checker imports neither the engine nor the game. Host checks desc
 
 ## Linux
 
-The portable build targets glibc 2.28. The local raw modules also need the C++ runtime, zlib, SDL2 2.0.16+, GLX and OpenGL dispatch libraries. Explicit SDL offscreen driver selection uses SDL 2.24+. Use `startOffscreen(driver=None)` with a working display on older SDL. Wheels are built separately with auditwheel. Local source builds may have a higher minimum. The manylinux target does not cover musl.
+The portable build targets glibc 2.28. The raw modules also need the C++ runtime, zlib, SDL2 2.0.16+ and the system OpenGL library (libGL.so.1). The wheels include SDL2 and use the same system GL library. Explicit SDL offscreen driver selection uses SDL 2.24+. Use `startOffscreen(driver=None)` with a working display on older SDL. Use the [portable workflow](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52077891939) for the tested Linux wheels built with auditwheel. Select the correct architecture and Python ABI. For old SDL installations that fail to open Wayland, try XWayland with SDL_VIDEODRIVER=x11 or a current SDL build. Local source builds may have a higher minimum. The manylinux target does not cover musl.
 
 Use the [desktop exporter](PACKAGING.md). Add `--arch arm64 --engine Compilations/arm64` for ARM64 instead of the x64 engine directory. Use one distribution model per export.
 
