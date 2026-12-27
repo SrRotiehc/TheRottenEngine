@@ -85,6 +85,19 @@ __attribute__((visibility("default"))) int SDL_main(int argc,char** argv){
         PyObject* err=PyErr_GetRaisedException();
         PyObject* text=err?PyObject_Str(err):NULL;
         LOG("TREProbe","Python renderer proof failed: %s",text?PyUnicode_AsUTF8(text):"unknown error");
+        // Preserve actionable diagnostics for an embedded game exception,
+        // including AssertionError whose string may be empty.
+        PyObject* tb=PyImport_ImportModule("traceback");
+        PyObject* lines=(tb&&err)?PyObject_CallMethod(tb,"format_exception","O",err):NULL;
+        if(lines&&PyList_Check(lines)){
+            Py_ssize_t count=PyList_Size(lines);
+            if(count>64)count=64;
+            for(Py_ssize_t i=0;i<count;++i){
+                const char* line=PyUnicode_AsUTF8(PyList_GetItem(lines,i));
+                if(line)LOG("TREProbe","%.2048s",line);
+            }
+        }
+        Py_XDECREF(lines);Py_XDECREF(tb);PyErr_Clear();
         Py_XDECREF(text);Py_XDECREF(err);
     }else{Py_DECREF(result);LOG("TREProbe","TRE Android Activity script finished");}
     if(Py_FinalizeEx()<0)rc=1;

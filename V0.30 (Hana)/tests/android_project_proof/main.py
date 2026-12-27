@@ -2,13 +2,13 @@
 import os,time,tempfile,sys
 from pathlib import Path
 import tre
-assert Path('nested/check.txt').read_text()=='TRE test asset\n'
-assert os.environ.get('TRE_SAVE_DIR')
+assert Path('nested/check.txt').read_text()=='TRE test asset\n', "nested asset mismatch"
+assert os.environ.get('TRE_SAVE_DIR'), "missing app-private save directory"
 save=Path(os.environ['TRE_SAVE_DIR'],'probe-save.txt')
 if save.exists():
-    assert save.read_text()=='saved from explicit project entry'
+    assert save.read_text()=='saved from explicit project entry', "previous save mismatch: "+repr(save.read_text())
     _tre_log('TRE_ANDROID_RELAUNCH_SAVE_OK')
-save.write_text('saved from explicit project entry')
+tre.saveGame(save,'saved from explicit project entry')
 _tre_log('TRE_PROJECT_ASSET_AND_SAVE_OK')
 if sys.platform=="android":
     # Missing native codec backend remains explicit, before touching paths.
