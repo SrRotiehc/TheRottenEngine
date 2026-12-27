@@ -102,3 +102,23 @@ independent reader apkfile 1.4.2: `INDEPENDENT_XAPK_PARSER_OK org.tre.xapk.fixtu
 `TRE_XAPK_UNSIGNED_AND_SPLIT_REQUIRED_REJECTED`. The host test also passed for a
 locally compiled x86_64 Android NDK shared-library fixture; independent reader
 reported `(Abi.X86_64,)`. None of these metadata fixtures is a playable game.
+
+### Full TRE Android APK/XAPK roundtrip
+
+The actual updated TRE Activity exporter produced standalone, locally signed
+synthetic-project APKs containing Android CPython, SDL, native TRE renderer,
+project and assets. Both APKs were wrapped, extracted, compared byte-for-byte
+with originals and reverified by SDK `apksigner` (V2/V3 signatures). Independent
+`apkfile==1.4.2` parsed package `org.tre.probe.project`, label `TRE Android runtime
+proof`, version 1, min SDK 24, exact CPU ABI and zero split APKs for both.
+
+| Build | Original/extracted APK SHA-256 | XAPK SHA-256 |
+|---|---|---|
+| x86_64 GLES 3.0 probe | `e6eef3ad33d0b387ba8ed2d16a97c861e305faa75b194d02f07160735f1d5a60` | `5e19262674c3899f322b115cf095107a72794437cae38d2b4d796b67ce77ea67` |
+| arm64-v8a GLES 3.2 probe | `450e4027350692c47b29b316b02e5acd20256526ee38ad3eb92028e29b1bfc2d` | `439e86d87ec7c304ec88524f6d937fdd74c4ee9db496006a2805da22438d7e9e` |
+
+These are synthetic local debug artifacts, not marketplace releases. APK
+signatures and identity survive packaging; the XAPK itself is not signed.
+The ARM64 package has a real cross-built native module but has not been
+executed on an ARM64 physical device. Commercial XAPK installer behavior
+remains unverified.
