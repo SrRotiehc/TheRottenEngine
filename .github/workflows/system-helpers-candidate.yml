@@ -1,0 +1,34 @@
+name: App storage candidate filesystem proof
+on:
+  push:
+    branches: [dev/v0.30-next-system]
+    paths:
+      - 'V0.30 (Hana)/src/Hana.py'
+      - 'V0.30 (Hana)/tests/system_helpers.py'
+      - '.github/workflows/system-helpers-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  filesystem:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Linux native runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-2.0-0 libgl1 zlib1g
+      - name: Exercise exact embedded source with native Hana
+        working-directory: V0.30 (Hana)
+        run: python -ISBu tests/system_helpers.py --source

@@ -2531,3 +2531,446 @@ def muxMedia(video, audio, destination, *, fit="video", overwrite=False, timeout
                 os.unlink(temporary)
             except OSError:
                 pass
+
+
+# Application-scoped storage and resource diagnostics
+# These helpers manage game-owned files. They are not a sandbox for arbitrary
+# Python code or protection against hostile concurrent filesystem mutation.
+import os as _storage_os
+import stat as _storage_stat
+import pathlib as _storage_pathlib
+import contextlib as _storage_contextlib
+import functools as _storage_functools
+
+
+def _storage_invalid(message):
+    return _tre_error(ValueError("TRE app storage: "+message), "TRE-E002")
+
+
+def _storage_os_errors(function):
+    @_storage_functools.wraps(function)
+    def wrapped(*args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except OSError as error:
+            if getattr(error,"tre_code",None):
+                raise
+            raise _tre_error(error,"TRE-E011")
+    return wrapped
+
+
+def _storage_platform():
+    import sys
+    if sys.platform.startswith("linux") and sys.platform!="android" and not hasattr(sys,"getandroidapilevel"):
+        return "linux"
+    if sys.platform=="win32":
+        return "windows"
+    raise _tre_error(RuntimeError("TRE app storage is available on desktop Linux and Windows; mobile/browser storage requires its own app-scoped backend."),"TRE-E003")
+
+
+def _storage_parts(path, empty=False):
+    if not isinstance(path,str):
+        raise _tre_error(TypeError("TRE app storage member names must be relative strings with / separators"),"TRE-E001")
+    if not path and empty:
+        return ()
+    try:
+        _project_name(path)
+    except ValueError as error:
+        raise _storage_invalid("unsafe or nonportable relative path") from error
+    parts=tuple(path.split("/"))
+    if len(parts)>16 or any(p.startswith(".tre-storage-") for p in parts):
+        raise _storage_invalid("path exceeds 16 components or uses a reserved staging name")
+    return parts
+
+
+def _storage_identity(info):
+    return info.st_dev,info.st_ino
+
+
+def _storage_check(info, directory=False):
+    stat=_storage_stat
+    if (stat.S_ISLNK(info.st_mode) or
+        getattr(info,"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0x400)):
+        raise _storage_invalid("symbolic links and reparse points are not allowed")
+    if directory:
+        if not stat.S_ISDIR(info.st_mode):
+            raise _storage_invalid("expected a directory")
+    elif not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
+        raise _storage_invalid("expected a regular file with no other hard links")
+    return info
+
+
+@_storage_os_errors
+def appDirectory(appId, kind="data", create=False):
+    """Resolve an application-only desktop directory. Creation is opt-in."""
+    import re
+    if not isinstance(appId,str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]|[a-z0-9]",appId) or ".." in appId:
+        raise _storage_invalid("appId must be 1..64 lowercase ASCII letters/digits, with optional internal ._-")
+    _storage_parts(appId)
+    if kind not in ("data","cache","config","log","temp"):
+        raise _storage_invalid("kind must be data, cache, config, log or temp")
+    if type(create) is not bool:
+        raise _tre_error(TypeError("TRE appDirectory create must be bool"),"TRE-E001")
+    os=_storage_os
+    Path=_storage_pathlib.Path
+    if _storage_platform()=="windows":
+        base=Path(os.environ.get("LOCALAPPDATA",""))
+        if not base.is_absolute():
+            raise _tre_error(RuntimeError("TRE LOCALAPPDATA is unavailable"),"TRE-E003")
+    else:
+        home=Path.home()
+        names={"data":("XDG_DATA_HOME",home/".local/share"),
+               "cache":("XDG_CACHE_HOME",home/".cache"),
+               "config":("XDG_CONFIG_HOME",home/".config"),
+               "log":("XDG_STATE_HOME",home/".local/state"),
+               "temp":("XDG_CACHE_HOME",home/".cache")}
+        key,fallback=names[kind]
+        value=Path(os.environ.get(key,""))
+        base=value if value.is_absolute() else fallback
+    # The OS/user-selected base can itself be relocated; establish its
+    # canonical location. Never follow links inside TRE/appId/kind.
+    base=base.resolve()
+    if create:
+        base.mkdir(parents=True,exist_ok=True)
+    current=base
+    for part in ("TRE",appId,kind):
+        current=current/part
+        if create:
+            try:
+                current.mkdir(mode=0o700)
+            except FileExistsError:
+                pass
+        try:
+            _storage_check(current.lstat(),True)
+        except FileNotFoundError:
+            if create:
+                raise
+    return str(current)
+
+
+class AppStorage:
+    """Bounded local file operations confined to one explicit app directory."""
+    @_storage_os_errors
+    def __init__(self, appId, kind="data", create=False, *, maxBytes=64*1024**2, maxEntries=4096):
+        if type(maxBytes) is not int or not 1<=maxBytes<=256*1024**2:
+            raise _storage_invalid("maxBytes must be 1..256 MiB (integer bytes)")
+        if type(maxEntries) is not int or not 1<=maxEntries<=10000:
+            raise _storage_invalid("maxEntries must be 1..10000")
+        self._root=_storage_pathlib.Path(appDirectory(appId,kind,create))
+        self._identity=_storage_identity(_storage_check(self._root.lstat(),True))
+        self._maxBytes=maxBytes
+        self._maxEntries=maxEntries
+        self._linux=_storage_platform()=="linux"
+
+    @property
+    def root(self):
+        """Absolute app directory; not a permission boundary for Python."""
+        return str(self._root)
+
+    def _check_root(self):
+        for parent in (self._root.parent.parent,self._root.parent):
+            _storage_check(parent.lstat(),True)
+        if _storage_identity(_storage_check(self._root.lstat(),True))!=self._identity:
+            raise _storage_invalid("app root was replaced")
+
+    @_storage_contextlib.contextmanager
+    def _directory(self, parts, create=False):
+        os=_storage_os
+        self._check_root()
+        if self._linux:
+            flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+            fd=os.open(self._root,flags)
+            try:
+                if _storage_identity(os.fstat(fd))!=self._identity:
+                    raise _storage_invalid("app root was replaced")
+                for part in parts:
+                    if create:
+                        try:
+                            os.mkdir(part,0o700,dir_fd=fd)
+                        except FileExistsError:
+                            pass
+                    info=_storage_check(os.stat(part,dir_fd=fd,follow_symlinks=False),True)
+                    child=os.open(part,flags,dir_fd=fd)
+                    if _storage_identity(os.fstat(child))!=_storage_identity(info):
+                        os.close(child)
+                        raise _storage_invalid("directory changed during access")
+                    os.close(fd)
+                    fd=child
+                yield fd
+            finally:
+                os.close(fd)
+        else:
+            path=self._root
+            for part in parts:
+                path=path/part
+                if create:
+                    try:
+                        path.mkdir(mode=0o700)
+                    except FileExistsError:
+                        pass
+                _storage_check(path.lstat(),True)
+            yield path
+
+    def _name(self,directory,name):
+        return (name,{"dir_fd":directory}) if self._linux else (directory/name,{})
+
+    def _stat(self,directory,name,optional=False):
+        path,kw=self._name(directory,name)
+        try:
+            return _storage_os.stat(path,follow_symlinks=False,**kw)
+        except FileNotFoundError:
+            if not optional:
+                raise
+            return None
+
+    def _destination(self,directory,name,overwrite):
+        if type(overwrite) is not bool:
+            raise _tre_error(TypeError("TRE overwrite must be bool"),"TRE-E001")
+        info=self._stat(directory,name,True)
+        if info is not None:
+            if not overwrite:
+                raise FileExistsError(name)
+            _storage_check(info)
+
+    @_storage_os_errors
+    def mkdir(self,path,parents=False):
+        """Create a new app-relative directory. Existing regular dirs are okay."""
+        if type(parents) is not bool:
+            raise _tre_error(TypeError("TRE parents must be bool"),"TRE-E001")
+        parts=_storage_parts(path)
+        if parents:
+            with self._directory(parts,True):
+                return None
+        with self._directory(parts[:-1]) as directory:
+            name,kw=self._name(directory,parts[-1])
+            try:
+                _storage_os.mkdir(name,0o700,**kw)
+            except FileExistsError:
+                _storage_check(self._stat(directory,parts[-1]),True)
+
+    @_storage_os_errors
+    def list(self,path="",recursive=False):
+        """Sorted (relative path, 'file'/'directory', size or None) rows."""
+        if type(recursive) is not bool:
+            raise _tre_error(TypeError("TRE recursive must be bool"),"TRE-E001")
+        prefix=_storage_parts(path,True)
+        rows=[]
+        def walk(parts):
+            if len(parts)>16:
+                raise _storage_invalid("directory depth exceeds 16")
+            with self._directory(parts) as directory:
+                with _storage_os.scandir(directory) as scan:
+                    for entry in scan:
+                        rel=parts+(entry.name,)
+                        _storage_parts("/".join(rel))
+                        info=entry.stat(follow_symlinks=False)
+                        folder=_storage_stat.S_ISDIR(info.st_mode)
+                        _storage_check(info,folder)
+                        if len(rows)>=self._maxEntries:
+                            raise _storage_invalid("enumeration exceeds maxEntries")
+                        rows.append(("/".join(rel),"directory" if folder else "file",None if folder else info.st_size))
+                        if recursive and folder:
+                            walk(rel)
+        walk(prefix)
+        return sorted(rows)
+
+    @_storage_os_errors
+    def read(self,path,*,text=False):
+        """Read one bounded regular file as bytes or strict UTF-8 text."""
+        if type(text) is not bool:
+            raise _tre_error(TypeError("TRE text must be bool"),"TRE-E001")
+        parts=_storage_parts(path)
+        os=_storage_os
+        with self._directory(parts[:-1]) as directory:
+            checked=_storage_check(self._stat(directory,parts[-1]))
+            if checked.st_size>self._maxBytes:
+                raise _storage_invalid("file exceeds maxBytes")
+            name,kw=self._name(directory,parts[-1])
+            flags=os.O_RDONLY|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
+            # O_NONBLOCK prevents a swapped FIFO from hanging Linux open.
+            flags|=getattr(os,"O_NONBLOCK",0)
+            fd=os.open(name,flags,**kw)
+            with os.fdopen(fd,"rb") as stream:
+                opened=_storage_check(os.fstat(stream.fileno()))
+                if _storage_identity(opened)!=_storage_identity(checked):
+                    raise _storage_invalid("file changed during access")
+                data=stream.read(self._maxBytes+1)
+            if len(data)>self._maxBytes:
+                raise _storage_invalid("file exceeds maxBytes")
+        if text:
+            try:
+                return data.decode("utf-8")
+            except UnicodeError as error:
+                raise _storage_invalid("file is not valid UTF-8 text") from error
+        return data
+
+    @_storage_os_errors
+    def write(self,path,data,*,overwrite=False):
+        """Atomically publish bounded bytes or UTF-8 text; no overwrite by default."""
+        import secrets
+        os=_storage_os
+        if isinstance(data,str):
+            if len(data)>self._maxBytes:
+                raise _storage_invalid("data exceeds maxBytes")
+            try:
+                data=data.encode("utf-8")
+            except UnicodeError as error:
+                raise _storage_invalid("invalid UTF-8 text") from error
+        elif isinstance(data,(bytes,bytearray,memoryview)):
+            if memoryview(data).nbytes>self._maxBytes:
+                raise _storage_invalid("data exceeds maxBytes")
+            data=bytes(data)
+        else:
+            raise _tre_error(TypeError("TRE write accepts bytes, bytearray, memoryview or text"),"TRE-E001")
+        if len(data)>self._maxBytes:
+            raise _storage_invalid("data exceeds maxBytes")
+        parts=_storage_parts(path)
+        with self._directory(parts[:-1]) as directory:
+            self._destination(directory,parts[-1],overwrite)
+            temporary=".tre-storage-"+secrets.token_hex(16)
+            stage,kw=self._name(directory,temporary)
+            dest,dkw=self._name(directory,parts[-1])
+            fd=os.open(stage,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_BINARY",0),0o600,**kw)
+            try:
+                with os.fdopen(fd,"wb") as stream:
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                self._destination(directory,parts[-1],overwrite)
+                if self._linux:
+                    if overwrite:
+                        os.replace(stage,dest,src_dir_fd=directory,dst_dir_fd=directory)
+                    else:
+                        os.link(stage,dest,src_dir_fd=directory,dst_dir_fd=directory,follow_symlinks=False)
+                        os.unlink(stage,dir_fd=directory)
+                elif overwrite:
+                    os.replace(stage,dest)
+                else:
+                    os.rename(stage,dest)
+            finally:
+                try:
+                    os.unlink(stage,**kw)
+                except FileNotFoundError:
+                    pass
+        return len(data)
+
+    @_storage_os_errors
+    def copy(self,source,destination,*,overwrite=False):
+        """Bounded atomic file copy within this app root."""
+        _storage_parts(source); _storage_parts(destination)
+        if _project_name(source)==_project_name(destination):
+            raise _storage_invalid("source and destination must differ")
+        return self.write(destination,self.read(source),overwrite=overwrite)
+
+    @_storage_os_errors
+    def move(self,source,destination,*,overwrite=False):
+        """Atomic same-filesystem file move; no fallback copy/delete."""
+        os=_storage_os
+        src=_storage_parts(source)
+        dst=_storage_parts(destination)
+        if _project_name(source)==_project_name(destination):
+            raise _storage_invalid("source and destination must differ")
+        with self._directory(src[:-1]) as a,self._directory(dst[:-1]) as b:
+            info=_storage_check(self._stat(a,src[-1]))
+            if info.st_size>self._maxBytes:
+                raise _storage_invalid("file exceeds maxBytes")
+            self._destination(b,dst[-1],overwrite)
+            existing=self._stat(b,dst[-1],True)
+            if existing is not None and _storage_identity(existing)==_storage_identity(info):
+                raise _storage_invalid("source and destination refer to the same file")
+            if self._linux:
+                if overwrite:
+                    os.replace(src[-1],dst[-1],src_dir_fd=a,dst_dir_fd=b)
+                else:
+                    import errno
+                    try:
+                        import ctypes
+                    except ImportError as error:
+                        raise OSError(errno.ENOSYS,"Atomic no-overwrite move requires ctypes") from error
+                    library=ctypes.CDLL(None,use_errno=True)
+                    rename=getattr(library,"renameat2",None)
+                    if rename is None:
+                        raise OSError(errno.ENOSYS,"Atomic no-overwrite move unavailable")
+                    rename.argtypes=(ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint)
+                    rename.restype=ctypes.c_int
+                    if rename(a,os.fsencode(src[-1]),b,os.fsencode(dst[-1]),1):
+                        code=ctypes.get_errno()
+                        raise OSError(code,os.strerror(code),destination)
+            elif overwrite:
+                os.replace(a/src[-1],b/dst[-1])
+            else:
+                os.rename(a/src[-1],b/dst[-1])
+        return None
+
+    @_storage_os_errors
+    def space(self):
+        """Filesystem capacity for this root and configured operation limits."""
+        import shutil
+        self._check_root()
+        usage=shutil.disk_usage(self._root)
+        return {"total":usage.total,"free":usage.free,
+                "maxBytes":self._maxBytes,"maxEntries":self._maxEntries}
+
+
+def openAppStorage(appId,kind="data",create=False,*,maxBytes=64*1024**2,maxEntries=4096):
+    return AppStorage(appId,kind,create,maxBytes=maxBytes,maxEntries=maxEntries)
+
+
+def systemInfo():
+    """Non-identifying resource facts; no telemetry or raw environment data."""
+    import os
+    import platform
+    import sys
+    _storage_platform()
+    total=available=None
+    if sys.platform=="win32":
+        try:
+            import ctypes
+            class Memory(ctypes.Structure):
+                _fields_=[("length",ctypes.c_ulong),("load",ctypes.c_ulong)]+[
+                    (name,ctypes.c_ulonglong) for name in
+                    ("total","available","pageTotal","pageAvailable","virtualTotal","virtualAvailable","extended")]
+            value=Memory()
+            value.length=ctypes.sizeof(value)
+            kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+            kernel.GlobalMemoryStatusEx.argtypes=[ctypes.POINTER(Memory)]
+            kernel.GlobalMemoryStatusEx.restype=ctypes.c_int
+            if kernel.GlobalMemoryStatusEx(ctypes.byref(value)):
+                total,available=int(value.total),int(value.available)
+        except (ImportError,OSError,AttributeError):
+            pass
+    elif sys.platform.startswith("linux") and not hasattr(sys,"getandroidapilevel"):
+        try:
+            # Only these aggregate RAM facts, never arbitrary procfs reads.
+            with open("/proc/meminfo","rt",encoding="ascii") as stream:
+                for line in stream:
+                    key,_,raw=line.partition(":")
+                    if key=="MemTotal":
+                        total=int(raw.split()[0])*1024
+                    elif key=="MemAvailable":
+                        available=int(raw.split()[0])*1024
+                    if total is not None and available is not None:
+                        break
+        except (OSError,ValueError,IndexError):
+            pass
+    logical=os.cpu_count()
+    usable=getattr(os,"process_cpu_count",lambda:None)()
+    if usable is None and hasattr(os,"sched_getaffinity"):
+        try:
+            usable=len(os.sched_getaffinity(0))
+        except OSError:
+            pass
+    if usable is None:
+        usable=logical
+    graphics=None
+    displays=None
+    if running():
+        graphics=gpuCapabilities()
+        try:
+            displays=monitorCount()
+        except RuntimeError:
+            pass
+    return {"platform":platform.system(),"architecture":platform.machine(),
+            "python":platform.python_version(),"bits":64 if sys.maxsize>2**32 else 32,
+            "logicalCPU":logical,"availableCPU":usable,"ramTotal":total,"ramAvailable":available,
+            "displayCount":displays,"graphics":graphics}
