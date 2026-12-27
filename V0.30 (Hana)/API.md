@@ -249,6 +249,7 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | <a name="tre-createrendertarget"></a>`tre.createRenderTarget(width, height)` | Create an independent persistent offscreen render view and completed reusable TextureSource. Requires an active TRE graphics context. |
 | <a name="rendertexture-capture"></a>`RenderTexture.capture(draw, background=(0,0,0), transparent=False)` | Synchronously render a callback into the target with its own persistent camera/effects. Switches be.camera to the target during the callback; restores main view afterwards. Does not flip or advance simulation. Sampling the same target uses previous completed image; nested capture/window operations are rejected. Transparent=True returns straight-alpha HUD-only output; 3D and camera effects are rejected in this mode. |
 | <a name="rendertexture-resize"></a>`RenderTexture.resize(width, height)` | Reallocate target outside capture; clears completed texture. Inherited size/unload work as on other texture sources. |
+| <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=(.4,1,.3), ambient=.2, background=(0,0,0), shadows=True)` | CPU offline triangle BVH renderer using current camera, real static opaque untextured mesh geometry, diffuse/vertex normals, directional hard shadows and up to three mirror-reflection bounces. Returns (width,height,top-down RGBA bytes), opaque alpha; no hardware RT, texture sampling, animated mesh, or realtime guarantee. Limits: 512 models, 600k vertices/200k triangles, 2048 per side, samples 1/4/9/16, 2,097,152 primary samples and bounded work. Requires loaded models in an active graphics context, including startOffscreen(). |
 | <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
 | <a name="tre-captureframe"></a>`tre.captureFrame()` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
 | <a name="tre-saveimage"></a>`tre.saveImage(path, width, height, rgba, *, quality=90)` | Atomically write top-down RGBA bytes to PNG or JPEG. PNG retains alpha; JPEG discards it and uses quality 1–100. No graphics context required. |
@@ -560,6 +561,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.raycast2D](#tre-raycast2d)
 - [tre.raycast](#tre-raycast)
 - [tre.raycastBatch](#tre-raycastbatch)
+- [tre.raytraceImage](#tre-raytraceimage)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
 - [tre.recordVideo](#tre-recordvideo)
 - [tre.remap](#tre-remap)

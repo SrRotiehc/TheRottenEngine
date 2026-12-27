@@ -3404,6 +3404,7 @@ std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<
 
 #include "src/GeometrySwap.h"
 #include "src/MeshEditBinding.h"
+#include "src/RayImage.h"
 #include "src/MeshDeformBinding.h"
 
 // Independent transforms and animation clocks. Static geometry and textures
@@ -3635,6 +3636,7 @@ NB_MODULE(tre,m){
     textureFormats::bind(m);
     bindOffscreen(m);
     imageExport::bind(m);
+    rayImage::bind(m);
     bindFonts(m);
     m.def("clearCache",&clearResourceCache);
     m.def("cacheStats",[](){

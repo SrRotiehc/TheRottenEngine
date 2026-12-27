@@ -494,5 +494,7 @@ from media_mux import verify as verify_media_mux
 verify_media_mux(e,call)
 from raycast_batch import verify as verify_raycast_batch
 verify_raycast_batch(e,call)
+from raytrace_image import verify as verify_raytrace_image
+verify_raytrace_image(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))
