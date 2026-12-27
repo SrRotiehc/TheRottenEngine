@@ -6,7 +6,7 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 - `a.hits(b)` returns each touched member of group `b` once. `a.hits(model)` still returns indices in `a`. `group.remove()` accepts a member or index.
 - `tre.defaults.smooth(False)`, `tre.defaults.castShadow(False)` and `tre.defaults.transparent(True)` set defaults. Pass `None` to `transparent` to recover automatic live-source alpha. Per-object settings take precedence.
 - `tre.lighting.direction(x, y, z)`, `.intensity(value)`, `.ambient(value)`, `.indirect(value)` and `.specular(value)` edit current lighting. `tre.lighting.fromModel(source, target=(0,0,0))` samples the direction from target to source. Call it again when their relative direction changes.
-- `tre.renderStats()` adds `cpuMs`, `gpuMs`, `physicsMs`, `visibleModels`, `culledModels`, `staticUploads`, `drawCalls`, `triangles`, `collisionChecks` and `textureMemoryMB`. Read it after `flip()`. GPU timing reports the latest completed asynchronous query and may initially be zero. CPU time covers the render interval before presentation, including waits within that interval. Texture storage estimates include framebuffers and exclude driver overhead. Static instance counts reflect whole cells.
+- `tre.renderStats()` adds `cpuMs`, `gpuMs`, `physicsMs`, `visibleModels`, `culledModels`, `staticUploads`, `drawCalls`, `triangles`, `collisionChecks` and `textureMemoryMB`. Read it after `flip()`. GPU timing reports the latest completed asynchronous query and may initially be zero. CPU time includes reconstruction and any intermediate presentation, ending before the final swap and FPS limiter. Texture storage estimates include framebuffers and exclude driver overhead. Static instance counts reflect whole cells.
 
 
 ## Scene lifecycle
@@ -34,7 +34,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="tre-loadasync"></a>`tre.loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None)` | Queue CPU decoding for image, model, font or sound on supported native builds. Start the window first. Supply extra loader arguments in the options dictionary. Browser build rejects OS-thread loading; load synchronously between frames. |
 | <a name="assettask-ready"></a>`AssetTask.ready()` | Check completion without waiting. Failed tasks are also ready. |
 | <a name="assettask-result"></a>`AssetTask.result()` | Wait if needed and finalize loading on the window thread. Images produce a Hud. Repeated calls return the same object. Decoder errors surface here. |
-| <a name="tre-cachestats"></a>`tre.cacheStats()` | Read CPU cache hits and misses. Keys include path, modification time and variant. |
+| <a name="tre-cachestats"></a>`tre.cacheStats()` | Read aggregate hits, misses, evictions and estimated cached payload bytes in `textureRAM`, `textureVRAM`, `meshRAM` and `sphereVRAM`. Keys include path, modification time and variant. |
 | <a name="tre-clearcache"></a>`tre.clearCache()` | Drop cached resources and counters. Live objects retain references. Clear after editing external dependencies of a mesh. |
 
 ## Geometry and materials
@@ -379,6 +379,27 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 | <a name="appstorage-space"></a>`AppStorage.space()` | Root filesystem total/free bytes and configured maxBytes/maxEntries. |
 | <a name="tre-systeminfo"></a>`tre.systemInfo()` | Local non-identifying platform/CPU/RAM/Python resource facts and current TRE graphics/display capabilities; unavailable values None. No identifiers, raw environment, networking or telemetry. |
 
+## Performance controls
+
+Set display and lighting controls before submitting a frame. Display settings belong to the selected window. Cache budgets and the CPU ray worker setting are process-wide. A cache budget limits the retained entries, excluding objects still held by your game. A value of zero disables retention for that cache.
+
+| Call | Behavior |
+| --- | --- |
+| <a name="tre-setlightlimit"></a>`tre.setLightLimit(count=16)` | Select 0–32 local point lights or spotlights per view. Zero disables local light contributions. The directional light is independent. |
+| <a name="tre-setlightculling"></a>`tre.setLightCulling(on=True)` | Reject light volumes outside the camera view, prioritize intensity and projected influence, and restrict the shader to relevant cells of an 8×8 grid. Disable to compare with nearest-light selection. |
+| <a name="tre-settexturecache"></a>`tre.setTextureCache(ramMB, gpuMB=None, entries=1024)` | Limit the decoded image and shared GPU upload caches independently in MiB. If omitted, the GPU budget matches RAM. Each cache initially retains up to 64 MiB. Adjust on the graphics thread. |
+| <a name="tre-setmeshcache"></a>`tre.setMeshCache(ramMB, gpuMB=None, entries=1024)` | Limit imported CPU mesh data and generated modular sphere GPU geometry. Identically configured spheres share a mesh. The initial budget is 64 MiB for each cache. |
+| <a name="tre-setraytracingthreads"></a>`tre.setRayTracingThreads(count=0)` | Use 1–32 CPU workers, including the calling thread. Zero selects up to 16 using the available hardware. Starts with one. Tiny frames limit parallelism and the web build uses one worker. |
+| <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | Capture a static snapshot from explicit models. Build the CPU triangle acceleration structure once. Camera movement remains live. Recreate after changing geometry, transforms, materials or world origin. The snapshot expires on quit. |
+| <a name="rayscene-render"></a>`RayScene.render(width, height, *, samples=1, bounces=1, lightDirection=(.4,1,.3), ambient=.2, background=(0,0,0), shadows=True)` | Reuse the scene on CPU and return (width, height, RGBA bytes). Same geometry, sample and work limits as `raytraceImage`. |
+| <a name="rayscene-rendertexture"></a>`RayScene.renderTexture(width, height, *, bounces=1, lightDirection=(.4,1,.3), ambient=.2, background=(0,0,0), shadows=True)` | Trace directly to a GPU TextureSource without pixel readback. Requires desktop OpenGL 3.3. The experimental GPU limits on `raytraceImage` apply, including 128 triangles, 512 pixels per side and one sample. |
+| <a name="tre-setdynamicresolution"></a>`tre.setDynamicResolution(on, targetFPS=60, minScale=.5, maxScale=1.0)` | Adjust internal dimensions every 24 valid timing samples. Range 0.1–1.0 of the drawable dimensions. Smooths the larger of GPU time and host render time, excluding the final buffer swap and FPS cap. Disable to restore the previous resolution when no presentation option still needs a target. |
+| <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=(0,0), cut=False)` | Present an intermediate blend between consecutive completed frames, with optional global pixel motion in framebuffer coordinates (right/up positive). No extra simulation tick. Reset history with cut=True. A displayed window is required. Applies to the HUD as well. |
+
+### Reading timings
+
+`renderStats()` reports `objectLights`, `culledLights`, `interpolatedFrames` and cumulative `cacheEvictions`. `clearCache()` resets the cache counters. `lightingMs` times CPU light selection and tiling. `rayTracingMs` covers scene capture or tracing submitted in the frame. `upscaleMs` covers reconstruction and presentation work, including any intermediate swap. These three timers measure elapsed host time. Asynchronous GPU operations can complete later. `gpuMs` includes final reconstruction when supported. `networkMs` reports the last local tick or received snapshot processing time from the [optional multiplayer module](tools/networking/README.md). It excludes transport latency.
+
 ## Alphabetical index
 
 - [AppStorage.copy](#appstorage-copy)
@@ -515,6 +536,8 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 - [RandomStream.shuffle](#randomstream-shuffle)
 - [RandomStream.state](#randomstream-state)
 - [RandomStream.uniform](#randomstream-uniform)
+- [RayScene.render](#rayscene-render)
+- [RayScene.renderTexture](#rayscene-rendertexture)
 - [RenderCamera.fov](#rendercamera-fov)
 - [RenderCamera.pos](#rendercamera-pos)
 - [RenderCamera.rotate](#rendercamera-rotate)
@@ -561,6 +584,7 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 - [tre.createLiquidSurface](#tre-createliquidsurface)
 - [tre.createParticles](#tre-createparticles)
 - [tre.createRandom](#tre-createrandom)
+- [tre.createRayScene](#tre-createrayscene)
 - [tre.createRenderTarget](#tre-createrendertarget)
 - [tre.createSurfaceTransition](#tre-createsurfacetransition)
 - [tre.createTexture](#tre-createtexture)
@@ -609,11 +633,18 @@ See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
 - [tre.screenshot](#tre-screenshot)
 - [tre.sensorData](#tre-sensordata)
 - [tre.setControllerSensor](#tre-setcontrollersensor)
+- [tre.setDynamicResolution](#tre-setdynamicresolution)
+- [tre.setFrameInterpolation](#tre-setframeinterpolation)
+- [tre.setLightCulling](#tre-setlightculling)
+- [tre.setLightLimit](#tre-setlightlimit)
 - [tre.setMaterialSorting](#tre-setmaterialsorting)
+- [tre.setMeshCache](#tre-setmeshcache)
+- [tre.setRayTracingThreads](#tre-setraytracingthreads)
 - [tre.setScene](#tre-setscene)
 - [tre.setSensor](#tre-setsensor)
 - [tre.setSoundDistortion](#tre-setsounddistortion)
 - [tre.setSoundPitch](#tre-setsoundpitch)
+- [tre.setTextureCache](#tre-settexturecache)
 - [tre.setUpscaling](#tre-setupscaling)
 - [tre.setWind2D](#tre-setwind2d)
 - [tre.setWind](#tre-setwind)

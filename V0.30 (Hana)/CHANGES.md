@@ -2,6 +2,15 @@
 
 Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows%29/README.md). See the [guide](README.md), [new API](API.md) and [base reference](../API.md).
 
+## Performance update
+
+- Local lights use camera clipping, influence-based selection and tiled masks. Select up to 32 lights.
+- Adjust cache memory and entry limits. LRU eviction preserves hot entries. Modular spheres share geometry and app storage copies use bounded chunks.
+- Save static ray scenes, parallelize CPU rows and render directly to GPU textures. Shader programs, geometry uploads and idle output buffers are reused.
+- Adaptive reconstruction shares samples and bypasses sharpening at zero. Dynamic resolution and automatic intermediate presentation are separate opt-in settings.
+- Batch inputs, decouple network and simulation rates, send smaller patches, compress snapshots and sample interpolated remote positions with the optional transport.
+- Timing and eviction counters are documented in the [API](API.md#performance-controls).
+
 ## Rendering
 
 - Static groups store transforms in per-cell GPU buffers. Camera and light passes share those buffers and test their own view volumes. Changes rebuild affected cells only.

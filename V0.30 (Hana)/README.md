@@ -31,7 +31,7 @@ Use `model.group()` for moving copies. Call `reserve` once, configure group phys
 
 Use explicit layers for the whole pass. Submit `background` for stars, `world` for models, `hud` for the cockpit and `overlay` for the pointer. Background and world receive camera effects together. `camera.includeHud(True)` adds the HUD to that pass. Overlay stays sharp. `renderScene()`, changing windows or changing lighting can end a batch, so update camera and light settings first.
 
-For many independent files, submit several `loadAsync` tasks before calling `result()`. Up to four CPU workers decode files. The creating thread finalizes graphics in the order in which the game requests results. The per-type caches retain up to 128 entries and use a 64 MiB budget based on estimated payload sizes. Imported mesh dependencies may need `clearCache()` after edits. Large resources that exceed a budget can require another read during finalization.
+For many independent files, submit several `loadAsync` tasks before calling `result()`. Up to four CPU workers decode files. The creating thread finalizes graphics in the order in which the game requests results. The per-type caches retain up to 1,024 entries and default to 64 MiB of estimated payload. They evict the least recently used entries individually. Imported mesh dependencies may need `clearCache()` after edits. Large resources that exceed a budget can require another read during finalization.
 
 ```python
 stars = be.createParticles("square", 312, mode="2D", size=(5,5))
@@ -43,6 +43,39 @@ stars.render()
 ```
 
 For a reproducible CPU comparison run `python tests/hana_benchmark.py` inside the version directory. It measures updates and submission for 1,080 transforms and 312 stars, excluding presentation and deferred work in `flip()`. The frame columns include presentation and a GPU completion wait to account for deferred work. Only the benchmark forces this wait. On an idle or newly opened view, the asynchronous GPU result can lag behind the submitted frame.
+
+## Optimizing a scene
+
+After `start()`, set budgets to match the working set of your game. The example below allows 256 MiB for decoded images and 512 MiB for shared texture uploads. Preload frequently used images with `loadTexture()` and pass the handle to `model.texture()` to avoid file checks. `AppStorage.copy` now streams in chunks of at most 256 KiB, and reads allocate according to the opened file size.
+
+```python
+be.setTextureCache(256, gpuMB=512)
+be.setMeshCache(128, gpuMB=64)
+be.setLightLimit(16)
+be.setLightCulling(True)
+be.setUpscaling("adaptive", sharpness=0)
+be.setDynamicResolution(True, targetFPS=144, minScale=.65)
+```
+
+Light selection considers the visible volume, intensity, range and distance. Each screen tile skips lights whose projected bounds miss it. Setting sharpness to zero skips extra neighborhood taps. Dynamic resolution changes the coordinate space of the HUD. Read `be.resolution()` when laying out your UI. FPS targets guide the internal resolution and cannot guarantee a specific frame rate.
+
+`be.setFrameInterpolation(True)` enables an additional presentation between frames. It uses global motion or a crossfade. Independently moving objects can leave trails. A synchronized swap can reduce simulation throughput. Use `be.setFrameInterpolation(True, cut=True)` at a camera cut. Disable it to minimize input latency. The manual `interpolateFrames` function still works independently.
+
+### Reuse static ray geometry
+
+```python
+be.setRayTracingThreads(8)
+cube = be.loadModel("cube", pos=(0, 0, -3))
+scene = be.createRayScene([cube])
+# CPU pixels for export
+width, height, pixels = scene.render(256, 144)
+# GPU result for use on a HUD, without copying pixels to Python
+preview = be.loadHud(scene.renderTexture(192, 108), pos=(8, 8))
+# Refresh after moving the camera
+preview.texture(scene.renderTexture(192, 108))
+```
+
+A reusable scene stores static geometry. Recreate it to include moved or edited models. Keep textures alive as long as needed. A reusable pool only overwrites idle outputs. See [limits and performance counters](API.md#performance-controls) and [multiplayer performance](tools/networking/README.md#lowering-simulation-and-transport-costs).
 
 ## Run a game
 
@@ -1277,6 +1310,8 @@ For the full example, run [spatial_audio_demo.py](../Demos/V0.25/spatial_audio_d
 - With multiple windows, select the listener window with `useWindow()` before `flip()`. All windows share one stereo output. With no source, music, interface sounds and existing video audio retain their normal stereo playback.
 
 ## Benchmark
+
+For the new optimizations, run `python -ISB tests/performance_benchmark.py` on a desktop OpenGL 3.3 installation. This benchmark compares fresh and retained ray scenes, one and four CPU workers, image readback and GPU texture output, light culling, and adaptive reconstruction at 960×540. It warms up each path and reports the median and 95th percentile with explicit GPU synchronization confined to the benchmark.
 
 Run the same script twice from this directory, with identical hardware, driver, power profile and Python version. The optional argument selects a different folder of binaries. Run each command in a fresh process.
 
