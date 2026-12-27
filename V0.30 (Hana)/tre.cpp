@@ -66,6 +66,7 @@ inline void bind(py::module_& m){
 #include <vector>
 #include <algorithm>
 #include <chrono>
+#include <atomic>
 #include <optional>
 #include <sstream>
 
@@ -357,8 +358,15 @@ struct RenderStats {
     std::uint64_t gpuPoses=0,cpuPoses=0,poseBytes=0;
     std::uint64_t visibleModels=0,culledModels=0,triangles=0,staticUploads=0,collisionChecks=0;
     int objectLights=0;
-    double cpuMs=0,gpuMs=0;
+    double cpuMs=0,gpuMs=0,upscaleMs=0,lightingMs=0,rayTracingMs=0;
+    int culledLights=0,interpolatedFrames=0;
 } stats,lastStats;
+std::atomic<double> networkMs{0};
+struct MeasureStage {
+    double& ms;
+    std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
+    ~MeasureStage(){ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();}
+};
 #include "src/Metrics.h"
 struct LodList;
 bool defaultCast=true,sortMaterials=false;
@@ -747,7 +755,7 @@ struct Pipeline{
     GLuint program=0;
     GLint uDepthRange=-1, uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
-    GLint uEmission=-1,uLightCount=-1,uLightPositions=-1,uLightPowers=-1,uLightAxes=-1;
+    GLint uLightTiles=-1,uTileScale=-1,uEmission=-1,uLightCount=-1,uLightPositions=-1,uLightPowers=-1,uLightAxes=-1;
     GLint uStatic=-1,uUVBase=-1,uUVScale=-1;
     GLint uInstanced=-1,uSkinned=-1,uShadowOffset=-1;
     GLint uPass,uLightView,uModel,uNormal,uUseNormal,uFilter,uSamples,uSun,uSky,uGround,uSpecular,uGloss,uNormalStrength,uExposure,uBias,uRadius,uStrength,uIndirect,uBounce;
@@ -837,6 +845,8 @@ struct Pipeline{
         uSamples=gl.GetUniformLocation(program,"uSamples");
         uFilter=gl.GetUniformLocation(program,"uFilter");
         uEmission=gl.GetUniformLocation(program,"uEmission");
+        uLightTiles=gl.GetUniformLocation(program,"uLightTiles[0]");
+        uTileScale=gl.GetUniformLocation(program,"uTileScale");
         uLightCount=gl.GetUniformLocation(program,"uLightCount");
         uLightPositions=gl.GetUniformLocation(program,"uLightPositions[0]");
         uLightPowers=gl.GetUniformLocation(program,"uLightPowers[0]");
@@ -1288,6 +1298,14 @@ std::shared_ptr<Mesh> primitiveMesh(blue::Primitive kind, float aspect) {
     return mesh;
 }
 
+std::shared_ptr<Mesh> modularMesh(const blue::SphereOptions& o){
+    std::string key;
+    auto part=[&](const auto& value){key.append(reinterpret_cast<const char*>(&value),sizeof(value));};
+    part(o.radius);part(o.segments);part(o.rings);part(o.latitude);part(o.longitude);
+    part(o.smoothNormals);part(o.inside);
+    return resources::spheres.fetch(key,[&]{return uploadModelMesh(blue::makeSphere(o),"sphere");},
+        [](const Mesh& m){return size_t(m.vertexCount)*32+size_t(m.indexCount)*4;});
+}
 void applyProjection();
 blue::Lighting lighting;
 
@@ -2546,6 +2564,7 @@ void requireGL(){
 
 #include "src/CameraPass.h"
 #include "src/Offscreen.h"
+#include "src/OutputPool.h"
 #include "src/Upscaling.h"
 #include "src/Volume.h"
 
@@ -2879,6 +2898,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 }
 
 //Frees the models and closes the window. Safe to call more than once
+void clearRayCache();
 void engineQuit(){
     requireWindowView("quit()");
     clearResourceCache();
@@ -2893,6 +2913,8 @@ void engineQuit(){
     effects::shutdown();
     releaseAlphaCaptureProgram();
     reconstruction::shutdown();
+    clearRayCache();networkMs.store(0);
+    outputPool::clear();
     volume::shutdown();
     scene.clear();
     for(auto& layer:layers)layer.clear();
@@ -2919,7 +2941,7 @@ void engineQuit(){
     lightTarget.destroy();
     for (auto& w: g_models) if (auto m=w.lock()) { m->registered=false; m->unload(); }
     resetGroups();
-    lightSources.clear();
+    lightSources.clear();lightLimit=16;lightCulling=true;
     g_models.clear();
     playingClips.clear();
     physicsWorld={};
@@ -3212,15 +3234,15 @@ void engineFlip(){
     finishLayers();
     effects::finish();
     if(!offscreenOnly)windows::presentOthers();
+    {
+        blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Present);
+        if(!offscreenOnly)windows::displayFrame();
+    }
     metrics::clock.finish();
     stats.collisionChecks=phys::collisionChecks;
     phys::collisionChecks=0;
     lastStats=stats;
     stats={};
-    {
-        blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Present);
-        if(!offscreenOnly)presentScene(smoothing);
-    }
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Flush);
         glFlush();
@@ -3230,6 +3252,7 @@ void engineFlip(){
         if(!offscreenOnly)SDL_GL_SwapWindow(g_window);
     }
     g_frameStage=FrameStage::Pending;
+    if(!offscreenOnly)windows::adjustDisplay();
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Limit);
         limitFrameRate();
@@ -3367,7 +3390,7 @@ std::shared_ptr<Model> engineLoadModel(py::handle object,py::handle texturePath,
                             &data.material->binaryAlpha);
             if (obj.empty()) aspect = float(w)/h;
         }
-        data.mesh = modular ? uploadModelMesh(blue::makeSphere(options),"sphere") : primitiveMesh(kind, aspect);
+        data.mesh = modular ? modularMesh(options) : primitiveMesh(kind, aspect);
         data.material->batches.push_back({0, static_cast<std::uint32_t>(data.mesh->indexCount),
                                 data.material->textures.empty() ? 0u : data.material->textures.front(), {1,1,1,1}});
     }
@@ -3413,6 +3436,7 @@ std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<
 #include "src/GeometrySwap.h"
 #include "src/MeshEditBinding.h"
 #include "src/RayImage.h"
+void clearRayCache(){rayGpu::cache.reset();rayImage::threadCount=1;}
 #include "src/MeshDeformBinding.h"
 
 // Independent transforms and animation clocks. Static geometry and textures
@@ -3647,9 +3671,32 @@ NB_MODULE(tre,m){
     imageExport::bind(m);
     rayImage::bind(m);
     bindFonts(m);
-    m.def("clearCache",&clearResourceCache);
+    m.def("clearCache",[](){
+        if(g_glAlive)checkTextureThread();
+        clearResourceCache();
+    });
+    auto cacheLimits=[](int ram,std::optional<int> gpu,int entries){
+        if(g_glAlive)checkTextureThread();
+        if(ram<0 || ram>32768 || gpu.value_or(0)<0 || gpu.value_or(0)>32768 || entries<0 || entries>65536)
+            throw py::value_error("TRE expected 0..32768 MiB and 0..65536 cache entries.");
+    };
+    m.def("setTextureCache",[cacheLimits](int ram,std::optional<int> gpu,int count){
+        cacheLimits(ram,gpu,count);
+        resources::images.configure(ram,count);
+        textureCache.configure(gpu.value_or(ram),count);
+    },py::arg("ramMB"),py::arg("gpuMB")=py::none(),py::arg("entries")=1024);
+    m.def("setMeshCache",[cacheLimits](int ram,std::optional<int> gpu,int count){
+        cacheLimits(ram,gpu,count);
+        resources::models.configure(ram,count);
+        resources::spheres.configure(gpu.value_or(ram),count);
+    },py::arg("ramMB"),py::arg("gpuMB")=py::none(),py::arg("entries")=1024);
     m.def("cacheStats",[](){
         py::dict d;
+        d["evictions"]=resources::evictions.load();
+        d["textureRAM"]=resources::images.usage();
+        d["textureVRAM"]=textureCache.usage();
+        d["meshRAM"]=resources::models.usage();
+        d["sphereVRAM"]=resources::spheres.usage();
         d["hits"]=resources::hits.load();d["misses"]=resources::misses.load();
         return d;
     });
@@ -3828,14 +3875,24 @@ NB_MODULE(tre,m){
         if (!on) flushHud();
         hudBatching=on;
     },py::arg("on"));
+    m.def("_networkTime",[](double value){
+        if(value>=0 && std::isfinite(value))networkMs.store(value);
+    });
     m.def("renderStats",[](){
         const auto& s=g_frameStage==FrameStage::Pending?lastStats:stats;
         py::dict d;
         d["cpuMs"]=s.cpuMs;
         d["gpuMs"]=s.gpuMs;
         d["physicsMs"]=physicsMs;
+        d["networkMs"]=networkMs.load();
         d["collisionChecks"]=s.collisionChecks;
         d["objectLights"]=s.objectLights;
+        d["culledLights"]=s.culledLights;
+        d["cacheEvictions"]=resources::evictions.load();
+        d["interpolatedFrames"]=s.interpolatedFrames;
+        d["upscaleMs"]=s.upscaleMs;
+        d["lightingMs"]=s.lightingMs;
+        d["rayTracingMs"]=s.rayTracingMs;
         d["visibleModels"]=s.visibleModels;
         d["culledModels"]=s.culledModels;
         d["staticUploads"]=s.staticUploads;
@@ -4081,6 +4138,11 @@ NB_MODULE(tre,m){
     bindStatic(m,modelClass);
     bindRenderControls(m,modelClass,camera);
     bindLights(modelClass);
+    m.def("setLightLimit",[](int value){
+        if(value<0 || value>LocalLights::capacity)throw py::value_error("TRE light limit must be 0..32.");
+        lightLimit=value;
+    },py::arg("count")=16);
+    m.def("setLightCulling",[](bool on){lightCulling=on;},py::arg("on")=true);
     bindMaterials(modelClass);
     bindMeshEdit(modelClass);
     bindMeshDeform(modelClass);
@@ -4100,7 +4162,7 @@ NB_MODULE(tre,m){
         if(longitude)o.longitude=*longitude;
         if(smoothNormals)o.smoothNormals=*smoothNormals;
         if(inside)o.inside=*inside;
-        auto next=uploadModelMesh(blue::makeSphere(o),"sphere");
+        auto next=modularMesh(o);
         if(model.player)playingClips.erase(model.player.get());
         model.player.reset();
         model.data.skin.reset();

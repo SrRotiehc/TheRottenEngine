@@ -88,7 +88,9 @@ uniform vec3 uDepthRange; // near, 1/far, 1/log2(far/near)
 #endif
 uniform vec3 uSun, uSky, uGround;
 uniform int uLightCount;
-uniform vec4 uLightPositions[16],uLightPowers[16],uLightAxes[16];
+uniform vec4 uLightPositions[32],uLightPowers[32],uLightAxes[32];
+uniform vec4 uLightTiles[32];
+uniform vec2 uTileScale;
 uniform float uSurfaceAlpha, uRadius, uBias, uStrength, uIndirect, uBounce;
 uniform float uEmission, uSpecular, uGloss, uExposure, uNormalStrength;
 uniform vec2 uAlphaRange;
@@ -245,7 +247,18 @@ void main(){
     }
     vec3 ambient=mix(uGround,uSky,normal.y*0.5+0.5);
     vec3 rgb=albedo*(vec3(uEmission)+ambient+uSun*indirect)+(albedo+vec3(spec))*uSun*light*max(n.z,0.0);
-    for(int i=0;i<uLightCount;++i){
+    uint mask=0xffffffffu;
+    if(uLightCount>0 && uTileScale.x>0.0){
+        ivec2 cell=clamp(ivec2(gl_FragCoord.xy*uTileScale),ivec2(0),ivec2(7));
+        int tile=cell.x+8*cell.y;
+        vec4 pair=uLightTiles[tile/2];
+        vec2 halves=tile%2==0?pair.xy:pair.zw;
+        mask=uint(halves.x)|(uint(halves.y)<<16u);
+    }
+    for(int i=0;i<uLightCount && mask!=0u;++i){
+        bool activeLight=(mask&1u)!=0u;
+        mask>>=1u;
+        if(!activeLight)continue;
         vec3 delta=uLightPositions[i].xyz-vP;
         float d2=dot(delta,delta);
         float weight=1.0-d2*uLightPositions[i].w;

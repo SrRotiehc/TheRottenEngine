@@ -1,0 +1,84 @@
+"""End-to-end performance features, including retained frames and scene lifetime."""
+def verify(b,call=lambda f,*a,**kw:f(*a,**kw)):
+    b.start(160,120)
+    try:
+        b.setFPS(0)
+        b.camera.pos(0,0,0)
+        b.camera.yaw(0)
+        b.camera.pitch(0)
+        b.lighting.ambient(0)
+        b.lighting.indirect(0)
+        b.lighting.intensity(0)
+        b.lighting.specular(0)
+        b.clearCache()
+        call(b.setTextureCache,64,64)
+        call(b.setMeshCache,64,32,entries=2)
+        ball=b.loadSphere(segments=24)
+        same=b.loadSphere(segments=24)
+        size=b.cacheStats()["sphereVRAM"]
+        assert size>0 and b.cacheStats()["hits"]>=1
+        ball.reshapeSphere(radius=1)
+        ball.reshapeSphere(radius=2)
+        assert b.cacheStats()["evictions"]==1
+        assert same.pos()==(0,0,0)
+        b.setMeshCache(64)
+        call(b.setLightLimit,32)
+        call(b.setLightCulling,True)
+        wall=b.loadModel("plane",pos=(0,0,-4),scale=8)
+        key=b.loadModel("cube",pos=(0,0,-2))
+        key.light((255,0,0),radius=4)
+        lamps=[b.loadModel("cube",pos=(0,0,1)) for i in range(32)]
+        for m in lamps:m.light(radius=.25)
+        def center():
+            w,h,p=b.captureFrame()
+            i=(w*(h//2)+w//2)*4
+            return tuple(p[i:i+3])
+        wall.render()
+        assert center()[0]>100
+        b.flip()
+        stats=b.renderStats()
+        assert stats["objectLights"]==1 and stats["culledLights"]==32,stats
+        # Put the visible key in the high half of the tile mask.
+        key.removeLight()
+        for m in lamps[:-1]:
+            m.pos(2,0,-4)
+        key.light((255,0,0),radius=4)
+        wall.render()
+        assert center()[0]>100
+        b.flip()
+        assert b.renderStats()["objectLights"]==32
+        b.setLightLimit(16)
+        call(b.setRayTracingThreads,4)
+        scene=call(b.createRayScene,[wall])
+        rgba=call(scene.render,96,96)
+        b.setRayTracingThreads(1)
+        assert rgba==b.raytraceImage([wall],96,96)
+        output=call(scene.renderTexture,64,64)
+        assert output.size()==(64,64)
+        wall.pos(40,0,-4)
+        assert scene.render(96,96)==rgba
+        other=b.createRayScene([wall])
+        other.renderTexture(64,64)
+        b.loadHud(output,pos=(0,0),size=(160,120)).render()
+        assert min(center())>30
+        b.flip()
+        assert all(k in b.renderStats() for k in
+                   ("upscaleMs","lightingMs","rayTracingMs","networkMs","cacheEvictions"))
+        call(b.setDynamicResolution,True,targetFPS=144,minScale=.5,maxScale=.5)
+        assert b.resolution()==(80,60),b.resolution()
+        call(b.setFrameInterpolation,True)
+        for _ in range(2):
+            b.loadHud("square").render()
+            b.flip()
+        assert b.renderStats()["interpolatedFrames"]==1
+        b.setFrameInterpolation(False)
+        b.setDynamicResolution(False)
+        assert b.resolution()==(160,120)
+    finally:
+        b.quit()
+    b.start(96,64)
+    try:
+        try:scene.render(16,16)
+        except RuntimeError:pass
+        else:raise AssertionError("expired ray scene")
+    finally:b.quit()

@@ -3,7 +3,15 @@
 // the simulation are shared. Only inactive views store a copy of render state.
 namespace windows {
 using Id=std::uint64_t;
+struct Display {
+    RenderTarget previous;
+    bool interpolate=false,dynamic=false,valid=false;
+    int originalW=0,originalH=0,frames=0;
+    double target=60,minimum=.5,maximum=1,scale=1,average=0;
+    std::array<float,2> motion{};
+};
 struct State {
+    Display display;
     blue::Window properties;
     Camera camera;
     Color background{};
@@ -97,6 +105,7 @@ Id create(int width,int height,const std::string& title,bool resizable,int monit
     return registerWindow(std::move(extra));
 }
 void shutdown() {
+    for(auto& entry:all)entry.second.display.previous.destroy();
     for (auto& entry:all) if (entry.first!=current) {
         entry.second.effectsFrame.destroy();
         entry.second.target.destroy();
@@ -112,12 +121,14 @@ void close(Id id) {
     if (all.size()==1) { frame.stopped=true; engineQuit(); return; }
     if (id==current) select(order.front()==id?order[1]:order.front());
     centerLock.close(state.properties.handle);
+    state.display.previous.destroy();
     state.effectsFrame.destroy();
     state.target.destroy();
     SDL_DestroyWindow(state.properties.handle);
     all.erase(id);
     order.erase(std::find(order.begin(),order.end(),id));
 }
+#include "Display.h"
 void presentOthers() {
     if (order.size()<=1) return;
     const auto saved=current;
@@ -125,7 +136,7 @@ void presentOthers() {
         if (id==saved || get(id).stage==FrameStage::Pending) continue;
         select(id);
         effects::finish();
-        presentScene(smoothing);
+        displayFrame();
         SDL_GL_SwapWindow(g_window);
         g_frameStage=FrameStage::Pending;
     }
@@ -140,6 +151,7 @@ void handleCloses() {
     }
 }
 void bind(py::module_& m) {
+    bindDisplay(m);
     m.def("createWindow",&create,py::arg("width")=960,py::arg("height")=540,
           py::arg("title")="TheRottenEngine",py::arg("resizable")=false,
           py::arg("monitor")=0,py::arg("bordered")=true);

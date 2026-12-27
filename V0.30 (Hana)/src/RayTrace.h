@@ -8,6 +8,9 @@
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <atomic>
+#include <future>
+#include <thread>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -242,15 +245,21 @@ public:
         order.resize(faces.size());std::iota(order.begin(),order.end(),std::size_t(0));
         if(!order.empty()){nodes.reserve(2*order.size());build(0,order.size());}
     }
-    std::vector<std::uint8_t> render(const Camera& camera,const Settings& settings)const{
+    std::vector<std::uint8_t> render(const Camera& camera,const Settings& settings,unsigned threads=1)const{
         validate(camera);validate(settings);
         const auto light=unit(settings.light);
         const int side=static_cast<int>(std::sqrt(settings.samples));
         const double halfWidth=camera.halfHeight*settings.width/settings.height;
         std::vector<std::uint8_t> image(std::size_t(settings.width)*settings.height*4);
-        std::uint64_t work=0;
+        std::atomic<int> row{0};
+        std::atomic<std::uint64_t> total{0};
+        auto worker=[&]{
+        for(;;){
+            int y=row.fetch_add(1,std::memory_order_relaxed);
+            if(y>=settings.height)return;
+            std::uint64_t work=0;
         constexpr std::size_t noIgnore=std::numeric_limits<std::size_t>::max();
-        for(int y=0;y<settings.height;++y)for(int x=0;x<settings.width;++x){
+        for(int x=0;x<settings.width;++x){
             Vec color{};
             for(int sy=0;sy<side;++sy)for(int sx=0;sx<side;++sx){
                 const double u=(2*(x+(sx+.5)/side)/settings.width-1)*halfWidth;
@@ -265,6 +274,23 @@ public:
             for(int k=0;k<3;++k)image[i+k]=static_cast<std::uint8_t>(std::lround(255*std::clamp(color[k]/settings.samples,0.,1.)));
             image[i+3]=255;
         }
+            if(total.fetch_add(work,std::memory_order_relaxed)+work>workLimit){
+                row.store(settings.height);
+                throw std::runtime_error("TRE CPU ray tracing work limit reached; reduce image, samples, bounces or geometry.");
+            }
+        }
+        };
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(__EMSCRIPTEN__)
+        std::vector<std::future<void>> pending;
+        auto count=std::min({threads,32u,unsigned(settings.height),
+                            1u+unsigned(settings.width*settings.height*settings.samples)/4096u});
+        for(unsigned i=1;i<count;++i)pending.emplace_back(std::async(std::launch::async,worker));
+        worker();
+        for(auto& job:pending)job.get();
+#else
+        (void)threads;
+        worker();
+#endif
         return image;
     }
 };

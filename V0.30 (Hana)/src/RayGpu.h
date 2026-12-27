@@ -11,8 +11,21 @@ inline void validate(const rt::Settings& s,std::size_t count){
        std::uint64_t(s.width)*s.height*std::max(std::size_t(1),count)*(s.bounces+1)*(s.shadows?2:1)>maxWork)
         throw std::invalid_argument("TRE GPU ray tracing supports 512 per side, single sample, 2 bounces, 128 triangles and 16 million worst-case triangle tests.");
 }
+struct Resources {
+    GLuint prog=0,quad=0,data=0;
+    std::uint64_t revision=0;
+    int rows=0;
+    void reset(){
+        if(prog)gl.DeleteProgram(prog);
+        if(quad)gl.DeleteVertexArrays(1,&quad);
+        if(data)releaseTextures(1,&data);
+        *this={};
+    }
+};
+inline Resources cache;
 inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangles,
-                                        const rt::Camera& camera,const rt::Settings& s){
+                                        const rt::Camera& camera,const rt::Settings& s,
+                                        std::shared_ptr<Canvas>* texture=nullptr,std::uint64_t revision=0){
     validate(s,triangles.size());
 #if defined(TRE_GLES_BACKEND) || defined(TRE_WEB_EXPERIMENT)
     throw std::runtime_error("TRE GPU ray tracing requires desktop OpenGL 3.3; use CPU backend on supported platforms.");
@@ -21,7 +34,8 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
     if(camera.farDepth>1000000 || camera.halfHeight>10000)
         throw std::invalid_argument("TRE GPU ray tracing requires far depth <= 1000000 and finite projection.");
     std::vector<float> rows;
-    rows.reserve(std::max(std::size_t(1),triangles.size())*32);
+    const bool upload=!revision || cache.revision!=revision;
+    if(upload)rows.reserve(std::max(std::size_t(1),triangles.size())*32);
     auto push=[&](rt::Vec v,double w=0){
         for(double x:v){
             if(!std::isfinite(x)||std::abs(x)>1000000)throw std::invalid_argument("TRE GPU ray tracing coordinate exceeds float scene limit.");
@@ -29,12 +43,12 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
         }
         rows.push_back(float(w));
     };
-    for(const auto& t:triangles){
+    if(upload)for(const auto& t:triangles){
         push(t.a);push(t.b);push(t.c);push(t.na);push(t.nb);push(t.nc);
         push(t.material.color,t.material.reflectivity);
         push({double(t.material.lit),double(t.material.casts),double(t.material.receives)});
     }
-    if(rows.empty())rows.resize(32);
+    if(upload && rows.empty())rows.resize(32);
     static constexpr const char* fragment=R"GLSL(#version 330 core
 // Explicit brute-force Whitted rays, no raster depth/screen-space samples.
 // One triangle per row; columns: a,b,c,na,nb,nc,color+reflection, flags.
@@ -45,7 +59,7 @@ uniform vec3 origin, cameraRight, cameraUp, cameraForward;
 uniform float halfHeight, nearDepth, farDepth;
 uniform vec3 light, background;
 uniform float ambient;
-uniform bool shadows;
+uniform bool shadows,textureOutput;
 uniform int bounces;
 out vec4 rgba;
 
@@ -110,20 +124,21 @@ vec3 trace(vec3 o,vec3 d,float lo,float hi){
 }
 void main(){
     vec2 q=(2.0*gl_FragCoord.xy/imageSize-1.0)*halfHeight;
+    if(textureOutput)q.y=-q.y;
     q.x*=imageSize.x/imageSize.y;
     vec3 d=normalize(cameraForward+q.x*cameraRight+q.y*cameraUp);
     float axial=dot(cameraForward,d);
     rgba=vec4(clamp(trace(origin,d,nearDepth/axial,farDepth/axial),0.0,1.0),1.0);
 }
 )GLSL";
-    // No cached resources across contexts. Restore caller framebuffer, shader,
+    // Restore caller framebuffer, shader,
     // texture/sampler, VAO, viewport, polygon and pixel transfer state.
     struct State {
         GLint read,draw,viewport[4],program,vao,active,texture,sampler,polygon[2],
             pack,unpack,packBuffer,unpackBuffer,packRow,unpackRow,packSkipRows,packSkipPixels,unpackSkipRows,unpackSkipPixels,unpackSwap;
         static constexpr auto caps(){return std::array<GLenum,8>{GL_BLEND,GL_DEPTH_TEST,GL_SCISSOR_TEST,GL_CULL_FACE,GL_STENCIL_TEST,GL_DITHER,GL_FRAMEBUFFER_SRGB,GL_RASTERIZER_DISCARD};}
         std::array<GLint,8> enabled{};
-        GLuint prog=0,fbo=0,image=0,data=0,quad=0;
+
         State(){
             glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
             glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
@@ -173,44 +188,46 @@ void main(){
             glPixelStorei(GL_PACK_SKIP_ROWS,packSkipRows);glPixelStorei(GL_PACK_SKIP_PIXELS,packSkipPixels);
             glPixelStorei(GL_UNPACK_SKIP_ROWS,unpackSkipRows);glPixelStorei(GL_UNPACK_SKIP_PIXELS,unpackSkipPixels);
             glPixelStorei(GL_UNPACK_SWAP_BYTES,unpackSwap);
-            if(prog)gl.DeleteProgram(prog);if(quad)gl.DeleteVertexArrays(1,&quad);
-            if(fbo)gl.DeleteFramebuffers(1,&fbo);if(data)glDeleteTextures(1,&data);if(image)glDeleteTextures(1,&image);
         }
     } state;
     if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE GPU ray renderer requires clean OpenGL state.");
-    state.prog=Pipeline::makeProgram(R"GLSL(#version 330 core
+    if(!cache.prog)cache.prog=Pipeline::makeProgram(R"GLSL(#version 330 core
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0,1);}
 )GLSL",fragment);
-    gl.GenVertexArrays(1,&state.quad);
-    gl.GenFramebuffers(1,&state.fbo);
-    gl.BindFramebuffer(GL_FRAMEBUFFER,state.fbo);
-    glGenTextures(1,&state.image);
-    glBindTexture(GL_TEXTURE_2D,state.image);
-    auto nearest=[](){
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-    };
-    nearest();
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,s.width,s.height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
-    gl.FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,state.image,0);
-    glDrawBuffer(GL_COLOR_ATTACHMENT0);glReadBuffer(GL_COLOR_ATTACHMENT0);
-    if(gl.CheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
-        throw std::runtime_error("TRE GPU ray renderer could not allocate framebuffer.");
-    glGenTextures(1,&state.data);
-    glBindTexture(GL_TEXTURE_2D,state.data);nearest();
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,8,GLsizei(std::max(std::size_t(1),triangles.size())),0,GL_RGBA,GL_FLOAT,rows.data());
-    gl.UseProgram(state.prog);gl.BindVertexArray(state.quad);
-    auto location=[&](const char* n){return gl.GetUniformLocation(state.prog,n);};
+    if(!cache.quad)gl.GenVertexArrays(1,&cache.quad);
+    auto output=outputPool::acquire(s.width,s.height);
+    if(!cache.data)glGenTextures(1,&cache.data);
+    glBindTexture(GL_TEXTURE_2D,cache.data);
+    if(upload){
+        cache.revision=0;
+        int count=int(std::max(std::size_t(1),triangles.size()));
+        if(count!=cache.rows){
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,8,count,0,GL_RGBA,GL_FLOAT,rows.data());
+            metrics::bytes[cache.data]=size_t(count)*128;
+        }else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,8,count,GL_RGBA,GL_FLOAT,rows.data());
+        if(glGetError()!=GL_NO_ERROR){cache.rows=0;throw std::runtime_error("TRE ray geometry upload failed.");}
+        cache.rows=count;cache.revision=revision;
+    }
+    gl.UseProgram(cache.prog);gl.BindVertexArray(cache.quad);
+    auto location=[&](const char* n){return gl.GetUniformLocation(cache.prog,n);};
     auto ui=[&](const char* n,int v){gl.Uniform1i(location(n),v);};
     auto uf=[&](const char* n,double v){gl.Uniform1f(location(n),float(v));};
     auto v3=[&](const char* n,rt::Vec v){gl.Uniform3f(location(n),float(v[0]),float(v[1]),float(v[2]));};
+    ui("textureOutput",texture!=nullptr);
     ui("triangles",0);ui("count",int(triangles.size()));ui("shadows",s.shadows);ui("bounces",s.bounces);
     gl.Uniform2f(location("imageSize"),float(s.width),float(s.height));
     v3("origin",camera.origin);v3("cameraRight",camera.right);v3("cameraUp",camera.up);v3("cameraForward",camera.forward);
     uf("halfHeight",camera.halfHeight);uf("nearDepth",camera.nearDepth);uf("farDepth",camera.farDepth);
     v3("light",rt::unit(s.light));v3("background",s.background);uf("ambient",s.ambient);
-    std::vector<std::uint8_t> rgba(std::size_t(s.width)*s.height*4);
     glViewport(0,0,s.width,s.height);glDrawArrays(GL_TRIANGLES,0,3);
+    if(texture){
+        if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE GPU ray rendering failed.");
+        *texture=std::move(output);
+        return {};
+    }
+    std::vector<std::uint8_t> rgba(std::size_t(s.width)*s.height*4);
     glReadPixels(0,0,s.width,s.height,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
     if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE GPU ray renderer OpenGL draw/readback failed.");
     const std::size_t row=std::size_t(s.width)*4;

@@ -2780,6 +2780,19 @@ class AppStorage:
         """Read one bounded regular file as bytes or strict UTF-8 text."""
         if type(text) is not bool:
             raise _tre_error(TypeError("TRE text must be bool"),"TRE-E001")
+        with self._reader(path) as (stream, size):
+            data=stream.read(size+1)
+            if len(data)!=size:
+                raise _storage_invalid("file size changed during read")
+        if text:
+            try:
+                return data.decode("utf-8")
+            except UnicodeError as error:
+                raise _storage_invalid("file is not valid UTF-8 text") from error
+        return data
+
+    @_storage_contextlib.contextmanager
+    def _reader(self,path):
         parts=_storage_parts(path)
         os=_storage_os
         with self._directory(parts[:-1]) as directory:
@@ -2795,21 +2808,13 @@ class AppStorage:
                 opened=_storage_check(os.fstat(stream.fileno()))
                 if _storage_identity(opened)!=_storage_identity(checked):
                     raise _storage_invalid("file changed during access")
-                data=stream.read(self._maxBytes+1)
-            if len(data)>self._maxBytes:
-                raise _storage_invalid("file exceeds maxBytes")
-        if text:
-            try:
-                return data.decode("utf-8")
-            except UnicodeError as error:
-                raise _storage_invalid("file is not valid UTF-8 text") from error
-        return data
+                if opened.st_size>self._maxBytes:
+                    raise _storage_invalid("file exceeds maxBytes")
+                yield stream,opened.st_size
 
     @_storage_os_errors
     def write(self,path,data,*,overwrite=False):
         """Atomically publish bounded bytes or UTF-8 text; no overwrite by default."""
-        import secrets
-        os=_storage_os
         if isinstance(data,str):
             if len(data)>self._maxBytes:
                 raise _storage_invalid("data exceeds maxBytes")
@@ -2825,6 +2830,12 @@ class AppStorage:
             raise _tre_error(TypeError("TRE write accepts bytes, bytearray, memoryview or text"),"TRE-E001")
         if len(data)>self._maxBytes:
             raise _storage_invalid("data exceeds maxBytes")
+        return self._publish(path,(data,),overwrite)
+
+    def _publish(self,path,chunks,overwrite):
+        import secrets
+        os=_storage_os
+        total=0
         parts=_storage_parts(path)
         with self._directory(parts[:-1]) as directory:
             self._destination(directory,parts[-1],overwrite)
@@ -2834,7 +2845,11 @@ class AppStorage:
             fd=os.open(stage,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_BINARY",0),0o600,**kw)
             try:
                 with os.fdopen(fd,"wb") as stream:
-                    stream.write(data)
+                    for chunk in chunks:
+                        total+=len(chunk)
+                        if total>self._maxBytes:
+                            raise _storage_invalid("file exceeds maxBytes")
+                        stream.write(chunk)
                     stream.flush()
                     os.fsync(stream.fileno())
                 self._destination(directory,parts[-1],overwrite)
@@ -2853,7 +2868,7 @@ class AppStorage:
                     os.unlink(stage,**kw)
                 except FileNotFoundError:
                     pass
-        return len(data)
+        return total
 
     @_storage_os_errors
     def copy(self,source,destination,*,overwrite=False):
@@ -2861,7 +2876,18 @@ class AppStorage:
         _storage_parts(source); _storage_parts(destination)
         if _project_name(source)==_project_name(destination):
             raise _storage_invalid("source and destination must differ")
-        return self.write(destination,self.read(source),overwrite=overwrite)
+        with self._reader(source) as (stream,size):
+            def chunks():
+                remaining=size
+                while remaining:
+                    data=stream.read(min(remaining,256*1024))
+                    if not data:
+                        raise _storage_invalid("file shrank during copy")
+                    remaining-=len(data)
+                    yield data
+                if stream.read(1):
+                    raise _storage_invalid("file grew during copy")
+            return self._publish(destination,chunks(),overwrite)
 
     @_storage_os_errors
     def move(self,source,destination,*,overwrite=False):

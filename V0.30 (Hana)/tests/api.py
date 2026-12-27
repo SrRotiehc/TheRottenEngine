@@ -509,5 +509,7 @@ from raytrace_image import verify as verify_raytrace_image
 verify_raytrace_image(e,call)
 from system_helpers import verify as verify_system_helpers
 verify_system_helpers(e,call)
+from performance_api import verify as verify_performance
+verify_performance(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

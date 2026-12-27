@@ -1,7 +1,27 @@
 #pragma once
 void LocalLights::collect(const Camera& camera){
-    count=0;
-    std::array<double,capacity> distances{};
+    count=0;tiled=false;
+    if(lightSources.empty() || !lightLimit){stats.objectLights=0;return;}
+    MeasureStage timer{stats.lightingMs};
+    std::array<double,capacity> scores{};
+    struct Box {int x0=0,y0=0,x1=7,y1=7;};
+    std::array<Box,capacity> boxes;
+    int eligible=0;
+    const auto& m=view.vp.m;
+    const auto project=[&](int row,const phys::Vec& p){
+        return p[0]*m[row]+p[1]*m[4+row]+p[2]*m[8+row];
+    };
+    // Project a conservative bounding box. Near-plane intersections may
+    // cover the whole screen, even if the center is behind the eye.
+    const auto range=[](double v,double pad,double depth,double r,int& start,int& end){
+        if(v-pad>depth+r || v+pad < -depth-r)return false;
+        if(depth<=r)return true;
+        double lo=(v-pad)/(v<pad?depth-r:depth+r);
+        double hi=(v+pad)/(v<-pad?depth+r:depth-r);
+        start=int(std::clamp(4*(lo+1)-.0001,0.,7.));
+        end=int(std::clamp(4*(hi+1)+.0001,0.,7.));
+        return true;
+    };
     auto keep=lightSources.begin();
     for(auto it=lightSources.begin();it!=lightSources.end();++it){
         auto src=it->lock();
@@ -13,14 +33,24 @@ void LocalLights::collect(const Camera& camera){
         // Offsets are local, in world units. Preserve precision before casting.
         auto point=src->data.toWorld(lamp.offset);
         for(int j=0;j<3;j++)point[j]+=src->data.pos[j]-camera.pos[j];
-        double distance=std::hypot(point[0],point[1],point[2]);
-        if(distance>camera.renderDepth+lamp.radius)continue;
+        ++eligible;
+        double depth=project(3,point),r=lamp.radius;
+        if(depth-r>camera.renderDepth)continue;
+        Box box;
+        if(lightCulling && (depth+r<Camera::nearPlane ||
+            !range(project(0,point),r*view.projection.m[0],depth,r,box.x0,box.x1) ||
+            !range(project(1,point),r*view.projection.m[5],depth,r,box.y0,box.y1)))continue;
+        double distance2=point[0]*point[0]+point[1]*point[1]+point[2]*point[2];
+        double brightness=*std::max_element(lamp.color.begin(),lamp.color.end())*lamp.intensity;
+        double score=lightCulling?brightness*r*r/(r*r+distance2):1./(1.+distance2);
+        if(score<=0)continue;
         int index=count;
-        if(count==capacity){
-            index=int(std::max_element(distances.begin(),distances.end())-distances.begin());
-            if(distance>=distances[index])continue;
+        if(count==lightLimit){
+            index=int(std::min_element(scores.begin(),scores.begin()+count)-scores.begin());
+            if(score<=scores[index])continue;
         }else ++count;
-        distances[index]=distance;
+        scores[index]=score;
+        boxes[index]=box;
         auto direction=src->data.toWorld({0,0,-1});
         for(int j=0;j<3;j++){
             positions[index][j]=float(point[j]);
@@ -33,6 +63,19 @@ void LocalLights::collect(const Camera& camera){
     }
     lightSources.erase(keep,lightSources.end());
     stats.objectLights=count;
+    stats.culledLights+=eligible-count;
+    if(!lightCulling || count<2)return;
+    for(int i=0;i<count;++i){
+        auto& b=boxes[i];
+        if(b.x0 || b.y0 || b.x1<7 || b.y1<7)tiled=true;
+    }
+    if(!tiled)return;
+    tiles.fill(0);
+    for(int i=0;i<count;++i){
+        const auto& b=boxes[i];
+        for(int y=b.y0;y<=b.y1;++y)for(int x=b.x0;x<=b.x1;++x)
+            tiles[(y*8+x)*2+i/16]+=float(1u<<(i%16));
+    }
 }
 
 void forgetLight(Model& model){

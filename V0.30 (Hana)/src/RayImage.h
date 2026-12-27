@@ -100,16 +100,32 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
         triangles.push_back({world[a].pos,world[b].pos,world[c].pos,world[a].normal,world[b].normal,world[c].normal,materials[i]});
     }
 }
-inline py::tuple render(py::handle input,int width,int height,int samples,int bounces,
-                       py::handle reflection,phys::Vec lightDirection,double ambient,Color background,bool shadows,const std::string& backend){
+inline unsigned threadCount=1;
+struct Snapshot {
+    phys::Vec origin;
+    bool gpuAllowed=true;
+    std::vector<rt::Triangle> triangles;
+    std::shared_ptr<const rt::Scene> acceleration;
+    std::uint64_t revision=++nextRevision;
+    std::uint64_t epoch=metrics::epoch;
+    rt::Camera camera()const{
+        checkTextureThread();
+        requireWindowView("RayScene");
+        if(epoch!=metrics::epoch)throw std::runtime_error("TRE scene expired after quit().");
+        g_camera.follow();
+        rt::Camera camera;
+        camera.origin=rt::sub(g_camera.pos,origin);
+        camera.origin[0]+=cameraShake[0];camera.origin[1]+=cameraShake[1];
+        const auto basis=Camera::basis({g_camera.yaw,g_camera.pitch,g_camera.roll});
+        camera.right=basis[0];camera.up=basis[1];camera.forward=rt::mul(basis[2],-1);
+        camera.halfHeight=std::tan(g_camera.fov*pi_val/360.)/g_camera.zoom;
+        camera.nearDepth=Camera::nearPlane;camera.farDepth=g_camera.renderDepth;
+        rt::validate(camera);
+        return camera;
+    }
+};
+inline std::shared_ptr<Snapshot> capture(py::handle input,py::handle reflection,bool gpuOnly){
     checkTextureThread();
-    requireWindowView("raytraceImage()");
-    rt::Settings settings;
-    settings.width=width;settings.height=height;settings.samples=samples;settings.bounces=bounces;
-    settings.light=lightDirection;settings.ambient=ambient;settings.background=rgb(background);settings.shadows=shadows;
-    rt::validate(settings);
-    if(backend!="cpu"&&backend!="gpu")throw py::value_error("TRE ray tracing backend must be cpu or gpu.");
-    if(backend=="gpu")rayGpu::validate(settings,0);
     auto sequence=[](py::handle value,const char* error){
         if(!py::isinstance<py::sequence>(value) || py::isinstance<py::str>(value) || py::isinstance<py::bytes>(value))
             throw py::type_error(error);
@@ -143,26 +159,87 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
     auto eye=g_camera.pos;
     eye[0]+=cameraShake[0];eye[1]+=cameraShake[1];
     finiteValues(eye,"raytraceImage().camera");
-    const auto basis=Camera::basis({g_camera.yaw,g_camera.pitch,g_camera.roll});
-    rt::Camera camera;
-    camera.right=basis[0];camera.up=basis[1];camera.forward=rt::mul(basis[2],-1);
-    camera.halfHeight=std::tan(g_camera.fov*pi_val/360.)/g_camera.zoom;
-    camera.nearDepth=Camera::nearPlane;camera.farDepth=g_camera.renderDepth;
-    rt::validate(camera);
-    std::vector<rt::Triangle> triangles;
+    auto out=std::make_shared<Snapshot>();
+    out->origin=eye;
+    auto& triangles=out->triangles;
     std::size_t vertices=0,submittedTriangles=0;
     for(std::size_t i=0;i<count;++i)
-        appendModel(*models[i],eye,reflectivities[i],triangles,vertices,submittedTriangles,backend=="gpu"?rayGpu::maxTriangles:rt::maxTriangles);
+        appendModel(*models[i],eye,reflectivities[i],triangles,vertices,submittedTriangles,gpuOnly?rayGpu::maxTriangles:rt::maxTriangles);
+    return out;
+}
+inline py::tuple pixels(Snapshot& data,const rt::Settings& settings,bool gpu){
+    auto camera=data.camera();
     std::vector<std::uint8_t> rgba;
-    if(backend=="gpu")rgba=rayGpu::render(triangles,camera,settings);
+    if(gpu)rgba=rayGpu::render(data.triangles,camera,settings,nullptr,data.revision);
     else {
+        const auto count=threadCount;
         py::gil_scoped_release release;
-        const rt::Scene scene(std::move(triangles));
-        rgba=scene.render(camera,settings);
+        if(!data.acceleration){
+            data.acceleration=std::make_shared<rt::Scene>(std::move(data.triangles));
+            data.triangles.clear();
+        }
+        rgba=data.acceleration->render(camera,settings,count);
     }
-    return py::make_tuple(width,height,py::bytes(reinterpret_cast<const char*>(rgba.data()),rgba.size()));
+    return py::make_tuple(settings.width,settings.height,py::bytes(reinterpret_cast<const char*>(rgba.data()),rgba.size()));
+}
+inline py::tuple render(py::handle input,int width,int height,int samples,int bounces,
+                       py::handle reflection,phys::Vec lightDirection,double ambient,Color background,bool shadows,const std::string& backend){
+    checkTextureThread();
+    MeasureStage timer{stats.rayTracingMs};
+    requireWindowView("raytraceImage()");
+    rt::Settings settings;
+    settings.width=width;settings.height=height;settings.samples=samples;settings.bounces=bounces;
+    settings.light=lightDirection;settings.ambient=ambient;settings.background=rgb(background);settings.shadows=shadows;
+    rt::validate(settings);
+    if(backend!="cpu"&&backend!="gpu")throw py::value_error("TRE ray tracing backend must be cpu or gpu.");
+    if(backend=="gpu")rayGpu::validate(settings,0);
+    auto snapshot=capture(input,reflection,backend=="gpu");
+    return pixels(*snapshot,settings,backend=="gpu");
+}
+inline rt::Settings options(int width,int height,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows){
+    rt::Settings s;
+    s.width=width;s.height=height;s.samples=samples;s.bounces=bounces;
+    s.light=light;s.ambient=ambient;s.background=rgb(background);s.shadows=shadows;
+    rt::validate(s);
+    return s;
 }
 inline void bind(py::module_& m){
+    m.def("setRayTracingThreads",[](int n){
+        if(n<0 || n>32)throw py::value_error("TRE expected 0..32 workers.");
+        threadCount=n?unsigned(n):std::clamp(std::thread::hardware_concurrency(),1u,16u);
+    },py::arg("count")=0);
+    py::class_<Snapshot>(m,"RayScene")
+        .def("render",[](Snapshot& scene,int w,int h,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows){
+            MeasureStage timer{stats.rayTracingMs};
+            return pixels(scene,options(w,h,samples,bounces,light,ambient,background,shadows),false);
+        },py::arg("width"),py::arg("height"),py::kw_only(),py::arg("samples")=1,py::arg("bounces")=1,
+           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true)
+        .def("renderTexture",[](Snapshot& scene,int w,int h,int bounces,phys::Vec light,double ambient,Color background,bool shadows){
+            MeasureStage timer{stats.rayTracingMs};
+            if(!scene.gpuAllowed)throw py::value_error("TRE GPU ray scenes support at most 128 triangles.");
+            auto settings=options(w,h,1,bounces,light,ambient,background,shadows);
+            auto camera=scene.camera();
+            std::shared_ptr<Canvas> result;
+            rayGpu::render(scene.triangles,camera,settings,&result,scene.revision);
+            return result;
+        },py::arg("width"),py::arg("height"),py::kw_only(),py::arg("bounces")=1,
+           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true);
+    m.def("createRayScene",[](py::handle models,py::handle reflect){
+        MeasureStage timer{stats.rayTracingMs};
+        auto scene=capture(models,reflect,false);
+        // Store a CPU acceleration structure once. Retain the tiny triangle
+        // array for the GPU backend only for scenes within its limit.
+        {
+            py::gil_scoped_release release;
+            if(scene->triangles.size()<=rayGpu::maxTriangles)
+                scene->acceleration=std::make_shared<rt::Scene>(scene->triangles);
+            else{
+                scene->acceleration=std::make_shared<rt::Scene>(std::move(scene->triangles));
+                scene->gpuAllowed=false;
+            }
+        }
+        return scene;
+    },py::arg("models"),py::arg("reflectivities").none()=py::none());
     m.def("raytraceImage",&render,py::arg("models"),py::arg("width"),py::arg("height"),py::kw_only(),
           py::arg("samples")=1,py::arg("bounces")=1,py::arg("reflectivities").none()=py::none(),
           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,

@@ -1,5 +1,6 @@
 #pragma once
 #include <mutex>
+#include <list>
 #include <filesystem>
 #include <thread>
 #include <atomic>
@@ -29,36 +30,76 @@ std::string key(const std::string& path,int variant){
 #endif
     return file.lexically_normal().u8string()+"\n"+stampKey(stamp)+"\n"+std::to_string(variant);
 }
-// Only immutable CPU data crosses threads. Decoders run outside the lock.
+// CPU loaders may run concurrently. GL-backed caches are graphics-thread only.
+std::atomic<uint64_t> evictions{0};
 template<class T> struct Cache {
+    using Order=std::list<std::string>;
+    struct Entry {
+        std::shared_ptr<T> object;
+        size_t bytes;
+        Order::iterator position;
+    };
     std::mutex mutex;
-    std::unordered_map<std::string,std::shared_ptr<T>> entries;
-    size_t used=0;
+    Order order;
+    std::unordered_map<std::string,Entry> entries;
+    size_t used=0,budget=64*1024*1024,limit=1024;
+    std::uint64_t generation=0;
     void clear(){
         std::lock_guard<std::mutex> lock(mutex);
-        entries.clear();used=0;
+        entries.clear();order.clear();used=0;++generation;
+    }
+    void trim(size_t incoming,size_t extra){
+        while(!order.empty() && (used>budget-incoming || entries.size()+extra>limit)){
+            auto i=entries.find(order.back());
+            used-=i->second.bytes;
+            entries.erase(i);
+            order.pop_back();
+            ++evictions;
+        }
+    }
+    void configure(size_t mb,size_t count){
+        std::lock_guard<std::mutex> lock(mutex);
+        budget=mb*1048576;limit=count;
+        trim(0,0);
+    }
+    size_t usage(){
+        std::lock_guard<std::mutex> lock(mutex);
+        return used;
+    }
+    std::shared_ptr<T> lookup(const std::string& name){
+        auto i=entries.find(name);
+        if(i==entries.end())return {};
+        order.splice(order.begin(),order,i->second.position);
+        return i->second.object;
     }
     template<class Loader,class Weight>
-    std::shared_ptr<T> get(const std::string& path,int variant,Loader load,Weight weight){
-        if(path.empty() || path.find('\0')!=std::string::npos)return load();
-        auto name=key(path,variant);
+    std::shared_ptr<T> fetch(const std::string& name,Loader load,Weight weight){
+        std::uint64_t stamp;
         {
             std::lock_guard<std::mutex> lock(mutex);
-            auto i=entries.find(name);
-            if(i!=entries.end()){++hits;return i->second;}
+            if(auto item=lookup(name)){++hits;return item;}
+            stamp=generation;
         }
         ++misses;
         auto result=load();
         size_t bytes=weight(*result);
-        constexpr size_t budget=64*1024*1024;
-        if(bytes>budget)return result;
         std::lock_guard<std::mutex> lock(mutex);
-        if(used+bytes>budget || entries.size()>=128){entries.clear();used=0;}
-        auto added=entries.emplace(name,result);
-        if(added.second)used+=bytes;
-        return added.first->second;
+        if(bytes>budget || !limit || stamp!=generation)return result;
+        if(auto item=lookup(name))return item;
+        trim(bytes,1);
+        order.push_front(name);
+        try{ entries.emplace(name,Entry{result,bytes,order.begin()}); }
+        catch(...){order.pop_front();throw;}
+        used+=bytes;
+        return result;
+    }
+    template<class Loader,class Weight>
+    std::shared_ptr<T> get(const std::string& path,int variant,Loader load,Weight weight){
+        if(path.empty() || path.find('\0')!=std::string::npos)return load();
+        return fetch(key(path,variant),load,weight);
     }
 };
+Cache<Mesh> spheres;
 Cache<blue::Image> images;
 Cache<blue::MeshData> models;
 Cache<blue::audio::Sound> sounds;
