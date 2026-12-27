@@ -87,6 +87,11 @@ jobs:
           done
           adb shell getprop sys.boot_completed | grep -q 1
           if [[ "$image" == *ps16k* ]]; then adb shell getconf PAGE_SIZE | grep 16384; fi
+          # sys.boot_completed can precede the first HOME launch. Wait for
+          # the desktop so it cannot replace SDL while it creates its surface.
+          adb shell input keyevent KEYCODE_WAKEUP
+          if (( ${{ matrix.api }} >= 26 )); then adb shell wm dismiss-keyguard; fi
+          timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
           adb install tre-android-probe.apk
           adb shell am start -W -n org.tre.probe/.TreActivity
           for i in {1..45}; do
@@ -95,5 +100,7 @@ jobs:
             sleep 2
           done
           cat activity.log
-          adb logcat -d -s AndroidRuntime linker SDL
+          adb shell dumpsys activity activities | head -100 || true
+          adb logcat -d -s AndroidRuntime linker SDL ActivityTaskManager ActivityManager | grep -E 'org.tre.probe|TRE|SDL|FATAL|Exception' | tail -120 || true
+          adb logcat -d -b crash | tail -80 || true
           exit 1
