@@ -129,7 +129,13 @@ int wmain(int argc,wchar_t** argv) {
             std::wcerr<<L"TRE launcher: missing app/SDL2.dll. Re-extract this package.\n";
             return 2;
         }
-        for(const auto* dll:{L"msvcp140.dll",L"msvcp140_2.dll",L"vcruntime140.dll",L"vcruntime140_1.dll"}){
+        constexpr const wchar_t* required[]={
+            L"msvcp140.dll",L"msvcp140_2.dll",L"vcruntime140.dll",
+#if defined(_M_X64)
+            L"vcruntime140_1.dll",
+#endif
+        };
+        for(const auto* dll:required){
             if(file(runtime.parent_path()/dll) || file(app/dll) ||
                (length && length<system.size() && file(fs::path(system.data())/dll)))continue;
             std::wcerr<<L"TRE launcher: missing "<<dll<<L". Install the matching Microsoft Visual C++ v14 Redistributable.\n";

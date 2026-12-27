@@ -20,6 +20,18 @@ EXTENSIONS = {".jpg",".png",".bmp",".webp",".obj",".dds",".ktx",".ktx2",".tga","
               ".gltf",".mp4",".txt",".wav",".flac",".mp3",".ogg",".ttf",".otf",".json",
               ".fbx",".3ds",".stl",".ply",".dae",".tre",".mov",".webm",".avi",".csv"}
 
+def vc_dlls(arch):
+    # Native MSVC ARM64 builds do not import the x64 exception helper.
+    return VC_DLLS[:-1] if arch in ("arm64","aarch64") else VC_DLLS
+
+def windows_machine(path):
+    with path.open("rb") as f:
+        header=f.read(64)
+        if len(header)!=64 or header[:2]!=b"MZ":return None
+        f.seek(int.from_bytes(header[60:64],"little"))
+        if f.read(4)!=b"PE\0\0":return None
+        return int.from_bytes(f.read(2),"little")
+
 def host(engine=None):
     from ctypes.util import find_library
     report={"os":platform.system(),"arch":platform.machine(),"version":platform.release(),
@@ -58,10 +70,14 @@ def host(engine=None):
         dirs=[Path(sys.executable).parent,Path(os.environ.get("SystemRoot","C:/Windows"))/"System32"]
         if engine:
             dirs.append(Path(engine))
-            for name in ("SDL2.dll","tre.cp311-win_"+("arm64" if arch=="arm64" else "amd64")+".pyd"
+            arm=arch in ("arm64","aarch64")
+            for name in ("SDL2.dll","tre.cp311-win_"+("arm64" if arm else "amd64")+".pyd"
                          if sys.version_info[:2]==(3,11) else "tre.pyd"):
-                if not (Path(engine)/name).is_file():issues.append("Missing "+name)
-        for dll in VC_DLLS:
+                binary=Path(engine)/name
+                if not binary.is_file():issues.append("Missing "+name)
+                elif windows_machine(binary)!=(0xaa64 if arm else 0x8664):
+                    issues.append("Check architecture of "+name)
+        for dll in vc_dlls(arch):
             if not any((d/dll).is_file() for d in dirs):issues.append("Check Visual C++ Redistributable: "+dll)
     return report
 

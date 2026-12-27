@@ -395,14 +395,14 @@ class Payload:
 
 def compile_windows_launcher(directory,arch):
     if os.name!="nt":
-        fail("--build-launcher requires a Windows host with Visual Studio 2022 x64 and CMake; alternatively supply a trusted --windows-launcher.")
+        fail("--build-launcher requires a Windows host with Visual Studio 2022 with the target C++ tools and CMake; alternatively supply a trusted --windows-launcher.")
     cmake=shutil.which("cmake")
     if not cmake:
         fail("CMake was not found. Install the local build tools or supply --windows-launcher.")
     source=Path(__file__).resolve().parent/"launcher"
     build_dir=directory/"launcher-build"
     commands=(
-        [cmake,"-S",str(source),"-B",str(build_dir),"-G","Visual Studio 17 2022","-A",arch],
+        [cmake,"-S",str(source),"-B",str(build_dir),"-G","Visual Studio 17 2022","-A","ARM64" if arch=="arm64" else "x64"],
         [cmake,"--build",str(build_dir),"--config","Release","--target","tre-game-launcher"],
     )
     for command in commands:
@@ -568,19 +568,20 @@ def build_files(args,entry,game_root,from_project=False):
                 continue
             payload.add("runtime/"+source.relative_to(runtime).as_posix(),source)
         runtime_dlls={k.split("/")[-1].lower():k for k in payload.files if k.startswith("runtime/") and k.count("/")==1}
+        required_vc=tre_doctor.vc_dlls(args.arch)
         if args.vc_runtime:
             # An explicitly supplied, redistribution-approved app-local CRT only.
             crt=strict_path(args.vc_runtime)
             if not crt.is_dir():fail("Expected a Visual C++ CRT directory")
             sources={x.name.lower():x for x in crt.iterdir() if x.name.lower() in tre_doctor.VC_DLLS}
-            for dll in tre_doctor.VC_DLLS:
+            for dll in required_vc:
                 if dll not in sources:fail("Incomplete Visual C++ runtime: "+dll)
                 src=strict_path(sources[dll])
                 native_file(src,"windows",args.arch)
                 if dll in runtime_dlls:payload.files[runtime_dlls[dll]]=src
                 else:payload.add("runtime/"+dll,src)
             payload.add("licenses/VC-runtime.txt",strict_path(args.vc_notice))
-        elif set(tre_doctor.VC_DLLS)-runtime_dlls.keys():
+        elif set(required_vc)-runtime_dlls.keys():
             print("TRE check: player needs an installed Visual C++ runtime for "+args.arch,file=sys.stderr)
         if any(n.startswith("python") and n.endswith("._pth") and n!=f"python{digits}._pth"
                 for n in (p.name for p in runtime.iterdir())):
@@ -590,7 +591,7 @@ def build_files(args,entry,game_root,from_project=False):
         if args.windows_launcher:
             launcher=strict_path(args.windows_launcher)
             if launcher.suffix.lower()!=".exe" or not launcher.is_file():
-                fail("--windows-launcher must identify a trusted x86-64 launcher EXE.")
+                fail("--windows-launcher must identify a trusted launcher EXE for the target architecture.")
             native_file(launcher,"windows",args.arch)
             payload.add("Game.exe",launcher)
     metadata={"format":1,"platform":args.platform,"python":args.python_version,"entry":entry_name}
@@ -644,8 +645,8 @@ def main():
     parser.add_argument("--mesa-runtime",type=Path,help="Optional curated trusted and redistributable Windows x64 Mesa directory (never downloaded)")
     parser.add_argument("--mesa-notice",action="append",default=[],help="Applicable UTF-8 license/redistribution notice relative to --mesa-runtime (repeatable)")
     launcher=parser.add_mutually_exclusive_group()
-    launcher.add_argument("--windows-launcher",type=Path,help="Trusted x86-64 native launcher EXE compiled from tools/launcher")
-    launcher.add_argument("--build-launcher",action="store_true",help="Compile a native Game.exe locally (Windows, CMake + VS 2022 x64)")
+    launcher.add_argument("--windows-launcher",type=Path,help="Trusted native launcher EXE for the selected architecture compiled from tools/launcher")
+    launcher.add_argument("--build-launcher",action="store_true",help="Compile a native Game.exe locally (Windows, CMake + VS 2022)")
     parser.add_argument("--output",required=True,type=Path)
     args=parser.parse_args()
     try:

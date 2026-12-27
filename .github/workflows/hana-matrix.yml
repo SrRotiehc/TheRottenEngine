@@ -12,6 +12,8 @@ on:
       - '.github/workflows/hana-matrix.yml'
       - 'V0.30 (Hana)/Compilations/**'
       - 'V0.30 (Hana)/tests/compatibility.py'
+      - 'V0.30 (Hana)/tests/portability_tools.py'
+      - 'V0.30 (Hana)/tools/launcher/**'
 permissions:
   contents: read
 defaults:
@@ -122,6 +124,26 @@ jobs:
           python -ISB tools/tre_doctor.py --engine Compilations
           if ($LASTEXITCODE) { throw "Runtime diagnostic failed" }
           python -ISBu tests/compatibility.py --mesa "$env:RUNNER_TEMP/mesa/x64/opengl32.dll" --no-audio
+  windows-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          architecture: arm64
+          python-version: '3.12'
+      - name: Verify native ARM64 prerequisite checks and build the ARM64 launcher
+        run: |
+          python -ISB tools/tre_doctor.py --engine Compilations/arm64
+          if ($LASTEXITCODE) { throw 'ARM64 runtime diagnostic failed' }
+          python -ISB -c "import sys, pathlib; sys.path.insert(0, str(pathlib.Path('Compilations/arm64').resolve())); import tre; print(tre.__file__)"
+          if ($LASTEXITCODE) { throw 'ARM64 import failed' }
+          cmake -S tools/launcher -B .build/launcher-arm64 -A ARM64
+          if ($LASTEXITCODE) { throw 'ARM64 configure failed' }
+          cmake --build .build/launcher-arm64 --config Release
   lab:
     if: github.event_name == 'workflow_dispatch' && inputs.lab
     strategy:

@@ -50,7 +50,7 @@ Use the [desktop exporter](PACKAGING.md). Add `--arch arm64 --engine Compilation
 
 Select a trusted embeddable CPython of the exact version and architecture. For ARM64 pass `--arch arm64 --engine Compilations/arm64`. The native launcher checks SDL and Visual C++ prerequisites before starting Python, and opts into Windows long path support where enabled. A machine with the appropriate Microsoft Visual C++ v14 Redistributable installed needs no extra CRT files.
 
-For an app-local build, supply `--vc-runtime PATH_TO_REDISTRIBUTABLE_CRT --vc-notice NOTICE_FILE`. Only use the developer's authorized redistribution set for the target architecture. The exporter checks the four library names and machine headers. It never takes DLLs from the system automatically. Test with an actual clean installation and a real display. Add `--compatibility auto` to enable the packaged policy. With the existing explicit `--mesa-runtime` and notice options, that permits a final retry with the packaged Mesa DLL. The Mesa staging tool currently supports x64 only.
+For an app-local build, supply `--vc-runtime PATH_TO_REDISTRIBUTABLE_CRT --vc-notice NOTICE_FILE`. Only use the developer's authorized redistribution set for the target architecture. The exporter checks the required DLL names and machine headers. Native ARM64 modules use three CRT libraries. The x64 modules also require vcruntime140_1.dll. It never takes DLLs from the system automatically. Test with an actual clean installation and a real display. Add `--compatibility auto` to enable the packaged policy. With the existing explicit `--mesa-runtime` and notice options, that permits a final retry with the packaged Mesa DLL. The Mesa staging tool currently supports x64 only.
 
 ## Android
 

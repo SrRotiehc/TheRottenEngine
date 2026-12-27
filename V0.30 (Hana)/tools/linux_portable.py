@@ -1,5 +1,6 @@
 """Build a self-extracting .run with a supplied relocatable Python tree."""
 from pathlib import Path
+import gzip
 import hashlib
 import os
 import shutil
@@ -56,7 +57,9 @@ def stage_runtime(payload,root,output,version,validate):
 
 def pack(archive,staged):
     compressed=archive.with_suffix(".tgz")
-    with zipfile.ZipFile(archive) as files,tarfile.open(compressed,"w:gz",compresslevel=4) as out:
+    with (zipfile.ZipFile(archive) as files, compressed.open("wb") as raw,
+          gzip.GzipFile(filename="", mode="wb", compresslevel=4, fileobj=raw, mtime=0) as stream,
+          tarfile.open(fileobj=stream,mode="w|") as out):
         for item in files.infolist():
             info=tarfile.TarInfo(item.filename)
             info.mode=0o755 if item.filename=="run.sh" or item.filename.startswith("runtime/bin/") else 0o644
