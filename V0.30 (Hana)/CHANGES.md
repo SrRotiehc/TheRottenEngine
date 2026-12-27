@@ -2,6 +2,16 @@
 
 Hana is the development version following [V0.25](../V0.25%20%28Black%20Rainbows%29/README.md). See the [guide](README.md), [new API](API.md) and [base reference](../API.md).
 
+## Logic and lifecycle fixes
+
+- Reject duplicate JSON keys on read and before replacing a save, including collisions after key conversion. Check literal asynchronous loads, texture maps, sprite sheets and AIFF paths during strict export.
+- Cancel timers created during cleanup. Finish worker and native shutdown even when the scene callback raises, then propagate the error to the caller.
+- Follow attached colliders during physics substeps. Give replacement bodies a fresh contact history. Use candidate layers consistently in all 3D volume and ray queries.
+- Improve sphere and capsule ray intersections at long distances. Refresh automatic collider shapes on sphere edits and mesh replacement.
+- Keep paused groups solid, evaluate reciprocal removal rules together and clear all removal targets with `rule()`. Keep counts and queries current when members unload.
+- Project and unproject through the rendered camera by default. Pass `shake=False` for logical aiming. Preserve `lookAt()` on attached models as a local adjustment.
+- Give manual render resolution precedence over dynamic scaling for the current window. Re-enable scaling with `setDynamicResolution(True)`.
+
 ## Compatibility update
 
 - Add opt-in startup profiles, capabilities, safe areas and Android media requests.

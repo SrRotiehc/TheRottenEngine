@@ -46,6 +46,12 @@ def main():
             'print("PACKAGE_GAME_OK")\n',encoding="utf-8")
         base=[sys.executable,TOOL,"--entry",game/"game.py","--asset","assets",
               "--engine",ENGINE,"--platform","linux","--python-version",version]
+        check=game/"check.py"
+        check.write_text("import tre\ntre.loadAsync('texture','absent.png').result()\n")
+        strict=[sys.executable,TOOL,"--entry",check,"--engine",ENGINE,"--platform","linux",
+                "--python-version",version,"--strict","--output",root/"strict.run"]
+        failed=execute(strict,cwd=root,check=False)
+        assert failed.returncode and "absent.png" in failed.stderr and not (root/"strict.run").exists(),failed
         one=root/"one.run"; two=root/"two.run"
         execute([*base,"--output",one],cwd=root)
         execute([*base,"--output",two],cwd=root)

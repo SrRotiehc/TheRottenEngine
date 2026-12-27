@@ -102,6 +102,8 @@ jobs:
         run: |
           c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/physics.cpp src/Physics.cpp -o "$RUNNER_TEMP/physics"
           UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/physics"
+          c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/physics_regressions.cpp src/Physics.cpp -o "$RUNNER_TEMP/physics_regressions"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/physics_regressions"
           c++ -std=c++17 -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/wind.cpp src/Physics.cpp -o "$RUNNER_TEMP/wind"
           UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/wind"
           c++ -std=c++17 -O2 tests/raycast_broadphase.cpp src/Physics.cpp -o "$RUNNER_TEMP/raycast_broadphase"
@@ -188,6 +190,7 @@ jobs:
             xvfb-run -a python$v -I -S -u -X faulthandler tests/diagnostics.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/api.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/camera.py
+            xvfb-run -a python$v -I -S -u -X faulthandler tests/logic_regressions.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/mouse_lock.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/mesa.py
             xvfb-run -a python$v -I -S -u -X faulthandler tests/text3d.py
@@ -384,7 +387,7 @@ jobs:
             if ($LASTEXITCODE) { throw "Import failed on $python" }
             & $python -ISBu -X faulthandler tests/mesa.py "$mesa/opengl32.dll"
             if ($LASTEXITCODE) { throw "Direct Mesa selection failed on $python (exit $LASTEXITCODE)" }
-            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py','tests/rebase.py','tests/floating_view.py','tests/input_devices.py','tests/game_saves.py','tests/tools_math.py','tests/raycast2d.py','tests/wind.py','tests/replace_mesh.py','tests/offscreen.py','tests/image_export.py','tests/mesh_edit.py','tests/masks.py','tests/layer_composite.py','tests/headless.py','tests/render_camera.py','tests/hud_shader.py','tests/surface_transition.py','tests/texture_formats.py','tests/upscaling.py','tests/reflection.py','tests/volume.py','tests/liquid.py','tests/deformation.py','tests/raycast_broadphase.py','tests/raycast_batch.py','tests/raytrace_image.py','tests/raytrace_gpu.py','tests/audio_input.py','tests/gl_capabilities.py','tests/mesh_slice.py','tests/data_creation.py','tests/project_archive.py') {
+            foreach ($test in 'smoke.py','tests/formats.py','tests/primitives.py','tests/audio.py','tests/diagnostics.py','tests/camera.py','tests/logic_regressions.py','tests/mouse_lock.py','tests/text3d.py','tests/error_codes.py','tests/rebase.py','tests/floating_view.py','tests/input_devices.py','tests/game_saves.py','tests/tools_math.py','tests/raycast2d.py','tests/wind.py','tests/replace_mesh.py','tests/offscreen.py','tests/image_export.py','tests/mesh_edit.py','tests/masks.py','tests/layer_composite.py','tests/headless.py','tests/render_camera.py','tests/hud_shader.py','tests/surface_transition.py','tests/texture_formats.py','tests/upscaling.py','tests/reflection.py','tests/volume.py','tests/liquid.py','tests/deformation.py','tests/raycast_broadphase.py','tests/raycast_batch.py','tests/raytrace_image.py','tests/raytrace_gpu.py','tests/audio_input.py','tests/gl_capabilities.py','tests/mesh_slice.py','tests/data_creation.py','tests/project_archive.py') {
               & $python -ISBu -X faulthandler tests/windows_gl.py $mesa $test
               if ($LASTEXITCODE) { throw "$test failed on $python" }
             }

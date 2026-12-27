@@ -23,6 +23,30 @@ saveGame("state.json")
     messages=tre_doctor.scan({"main.py":src,"TEXTURAS/Chão.txt":src},"android")
     for expected in ("absolute path","exact asset spelling","missing asset","platform-specific","Android alternative","dependency_xyz","writable"):
         assert any(expected in m for m in messages),messages
+    paths = root/"paths.py"
+    paths.write_text("""import tre
+tre.loadAsync('sound','missing.aiff')
+tre.loadAsync(kind='texture',path='missing.jpeg')
+tre.loadAsync('model','ship.obj',options={'texture':'missing.png'})
+tre.loadModel(obj='missing.obj',texture='missing.tga')
+tre.loadSphere(texture='missing.bmp')
+tre.atlas('tiles.png',2,3)
+tre.spriteSheet(image='sheet.webp',columns=2,rows=3)
+tre.SpriteSheet('raw.png',2,3)
+tre.loadHud(image='hud.png')
+tre.loadModel('cube',normalMap='bump.png')
+tre.createParticles(image='fire.png')
+tre.loadLighting('lights.txt')
+tre.loadModel('cube')
+tre.loadAsync('texture',computed)
+""",encoding="utf-8")
+    missing=["missing.aiff","missing.jpeg","missing.png","missing.obj","missing.tga",
+             "missing.bmp","tiles.png","sheet.webp","raw.png","hud.png","bump.png","fire.png","lights.txt"]
+    files={"paths.py":paths,"ship.obj":paths}
+    for target in ("android","linux","windows"):
+        messages=tre_doctor.scan(files,target)
+        assert sorted(m.split("missing asset: ")[-1] for m in messages)==sorted(missing),messages
+        assert not tre_doctor.scan({**files,**dict.fromkeys(missing,paths)},target)
     # Exercise app-local CRT staging with inert headers. No DLL gets loaded.
     for arch,machine in (("x64",0x8664),("arm64",0xaa64)):
         def pe(value=machine):

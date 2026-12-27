@@ -8,6 +8,12 @@ This branch develops Hana alongside Black Rainbows. The original Hana engine cod
 
 Start with [Catch the Light (2D) and Crystal Circuit (3D)](../Demos/V0.30/README.md). Both run without external game assets and can be smoke-tested.
 
+## Camera markers and aiming
+
+During camera shake, `be.camera.worldToScreen(point)` includes the same offset as the rendered view. This keeps HUD markers over their targets. For aiming from the controller pose use `be.camera.screenToWorld(pixel, depth, shake=False)`. Use the same flag on both conversions for a round trip.
+
+A model attached with `rotation="copy"` or `rotation="face"` stores `lookAt(target)` as a one-time adjustment in the inherited frame. It follows subsequent rotations of that frame. Call `lookAt` again to track a moving target.
+
 ## Using Hana
 
 Use a persistent batch for objects with fixed transforms, such as grass. Create the batch once after loading assets. A call to `update` uploads the changed cell on the next draw. Cross-cell moves also invalidate the previous cell. Smaller cells reduce offscreen work at the cost of more draw calls. Check `staticUploads`, `visibleModels` and `drawCalls` on the target machine.
@@ -57,7 +63,7 @@ be.setUpscaling("adaptive", sharpness=0)
 be.setDynamicResolution(True, targetFPS=144, minScale=.65)
 ```
 
-Light selection considers the visible volume, intensity, range and distance. Each screen tile skips lights whose projected bounds miss it. Setting sharpness to zero skips extra neighborhood taps. Dynamic resolution changes the coordinate space of the HUD. Read `be.resolution()` when laying out your UI. FPS targets guide the internal resolution and cannot guarantee a specific frame rate.
+Light selection considers the visible volume, intensity, range and distance. Each screen tile skips lights whose projected bounds miss it. Setting sharpness to zero skips extra neighborhood taps. Dynamic resolution changes the coordinate space of the HUD. Read `be.resolution()` when laying out your UI. A manual `be.setResolution(...)` takes priority over compatibility presets and disables automatic scaling for the current window until you re-enable it. FPS targets guide the internal resolution and cannot guarantee a specific frame rate.
 
 `be.setFrameInterpolation(True)` enables an additional presentation between frames. It uses global motion or a crossfade. Independently moving objects can leave trails. A synchronized swap can reduce simulation throughput. Use `be.setFrameInterpolation(True, cut=True)` at a camera cut. Disable it to minimize input latency. The manual `interpolateFrames` function still works independently.
 
@@ -163,7 +169,7 @@ state = be.loadGame("save.json")
 be.saveGame("notes.txt", "Hello!")
 ```
 
-No window or external Python package is needed; JSON is strict and excludes non-finite numbers. Do not use save files as executable code.
+No window or external Python package is needed. JSON saves reject non-finite numbers and duplicate names, including nested keys that become identical during encoding. For example, `1` and `"1"` cannot coexist in one object. The previous file stays intact on validation failure. Do not use save files as executable code.
 
 ## Game controllers and touch
 
@@ -588,7 +594,7 @@ be.quit()
 
 For a list of positions use `trees = tree.instances(positions, rotations, collision=True)` before the loop. Call `trees.render()` each frame. Use `trees.hits(player)` to get current contact indices, `trees[i]` to edit one model and `trees.remove(i)` to unload it. Remove multiple indices in descending order. `player` needs a physics body. `tree.renderInstances(positions, collision=True)` also draws the new group immediately. Keep the returned group alive to keep the bodies. Recreating it every frame loses edits and allocates new bodies.
 
-Rules run once per `flip()` even if a group is hidden. They move models directly before automatic physics, so avoid combining a rule with velocity on the same axis. Contact is sampled at the new position. A fast movement can skip a thin target. Calling `row.rule()` clears movement and removal. See [all group methods](../API.md#model-groups).
+Rules run once per `flip()` even if a group is hidden. They move models directly before automatic physics, so avoid combining a rule with velocity on the same axis. Contact is sampled at the new position. A fast movement can skip a thin target. Calling `row.rule()` clears movement and both individual and group removal targets. Set movement first, then call `row.removeOnCollision(other)` to enable both. All groups finish moving before contact tests. Mutual removal applies to both sides. A paused group keeps its solid obstacles, and unloading a member immediately removes it from the group. See [all group methods](../API.md#model-groups).
 
 ### Choosing the GPU and measuring frame time
 
@@ -852,7 +858,7 @@ model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True,
 | `body="dynamic"` | Gravity, force and impacts change velocity. Mass must be positive. |
 | `body="static"` | Fixed solid such as a floor or wall. You can reposition it directly. |
 | `body="kinematic"` | Moves by velocity and can push dynamic bodies. Ignores forces and gravity. |
-| `collider="auto"` | Uses a sphere for the built-in sphere and an oriented bounding box for other models. Override with `"sphere"`, `"box"` or `"capsule"`. |
+| `collider="auto"` | Uses a sphere for a complete built-in sphere and an oriented bounding box for partial spheres and other models. Re-evaluated on `reshapeSphere()` and `replaceMesh()`. Override with `"sphere"`, `"box"` or `"capsule"`. |
 | `size`, `offset` | Optional local triples. Size sets full positive dimensions. Offset sets the center relative to the model origin. Defaults use the mesh bounds, including off-center imported geometry. A sphere uses the largest scaled dimension as its diameter. Zero-thickness geometry gets a thickness of 0.02 world units. |
 | `friction`, `restitution` | Values from 0 to 1. Pair friction is the geometric mean. The greater restitution sets bounce. Slow impacts settle. |
 | `sensor=True` | Detect overlap without blocking movement. Use a static sensor for a stationary pickup or goal. |

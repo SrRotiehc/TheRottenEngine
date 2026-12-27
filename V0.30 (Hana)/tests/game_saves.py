@@ -26,6 +26,14 @@ with TemporaryDirectory() as folder:
     assert tre.loadGame(path) == data
     original = path.read_bytes()
     assert "Coração".encode() in original
+    for key, string in [(1,"1"),(1.5,"1.5"),(None,"null"),(True,"true")]:
+        fail("TRE-E002", tre.saveGame, path, {"nested":[{key:1,string:2}]})
+        assert path.read_bytes() == original
+    alternate = folder / "numeric.json"
+    tre.saveGame(alternate,{1:"one",2:"two"})
+    assert tre.loadGame(alternate) == {"1":"one","2":"two"}
+    alternate.write_text('{"nested":[{"a":1,"a":2}]}', encoding="utf-8")
+    fail("TRE-E002", tre.loadGame, alternate)
     fail("TRE-E002", tre.saveGame, path, {"bad": float("nan")})
     fail("TRE-E001", tre.saveGame, path, {"bad": object()})
     assert path.read_bytes() == original

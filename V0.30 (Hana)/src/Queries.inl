@@ -24,7 +24,9 @@ double rayHit(const Shape& s,Vec origin,Vec dir,double limit){
         const double rr=A*r*r, D=rr-dot(perpendicular,perpendicular);
         if(D < -8*std::numeric_limits<double>::epsilon()*rr)return;
         double t=(-dot(p,v)-std::sqrt(std::max(0.,D)))/A;
-        if(t>=0 && (!cylinder || std::abs(dot(o+dir*t,s.axis[1]))<=length(u)+eps))best=std::min(best,t);
+        // The spherical caps cover the seam. Extending the cylinder by a
+        // fixed world-space epsilon can produce an early hit on tiny caps.
+        if(t>=0 && (!cylinder || std::abs(dot(o+dir*t,s.axis[1]))<=length(u)))best=std::min(best,t);
     };
     solve(o-u,dir,false);
     if(u!=Vec{}){

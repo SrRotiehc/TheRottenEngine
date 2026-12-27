@@ -16,12 +16,13 @@ VC_DLLS = ("msvcp140.dll","msvcp140_2.dll","vcruntime140.dll","vcruntime140_1.dl
 # is the asset kind and a sheet's other arguments are grid dimensions.
 LOADERS = {name: ((0,), ("path","file")) for name in (
     "loadTexture","loadSound","loadVideo","loadFont","loadImage","loadProject",
-    "openProject","read_text","read_bytes","windowIcon","open")}
+    "openProject","projectInfo","extractProject","loadLighting","read_text","read_bytes","windowIcon","open")}
 LOADERS.update({
-    "loadModel": ((0,1), ("obj","path","file","texture")),
+    "loadModel": ((0,1,7), ("obj","path","file","texture","normalMap")),
     "loadAsync": ((1,), ("path","texture")),
     "loadSphere": ((0,), ("texture",)),
     "loadHud": ((0,), ("image","path","file")),
+    "createParticles": ((0,), ("image",)),
     "atlas": ((0,), ("image",)),
     "spriteSheet": ((0,), ("image",)),
     "SpriteSheet": ((0,), ("image",)),
@@ -143,7 +144,7 @@ def scan(files,target,minor=None):
                 for k in node.keywords:
                     if k.arg=="options" and isinstance(k.value,ast.Dict):
                         values.extend(v for key,v in zip(k.value.keys,k.value.values)
-                                      if literal(key)=="texture")
+                                      if literal(key) in ("texture","normalMap"))
             if method.startswith("read_") and isinstance(node.func,ast.Attribute):values.append(node.func.value)
             for arg in values:
                 ref=literal(arg)

@@ -14,7 +14,7 @@ Hana extends the [V0.25 API](../API.md). The original 241 entry points remain av
 | Call | Behavior |
 | --- | --- |
 | <a name="tre-setscene"></a>`tre.setScene(factory)` | Start a scene. The factory sets up a round and may return a cleanup callback. |
-| <a name="tre-restartscene"></a>`tre.restartScene()` | Cancel scene timers, run cleanup, reset time and call the registered factory. Keep common assets outside the factory. |
+| <a name="tre-restartscene"></a>`tre.restartScene()` | Cancel scene timers, run cleanup and cancel timers created during cleanup. Reset time before calling the registered factory. Keep common assets outside the factory. |
 | <a name="tre-pause"></a>`tre.pause(on=True)` | Pause physics, animation clocks, particles, timers and group rules. Input, drawing and real-time UI remain available. |
 | <a name="tre-ispaused"></a>`tre.isPaused()` | Read the pause flag. |
 | <a name="tre-timescale"></a>`tre.timeScale(factor)` | Set the simulation multiplier from 0 to 10. Omit the argument to read it. |
@@ -53,7 +53,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="model-region"></a>`Model.region(x, y, width, height)` | Set a normalized texture rectangle from the top left. |
 | <a name="model-layer"></a>`Model.layer(name)` | Use world for a 3D model. HUD images support the other layers. |
 | <a name="model-billboard"></a>`Model.billboard(mode=True)` | Face the camera by position. Use vertical for an upright sprite, screen for camera-parallel geometry or False to disable. Existing rotation acts as a local offset. |
-| <a name="model-lookat"></a>`Model.lookAt(target)` | Turn local +Z once toward a model, camera or world point. |
+| <a name="model-lookat"></a>`Model.lookAt(target)` | Turn local +Z once toward a model, camera or world point. In copy or face mode the aim becomes a local rotation relative to the inherited frame. Later parent rotations still apply. |
 | <a name="tre-setmaterialsorting"></a>`tre.setMaterialSorting(on)` | Group opaque and cutout runs by shared geometry and material. Blended items act as barriers. Leave off when equal-depth order matters. |
 | <a name="tre-rebaseorigin"></a>`tre.rebaseOrigin(offset)` | Subtract a shared offset from models, cameras, 3D particles and static batches. Shift application-owned coordinates separately. |
 
@@ -67,9 +67,9 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="camera-right"></a>`Camera.right()` | Return local +X in world space. |
 | <a name="camera-up"></a>`Camera.up()` | Return local +Y in world space. |
 | <a name="camera-distanceto"></a>`Camera.distanceTo(target)` | Measure Euclidean distance to a model or position. |
-| <a name="camera-isvisible"></a>`Camera.isVisible(model)` | Test base mesh bounds against the frustum and distance limit. Ignores occlusion. |
-| <a name="camera-worldtoscreen"></a>`Camera.worldToScreen(position)` | Return pixel x, y and axial depth in world units, or None for points behind the eye. |
-| <a name="camera-screentoworld"></a>`Camera.screenToWorld(position, depth)` | Unproject an (x,y) pixel using axial depth, the active render resolution and camera. |
+| <a name="camera-isvisible"></a>`Camera.isVisible(model)` | Test base mesh bounds against the rendered frustum and distance limit, including camera shake. Ignores occlusion. |
+| <a name="camera-worldtoscreen"></a>`Camera.worldToScreen(position, *, shake=True)` | Return pixel x, y and axial depth in world units, or None for points behind the eye. Includes the current shake offset by default. Use shake=False for the controller pose. |
+| <a name="camera-screentoworld"></a>`Camera.screenToWorld(position, depth, *, shake=True)` | Unproject an (x,y) pixel using axial depth and the active render resolution. Match the shake flag used by worldToScreen. |
 | <a name="camera-shake"></a>`Camera.shake(intensity=1, duration=.5, decay=True)` | Temporarily offset the view in world X and Y without changing the controller pose. |
 | <a name="hud-anchor"></a>`Hud.anchor(x, y)` | Add fractions of the active resolution to the pixel position. Center a reticle with (.5,.5) and a negative half-size offset. |
 | <a name="hud-layer"></a>`Hud.layer(name)` | Queue background before world, hud above world, or overlay after all effects. Auto preserves immediate submission. Use explicit layers consistently. |
@@ -91,24 +91,24 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="model-crouch"></a>`Model.crouch(on=True, factor=.6)` | Resize the capsule with feet fixed. Returns False if blocked by a ceiling. Set the visible animation separately. |
 | <a name="model-collisionlayer"></a>`Model.collisionLayer(bits)` | Assign the 32-bit membership field. The initial layer is 1. |
 | <a name="model-collisionmask"></a>`Model.collisionMask(bits)` | Select layers for contacts. Both masks must accept the other body. Sensors report overlaps without impulses. |
-| <a name="model-oncollisionenter"></a>`Model.onCollisionEnter()` | Drain new contacts. First poll starts tracking and includes current contacts. Poll each step. |
+| <a name="model-oncollisionenter"></a>`Model.onCollisionEnter()` | Drain new contacts. The first poll on each new body includes current contacts. Attached colliders follow their parents before sampling. Poll each step. |
 | <a name="model-oncollisionstay"></a>`Model.onCollisionStay()` | Drain contacts retained since the last simulation step. |
-| <a name="model-oncollisionexit"></a>`Model.onCollisionExit()` | Drain ended contacts whose models are still alive. |
+| <a name="model-oncollisionexit"></a>`Model.onCollisionExit()` | Drain ended contacts whose models are still alive. If a peer replaces its body between samples, the old contact exits and an overlapping replacement enters. |
 | <a name="tre-raycast"></a>`tre.raycast(origin, direction, distance, mask=0xffffffff)` | Return the nearest (model, distance, position) or None. An origin inside hits at zero. |
-| <a name="tre-overlapsphere"></a>`tre.overlapSphere(position, radius, mask=0xffffffff)` | List bodies touching a sphere. |
-| <a name="tre-overlapbox"></a>`tre.overlapBox(position, size, mask=0xffffffff)` | List bodies in an axis-aligned box specified by center and full dimensions. |
+| <a name="tre-overlapsphere"></a>`tre.overlapSphere(position, radius, mask=0xffffffff)` | List bodies touching a sphere. The mask selects candidate layers independently of their contact masks. |
+| <a name="tre-overlapbox"></a>`tre.overlapBox(position, size, mask=0xffffffff)` | List bodies in an axis-aligned box specified by center and full dimensions. The mask selects candidate layers as in raycast. |
 | <a name="tre-overlapcone"></a>`tre.overlapCone(position, direction, angle, distance, mask=0xffffffff)` | List bodies intersecting a finite cone. Supply the half-angle in degrees between 0 and 90 and axial length. |
 | <a name="model-group"></a>`Model.group()` | Create a spawnable group sharing mesh and material. Apply physics on the group for subsequent spawns. |
 | <a name="modelgroup-reserve"></a>`ModelGroup.reserve(count)` | Preallocate reusable handles for static geometry. Externally held handles are excluded from reuse. |
 | <a name="modelgroup-spawn"></a>`ModelGroup.spawn(pos)` | Add an independent copy with group physics, layers and rules. Returns the model. |
 | <a name="modelgroup-activecount"></a>`ModelGroup.activeCount()` | Read active count excluding reserved capacity. |
 | <a name="modelgroup-clear"></a>`ModelGroup.clear()` | Unload members while keeping template and configuration. |
-| <a name="modelgroup-pause"></a>`ModelGroup.pause()` | Suspend rules and physics integration for this group. |
+| <a name="modelgroup-pause"></a>`ModelGroup.pause()` | Suspend rules and integration. Solid members remain obstacles with their velocities and spin preserved for resume. |
 | <a name="modelgroup-resume"></a>`ModelGroup.resume()` | Resume the group. |
 | <a name="modelgroup-collisionlayer"></a>`ModelGroup.collisionLayer(bits)` | Set layer membership for current and future members. |
 | <a name="modelgroup-collisionmask"></a>`ModelGroup.collisionMask(bits)` | Set contact masks for current and future members. |
-| <a name="modelgroup-removeoncollision"></a>`ModelGroup.removeOnCollision(other)` | Remove members touching another group on a simulation tick. |
-| <a name="model-remove"></a>`Model.remove()` | Remove a spawned member from its group or unload an independent model. |
+| <a name="modelgroup-removeoncollision"></a>`ModelGroup.removeOnCollision(other)` | Remove members touching another group. All movement runs before testing, then all removals commit together. Calling rule() clears both group and individual removal targets. |
+| <a name="model-remove"></a>`Model.remove()` | Remove a member from its group or unload an independent model. Model.unload() does the same for spawned members, instances and counted clones. |
 
 ## Particle systems
 
@@ -142,7 +142,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="model-normalmap"></a>`Model.normalMap(source)` | Override the model's normal texture, or pass None to restore imported/original materials. |
 | <a name="model-opacity"></a>`Model.opacity(value)` | Set opacity to 0–1; omit the value to read it. Alpha settings determine blending. |
 | <a name="model-removelight"></a>`Model.removeLight()` | Remove the attached light. |
-| <a name="model-reshapesphere"></a>`Model.reshapeSphere(radius=None, segments=None, rings=None, latitude=None, longitude=None, smoothNormals=None, inside=None)` | Replace a sphere's geometry while preserving transform and body; omitted options keep current values. |
+| <a name="model-reshapesphere"></a>`Model.reshapeSphere(radius=None, segments=None, rings=None, latitude=None, longitude=None, smoothNormals=None, inside=None)` | Replace sphere geometry while preserving transform and body. An automatic collider follows the new geometry, using a sphere for full coverage and a box for partial coverage. Explicit collider choices stay fixed. |
 | <a name="model-texture"></a>`Model.texture(source)` | Override diffuse texture with a path, cached handle or live source. None restores the original material. |
 | <a name="spriteanimation-fps"></a>`SpriteAnimation.fps(value)` | Set the animation speed in frames per second, or omit value to read it. |
 | <a name="spriteanimation-frame"></a>`SpriteAnimation.frame(index)` | Select a tile from the animation's sequence; omit index to read the current tile index. |
@@ -188,8 +188,8 @@ Do not rely on the code for finer-grained causes; retain the exception message. 
 
 | Call | Behavior |
 | --- | --- |
-| <a name="tre-savegame"></a>`tre.saveGame(path, data)` | Save JSON-serializable data to .json or exact UTF-8 text to .txt. Writes a sibling temporary file and atomically replaces the target. Does not create missing parent directories. |
-| <a name="tre-loadgame"></a>`tre.loadGame(path)` | Read JSON data or exact UTF-8 text from a .txt file. Invalid JSON, nonfinite values, unsupported extensions and missing files produce TRE error codes. |
+| <a name="tre-savegame"></a>`tre.saveGame(path, data)` | Save JSON-serializable data to .json or exact UTF-8 text to .txt. Writes a sibling temporary file and atomically replaces the target. Rejects duplicate names after JSON key conversion at any nesting level before replacing the old save. Does not create missing parent directories. |
+| <a name="tre-loadgame"></a>`tre.loadGame(path)` | Read JSON data or exact UTF-8 text from a .txt file. Duplicate JSON names, invalid JSON, nonfinite values, unsupported extensions and missing files produce TRE error codes. |
 | <a name="tre-controllers"></a>`tre.controllers()` | List connected SDL game controllers as (instance ID, name) pairs. IDs remain valid until disconnect; initialize after start(). |
 | <a name="tre-controlleraxis"></a>`tre.controllerAxis(id, axis)` | Read normalized named SDL controller axis. Sticks range -1 to 1 and triggers 0 to 1. Use leftx, lefty, rightx, righty, lefttrigger or righttrigger. |
 | <a name="tre-controllerdown"></a>`tre.controllerDown(id, button)` | Read a held SDL game controller button, such as a, b, x, y, start, leftshoulder or dpup. |
@@ -221,7 +221,7 @@ The controller subsystem is initialized lazily; keyboard-only games need not ope
 | <a name="tre-remap"></a>`tre.remap(value, inputMin, inputMax, outputMin, outputMax)` | Linearly map between ranges; allows extrapolation. |
 | <a name="tre-noise2d"></a>`tre.noise2D(x, y, seed=0)` | Deterministic smooth 2D value noise using a separate seed. |
 | <a name="tre-bugreport"></a>`tre.bugReport(path=None, *, description='', error=None, includeErrorText=False)` | Return a local JSON-compatible diagnostic snapshot; optional .json save. Raw exception text is opt-in; no automatic external submission, host name or environment collection. |
-| <a name="model-replacemesh"></a>`Model.replaceMesh(source, keepMaterial=True)` | Share a loaded static source's GPU mesh in the receiver. Preserve transform/body and explicit collider size; update automatic bounds. keepMaterial=False adopts source material ranges. Incompatible animated/skinned meshes and multi-material retention reject. |
+| <a name="model-replacemesh"></a>`Model.replaceMesh(source, keepMaterial=True)` | Share a loaded static source's GPU mesh in the receiver. Preserve transform, body and explicit collider settings. Update automatic bounds and shape. keepMaterial=False adopts source material ranges. Incompatible animated/skinned meshes and multi-material retention reject. |
 | <a name="tre-raycast2d"></a>`tre.raycast2D(origin, direction, distance, mask=0xffffffff)` | Find nearest HUD collider using exact circle/oriented-box intersection. Return (Hud,distance,point) or None, normalized direction and pixel coordinates; sensors included, layer query mask. |
 | <a name="hud-collisionlayer"></a>`Hud.collisionLayer(bits)` | Set the 32-bit membership bits for HUD physics (default 1). |
 | <a name="hud-collisionmask"></a>`Hud.collisionMask(bits)` | Set the 32-bit accepted layers for physical HUD contacts. |
@@ -404,7 +404,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | Capture a static snapshot from explicit models. Build the CPU triangle acceleration structure once. Camera movement remains live. Recreate after changing geometry, transforms, materials or world origin. The snapshot expires on quit. |
 | <a name="rayscene-render"></a>`RayScene.render(width, height, *, samples=1, bounces=1, lightDirection=(.4,1,.3), ambient=.2, background=(0,0,0), shadows=True)` | Reuse the scene on CPU and return (width, height, RGBA bytes). Same geometry, sample and work limits as `raytraceImage`. |
 | <a name="rayscene-rendertexture"></a>`RayScene.renderTexture(width, height, *, bounces=1, lightDirection=(.4,1,.3), ambient=.2, background=(0,0,0), shadows=True)` | Trace directly to a GPU TextureSource without pixel readback. Requires desktop OpenGL 3.3. The experimental GPU limits on `raytraceImage` apply, including 128 triangles, 512 pixels per side and one sample. |
-| <a name="tre-setdynamicresolution"></a>`tre.setDynamicResolution(on, targetFPS=60, minScale=.5, maxScale=1.0)` | Adjust internal dimensions every 24 valid timing samples. Range 0.1–1.0 of the drawable dimensions. Smooths the larger of GPU time and host render time, excluding the final buffer swap and FPS cap. Disable to restore the previous resolution when no presentation option still needs a target. |
+| <a name="tre-setdynamicresolution"></a>`tre.setDynamicResolution(on, targetFPS=60, minScale=.5, maxScale=1.0)` | Adjust internal dimensions every 24 valid timing samples. Range 0.1–1.0 of the drawable dimensions. Smooths the larger of GPU time and host render time, excluding the final buffer swap and FPS cap. Disable to restore the previous resolution when no presentation option still needs a target. A successful manual setResolution call disables dynamic adjustment for that window, including when enabled by a compatibility profile. |
 | <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=(0,0), cut=False)` | Present an intermediate blend between consecutive completed frames, with optional global pixel motion in framebuffer coordinates (right/up positive). No extra simulation tick. Reset history with cut=True. A displayed window is required. Applies to the HUD as well. |
 
 ### Reading timings

@@ -34,7 +34,7 @@ python tools/tre_doctor.py --engine Compilations --project /path/to/game --targe
 python tools/tre_doctor.py --project /path/to/game --target android --strict
 ```
 
-The standalone checker imports neither the engine nor the game. Host checks describe the machine running the command. The target flag controls script checks only. It examines literal asset references, letter case, absolute paths, third-party and platform-specific imports, media tools, native extensions and potential writes to read-only or temporary locations. Computed paths, lazy imports and optional dependencies need review. Desktop packaging prints advisory findings automatically. Add `--strict` to fail on findings. Use `TRE_ANDROID_STRICT=1` for Android. Keep saves in `openAppStorage` on desktop or TRE_SAVE_DIR in the Android app.
+The standalone checker imports neither the engine nor the game. Host checks describe the machine running the command. The target flag controls script checks only. It examines literal asset references, letter case, absolute paths, third-party and platform-specific imports, media tools, native extensions and potential writes to read-only or temporary locations. The checker inspects literal paths in positional and keyword arguments, including `loadAsync(kind, path)`, `loadSphere`, `atlas`, `spriteSheet`, material maps and AIFF audio. For asynchronous models it also reads a literal texture in the options dictionary. Computed paths, lazy imports and optional dependencies need review. Desktop packaging prints advisory findings automatically. Add `--strict` to fail on findings. Use `TRE_ANDROID_STRICT=1` for Android. Keep saves in `openAppStorage` on desktop or TRE_SAVE_DIR in the Android app.
 
 ## Linux
 

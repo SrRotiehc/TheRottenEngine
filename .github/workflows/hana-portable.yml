@@ -75,7 +75,7 @@ jobs:
           ./Build.ps1 -Arch ARM64 -Python311 '${{ steps.py311.outputs.python-path }}' -Python312 '${{ steps.py312.outputs.python-path }}'
           Copy-Item Compilations/THIRD_PARTY_NOTICES.txt Compilations/arm64
           foreach ($v in '3.11','3.12') {
-            python tools/build_wheel.py --arch arm64 --platform windows --python-version $v --compilations Compilations/arm64 --output Compilations/arm64 --version 0.30.dev6 --revision $env:GITHUB_SHA
+            python tools/build_wheel.py --arch arm64 --platform windows --python-version $v --compilations Compilations/arm64 --output Compilations/arm64 --version 0.30.dev7 --revision $env:GITHUB_SHA
             if ($LASTEXITCODE) { throw 'ARM64 wheel validation failed' }
           }
       - uses: actions/upload-artifact@v6
