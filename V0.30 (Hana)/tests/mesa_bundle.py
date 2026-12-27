@@ -169,7 +169,7 @@ def real_smoke(root,args):
         "assert kernel.GetModuleFileNameW(handle,buffer,len(buffer))>0\n"
         "assert Path(buffer.value).samefile(driver),(buffer.value,driver)\n"
         "be.loadModel('cube',pos=(0,0,-2)).render()\n"
-        "be.flip()\nbe.quit()\nprint('PACKAGED_MESA_RENDER_OK',renderer,driver)\n"
+        "be.flip()\nbe.quit()\nprint('PACKAGED_MESA_RENDER_OK',renderer,ascii(str(driver)))\n"
         "raise SystemExit(17)\n",encoding="utf-8")
     version=f"{sys.version_info.major}.{sys.version_info.minor}"
     archive=root/"game.zip"

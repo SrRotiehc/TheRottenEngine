@@ -49,6 +49,75 @@ are recorded to facilitate that work. The staging tool does not claim all
 components have a single license. No driver binary or source package is
 published by TRE; the private CI proof uploads only non-binary metadata.
 
+
+## Corresponding source for redistribution
+
+The tested DLL closure contains `libintl-8.dll` (gettext-runtime) and
+`libiconv-2.dll` (LGPL-licensed library components), and
+`libgcc_s_seh-1.dll` / `libstdc++-6.dll` (GPL with GCC Runtime
+Library Exception). Keep these as replaceable separate shared libraries and
+preserve their exact original license files. Read the actual bundled terms,
+including COPYing files and COPYING.RUNTIME. The GCC exception does not by
+itself waive the requirements for redistributing the standalone runtime
+library DLLs; see [GCC runtime licensing](https://gcc.gnu.org/onlinedocs/libstdc%2B%2B/manual/license.html)
+and [GCC project clarification](https://gcc.gnu.org/legacy-ml/gcc/2019-02/msg00157.html).
+The [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)
+contains the relevant library/source and shared-library requirements.
+
+The exact MSYS2 source-package versions for these components are:
+
+| Runtime file(s) | Exact corresponding MSYS2 source package |
+|---|---|
+| libintl-8.dll | [gettext 1.0-1](https://mirror.msys2.org/mingw/sources/mingw-w64-gettext-1.0-1.src.tar.zst) |
+| libiconv-2.dll | [libiconv 1.19.1-1](https://mirror.msys2.org/mingw/sources/mingw-w64-libiconv-1.19.1-1.src.tar.zst) |
+| libgcc_s_seh-1.dll, libstdc++-6.dll | [GCC 16.2.0-9](https://mirror.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-9.src.tar.zst) |
+
+Mesa's own exact source package is [Mesa 26.3.3-1](https://mirror.msys2.org/mingw/sources/mingw-w64-mesa-26.3.3-1.src.tar.zst).
+The complete selected-owner/source list is recorded in the generated
+MESA-PROVENANCE.json alongside binary and notice SHA-256 digests. Do not
+replace versioned sources with current upstream master or a different release.
+
+To prepare a source companion **before** distributing a game with the runtime,
+download the corresponding source packages to a separate directory, retain the
+build recipes and patches, and inspect them. For example, in a trusted MSYS2
+shell:
+
+```sh
+mkdir -p tre-mesa-sources
+cd tre-mesa-sources
+for package in \
+  mingw-w64-gettext-1.0-1 \
+  mingw-w64-libiconv-1.19.1-1 \
+  mingw-w64-gcc-16.2.0-9 \
+  mingw-w64-mesa-26.3.3-1
+do
+  curl --fail --location --remote-name "https://mirror.msys2.org/mingw/sources/$package.src.tar.zst"
+  bsdtar -tf "$package.src.tar.zst"
+done
+sha256sum *.src.tar.zst > SOURCE-SHA256SUMS
+```
+
+These are version-matched MSYS2 source packages, not automatically a complete
+source bundle. Review their contents and published source checksums/signatures.
+If a package contains only its exact PKGBUILD and patches, obtain **all**
+upstream source declared by that reviewed recipe (including remote archives).
+MSYS2's makepkg-mingw supports makepkg's --allsource option for this; in the
+exact recipe directory, after verification and review, create the full source
+archive without disabling integrity or signature checks:
+
+```sh
+MINGW_ARCH=ucrt64 makepkg-mingw --allsource
+```
+
+Retain matching complete sources, build scripts, modifications and original
+notices and supply them alongside the binary download or by another method
+permitted by the applicable license. Do not rely on a bare third-party URL
+remaining available indefinitely. Review the other selected owner packages
+for their terms too (including dual-license choices). The runtime staging
+test did not download or publish the corresponding-source archives; no public
+binary release is claimed. This guide identifies the exact source packages
+to acquire, not legal certification of a downstream game's distribution.
+
 ## Package and select
 
 Pass the staged runtime folder to the existing Windows package tool:
