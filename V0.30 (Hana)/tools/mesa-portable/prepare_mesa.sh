@@ -38,13 +38,33 @@ if [[ "${#packages[@]}" == 0 ]]; then
     echo "No package archives were downloaded." >&2
     exit 2
 fi
-for package in "${packages[@]}"; do
-    pacman-key --verify "$package.sig" "$package"
-done
-echo "MESA_PACKAGE_SIGNATURES_OK ${#packages[@]}"
 echo "MESA_LOCK_BEGIN"
 cat "$work/mesa-lock.json"
 echo "MESA_LOCK_END"
+# pacman-key's wrapper can require root even for verification in MSYS2.
+# Use GnuPG with the existing official public keyring and trust database
+# copied to a private directory; do not copy private keys or change the
+# system trust database. Reject valid signatures unless fully trusted.
+keydir="$(pacman-conf GPGDir)"
+mkdir -p "$work/trusted-public-keys"
+for name in pubring.gpg pubring.kbx trustdb.gpg; do
+    if [[ -f "$keydir/$name" ]]; then
+        cp "$keydir/$name" "$work/trusted-public-keys/$name"
+    fi
+done
+if [[ ! -f "$work/trusted-public-keys/trustdb.gpg" ]]; then
+    echo "Official pacman trust database unavailable." >&2
+    exit 2
+fi
+chmod -R u+rwX,go-rwx "$work/trusted-public-keys"
+for package in "${packages[@]}"; do
+    status="$(gpg --homedir "$work/trusted-public-keys" --batch --no-tty --no-auto-key-retrieve \
+        --status-fd 1 --verify "$package.sig" "$package")"
+    printf '%s\n' "$status"
+    grep -q '^\[GNUPG:\] VALIDSIG ' <<< "$status"
+    grep -Eq '^\[GNUPG:\] TRUST_(FULLY|ULTIMATE) ' <<< "$status"
+done
+echo "MESA_PACKAGE_SIGNATURES_OK ${#packages[@]}"
 tar="$(command -v bsdtar || command -v tar)"
 py stage "$(cygpath -w "$work/mesa-lock.json")" "$(cygpath -w "$work/packages")" \
     "$(cygpath -w "$work/runtime")" --tar "$(cygpath -w "$tar")"

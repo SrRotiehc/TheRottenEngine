@@ -23,7 +23,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: libarchive
+          install: bsdtar
           path-type: minimal
       - name: Verify signed official MSYS2 packages and stage runtime
         shell: msys2 {0}
