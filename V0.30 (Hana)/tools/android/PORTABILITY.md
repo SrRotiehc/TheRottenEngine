@@ -186,3 +186,39 @@ Host project-input regression returned ANDROID_PROJECT_INPUT_OK. The
 optional microphone manifest flag was checked using a locally assembled
 unsigned APK: `RECORD_AUDIO` appears only with the explicit opt-in. No
 actual microphone was recorded and no physical inputs or phone were used.
+
+
+### Modern API35 follow-up (boot verified; app result not verified)
+
+The official API35 x86_64 default system image
+(`x86_64-35_r02.zip`, SHA1 `2d857d170c0d1b827149565da34b3383e5306f7f`
+from Google's SDK system-image metadata) was downloaded, verified and
+booted in a second forced-TCG AVD. The retry completed Android boot in
+179451 ms and returned:
+
+```text
+MODERN_BOOT_OK 35
+kernel=6.6.30-android15-8-gdd9c02ccfe27-ab11987101
+gl=196608
+page=4096
+MODERN_DRIVER_PROPERTY_NOT_GLES32 196608
+```
+
+The modern emulator advertised OpenGL ES 3.0 (196608), not GLES 3.2.
+The explicit GLES30 APK was selected for the subsequent installation/test.
+The cloud execution environment disconnected before the app installation
+or entry point result could be observed, and reconnecting restored an
+empty workspace (the SDK, AVD, and transient logs were no longer present).
+No modern Android app runtime, modern-kernel renameat2 success, GLES3.2
+context, or 16 KiB page runtime is claimed from that attempt. The API24
+full actual runtime result above remains verified and the atomic
+no-overwrite contract is unchanged.
+
+After integration with the separate Web changes, the host
+`tests/android_project_builder.py` returned ANDROID_PROJECT_INPUT_OK and
+Hana.py / the Android proof Python script compiled against merged commit
+`4d1cda76ccc2fcbad9c25df7d1a3a3ab69a3a972`. Inspection confirmed distinct
+Web virtual filesystem, Windows, Linux and Android no-overwrite branches.
+A new native Android syntax/link retest on that merged source was not run
+because the cloud toolchain disappeared; the original Android candidate's
+actual native cross-links and API24 runtime evidence are recorded above.
