@@ -122,3 +122,16 @@ signatures and identity survive packaging; the XAPK itself is not signed.
 The ARM64 package has a real cross-built native module but has not been
 executed on an ARM64 physical device. Commercial XAPK installer behavior
 remains unverified.
+
+The x86_64 APK **extracted from the XAPK** (not the original build output) was
+installed by Android's package manager on the API 24 emulator; the install
+returned `Success` and the TRE Activity was launched. This confirms the
+container can be recovered to an Android-installable original. Independent
+reader and Android package manager validate different layers; neither is the
+proprietary APKPure installer.
+The first emulator run reached `TRE_ANDROID_ACTIVITY_IMPORT_OK`, project
+entry, `TRE_PROJECT_ASSET_AND_SAVE_OK`, and platform guards, but the synthetic
+project's then-current no-clobber filesystem assertion stopped on API 24's
+`ENOSYS` for atomic no-replace rename. This is not an XAPK extraction or APK
+signature failure. Do not treat this particular artifact as a complete
+renderer/gameplay test. Follow the Android runtime guide for revised proof.
