@@ -117,6 +117,11 @@ inline bool event(const SDL_Event& e) {
             auto id=e.tfinger.windowID;
             // Use keyboard focus only as a fallback when SDL supplies no window.
             if (!id) if (auto* focus=SDL_GetKeyboardFocus()) id=SDL_GetWindowID(focus);
+#ifdef __ANDROID__
+            // SDL's touchscreen may report no ID when Android has no keyboard
+            // focus. There is exactly one supported Activity surface.
+            if(!id)if(auto* current=SDL_GL_GetCurrentWindow())id=SDL_GetWindowID(current);
+#endif
             if (id && SDL_GetWindowFromID(id))
                 fingers[key]={id,e.tfinger.x,e.tfinger.y,e.tfinger.pressure};
         }

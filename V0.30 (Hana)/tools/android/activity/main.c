@@ -13,6 +13,8 @@ static PyMethodDef report_def={"report",report,METH_VARARGS,NULL};
 __attribute__((visibility("default"))) int SDL_main(int argc,char** argv){
     if(argc!=3 && argc!=6){LOG("TREProbe","Bad args %d",argc);return 2;}
     PyConfig config;PyConfig_InitIsolatedConfig(&config);
+    config.write_bytecode=0;
+    config.install_signal_handlers=0;
     PyStatus st=PyConfig_SetBytesString(&config,&config.home,argv[1]);
     if(!PyStatus_Exception(st))st=PyConfig_SetBytesString(&config,&config.program_name,argv[0]);
     if(!PyStatus_Exception(st))st=Py_InitializeFromConfig(&config);
@@ -75,7 +77,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc,char** argv){
     "try:\n"
     "    runpy.run_path(project_entry,run_name='__main__',init_globals={'_tre_log':report})\n"
     "finally:\n"
-    "    if tre.running():tre.quit()\n";
+    "    tre.quit()\n";
     PyObject* result=PyRun_String(setup,Py_file_input,global,global);
     if(result){Py_DECREF(result);result=PyRun_String(argc==6?project:proof,Py_file_input,global,global);}
     int rc=result?0:1;

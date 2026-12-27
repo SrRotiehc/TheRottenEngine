@@ -1530,6 +1530,17 @@ def _project_zip_info(name):
     return info
 
 
+def _android_publish_noreplace(source,destination):
+    import errno
+    import os
+    code=_androidRenameNoReplace(os.fspath(source),os.fspath(destination))
+    if code:
+        reason=("Android filesystem/kernel does not permit atomic no-overwrite rename"
+                if code in (errno.ENOSYS,errno.EINVAL,errno.EOPNOTSUPP,errno.EPERM,errno.EACCES)
+                else os.strerror(code))
+        raise OSError(code,"TRE "+reason,str(destination))
+
+
 def packProject(source, destination, entry="main.py", *, overwrite=False):
     """Pack a directory's regular files into a deterministic version-1 .tre."""
     import hashlib
@@ -1609,19 +1620,14 @@ def packProject(source, destination, entry="main.py", *, overwrite=False):
             os.rename(temporary,destination)
             temporary = None
         else:
-            # Atomic create without clobbering a file created by another
-            # process after our initial check. Fail on filesystems without
-            # hardlink support rather than silently replacing an existing file.
-            try:
+            import sys
+            if sys.platform=="android":
+                _android_publish_noreplace(temporary,destination)
+                temporary=None
+            else:
+                # Atomic create without clobbering a file created by another
+                # process after our initial check. Never weaken no-overwrite.
                 os.link(temporary,destination)
-            except PermissionError as error:
-                import sys
-                if sys.platform == "android":
-                    raise OSError(error.errno,
-                        "TRE Android storage denied hardlink publication required for atomic no-overwrite. "
-                        "Use overwrite=True only when replacement is explicitly allowed, or export on desktop.",
-                        str(destination)) from error
-                raise
         return str(destination)
     except OSError as error:
         raise _tre_error(error, "TRE-E011")
@@ -1833,6 +1839,8 @@ def _publish_project_directory(staging, destination):
     import sys
     if os.name == "nt":
         os.rename(staging, destination)  # Windows refuses existing targets
+    elif sys.platform=="android":
+        _android_publish_noreplace(staging,destination)
     elif sys.platform.startswith("linux"):
         import errno
         try:
@@ -1861,8 +1869,6 @@ def extractProject(path, destination):
     import sys
     if sys.platform == "emscripten":
         raise _tre_error(RuntimeError("TRE WebGL cannot atomically extractProject() into a persistent directory; use openProject() for verified temporary files."), "TRE-E003")
-    if sys.platform == "android":
-        raise _tre_error(RuntimeError("TRE Android persistent project extraction is not available; use openProject() for verified temporary extraction."), "TRE-E003")
     import shutil
     import tempfile
     from pathlib import Path

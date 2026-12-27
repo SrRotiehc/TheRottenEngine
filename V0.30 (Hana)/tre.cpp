@@ -30,6 +30,12 @@
 #include <nanobind/stl/vector.h>
 namespace py = nanobind;
 
+#ifdef __ANDROID__
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <cerrno>
+#endif
 #include <SDL2/SDL.h>
 #ifdef TRE_WEB_EXPERIMENT
 #include "src/WebGLBridge.h"
@@ -395,6 +401,9 @@ int w_x=1600;
 int w_y=800;
 SDL_Window* g_window=nullptr;
 SDL_GLContext g_context=nullptr;
+#ifdef __ANDROID__
+bool androidBackground=false,androidResumeFrame=false,androidContextLost=false;
+#endif
 bool offscreenCaptureActive=false,offscreenAlphaCapture=false;
 bool offscreenOnly=false;
 void requirePresentedWindow(const char* operation){
@@ -2523,6 +2532,9 @@ void setScaleFrom(Model_set& d,const py::object& o,const char* source="model.sca
 }
 
 void requireGL(){
+#ifdef __ANDROID__
+    if(androidContextLost)throw std::runtime_error("TRE Android lost its GL context; restart the Activity to reload assets.");
+#endif
     if (!g_glAlive) throw std::runtime_error("TRE needs an active window. Call tre.start() before loading models, drawing or changing window settings.");
 }
 
@@ -2752,6 +2764,14 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
 #if defined(SDL_MAIN_HANDLED)
     SDL_SetMainReady();
 #endif
+#ifdef __ANDROID__
+    // SDL backs up the EGL context and pauses its audio devices while the
+    // Activity is in the background. Require the blocking pump so a game frame
+    // never continues on an unbound surface.
+    SDL_SetHintWithPriority(SDL_HINT_ANDROID_BLOCK_ON_PAUSE,"1",SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_ANDROID_BLOCK_ON_PAUSE_PAUSEAUDIO,"1",SDL_HINT_OVERRIDE);
+    androidBackground=androidResumeFrame=androidContextLost=false;
+#endif
     initVideo(driver);
     offscreenOnly=hidden;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
@@ -2912,6 +2932,9 @@ void engineQuit(){
     g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
     g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
     g_glAlive=false;
+#ifdef __ANDROID__
+    androidBackground=androidResumeFrame=androidContextLost=false;
+#endif
     offscreenOnly=false;
     g_frameStage=FrameStage::Pending;
     win={};
@@ -2938,6 +2961,29 @@ void pollEvents(FrameInput* input, py::list* raw) {
     };
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+#ifdef __ANDROID__
+        if(event.type==SDL_APP_WILLENTERBACKGROUND || event.type==SDL_APP_DIDENTERBACKGROUND){
+            androidBackground=true;
+            frame.input={};
+            if(input)*input={};
+        }
+        if(event.type==SDL_APP_WILLENTERFOREGROUND || event.type==SDL_APP_DIDENTERFOREGROUND){
+            androidBackground=false;
+            androidResumeFrame=true;
+            if(input)*input={};
+        }
+        if(event.type==SDL_APP_TERMINATING)frame.stopped=true;
+        if(event.type==SDL_RENDER_DEVICE_RESET){
+            // SDL could not restore the original EGL context. Asset IDs now
+            // refer to the old generation; fail explicitly rather than draw
+            // corrupted resources. The Activity launcher supports fresh restart.
+            androidContextLost=true;
+            frame.stopped=true;
+            if(SDL_GL_GetCurrentContext())g_context=SDL_GL_GetCurrentContext();
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER,"TRE Android EGL context lost; restart Activity.");
+            break;
+        }
+#endif
         if(offscreenOnly && (event.type==SDL_KEYDOWN || event.type==SDL_KEYUP ||
             event.type==SDL_TEXTINPUT || event.type==SDL_TEXTEDITING ||
             event.type==SDL_MOUSEMOTION || event.type==SDL_MOUSEBUTTONDOWN ||
@@ -3023,10 +3069,19 @@ void updateFrame(bool first) {
     frame.input = {};
     if (windows::all.size()>1) for (auto& item:windows::all) item.second.input={};
     pollEvents(&frame.input, nullptr);
+#ifdef __ANDROID__
+    if(androidContextLost)
+        throw std::runtime_error("TRE Android lost its GL context; restart the Activity to reload assets.");
+#endif
     windows::handleCloses();
     auto now = SDL_GetPerformanceCounter();
     frame.delta = first ? 1.0/60.0 :
         std::min(0.1, double(now - frame.last) / double(SDL_GetPerformanceFrequency()));
+#ifdef __ANDROID__
+    // Time spent in Android's blocking event pump is not gameplay time.
+    if(androidResumeFrame || androidBackground)frame.delta=0.;
+    androidResumeFrame=false;
+#endif
     rawDelta=frame.delta;
     frame.delta=paused?0.:rawDelta*timeScale;
     frame.last = now;
@@ -3523,6 +3578,21 @@ void bindSoundControls(py::module_& m) {
 NB_MODULE(tre,m){
     m.doc()="TheRottenEngine (TRE) for Python. Native 3D graphics, audio, animation and physics.";
     m.attr("__version__")="0.30";
+#ifdef __ANDROID__
+    // Bionic API24 does not export renameat2(), and app-private SELinux can
+    // deny hardlinks. RENAME_NOREPLACE is a kernel operation for both files
+    // and directories. Never fall back to racy check-then-replace.
+    m.def("_androidRenameNoReplace",[](const std::string& source,const std::string& destination){
+        if(source.find('\0')!=std::string::npos || destination.find('\0')!=std::string::npos)
+            throw py::value_error("TRE invalid Android project path.");
+#ifdef SYS_renameat2
+        if(syscall(SYS_renameat2,AT_FDCWD,source.c_str(),AT_FDCWD,destination.c_str(),1u)==0)return 0;
+        return errno;
+#else
+        return ENOSYS;
+#endif
+    });
+#endif
     py::module_::import_("atexit").attr("register")(py::cpp_function(&engineQuit));
 
     m.def("start", [](py::handle width, py::handle height, const std::string& title, bool resizable,
