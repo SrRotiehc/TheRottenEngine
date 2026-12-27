@@ -20,7 +20,7 @@ jobs:
         working-directory: V0.30 (Hana)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libegl-mesa0 libgl1-mesa-dri libgles2
+          sudo apt-get install -y acl libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
           python3 -ISB tests/android_project_builder.py
           for p in gles30 gles32; do
             TRE_GLES_PROFILE=$p LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DIR="$RUNNER_TEMP/$p" python3 -ISB tools/android/gles_probe.py
@@ -54,6 +54,7 @@ jobs:
           image='system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64'
           sdkmanager "emulator" "$image"
           echo no | avdmanager create avd -n hana -k "$image" --force
+          if ! command -v setfacl; then sudo apt-get update -qq; sudo apt-get install -y acl; fi
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           emulator -avd hana -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 >avd.log 2>&1 &
           pid=$!

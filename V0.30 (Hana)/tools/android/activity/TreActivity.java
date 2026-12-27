@@ -176,7 +176,7 @@ public final class TreActivity extends SDLActivity {
                 project.getAbsolutePath(),entry.getAbsolutePath(),saves.getAbsolutePath()};
         }catch(IOException ex){Log.e("TREProbe","Asset extraction failed",ex);return new String[]{};}
     }
-    @Override protected void onDestroy(){
+    @Override public void onDestroy(){
         services.dispose();
         // CPython/native bindings are process-global. Never start a second
         // interpreter in an old cached process. This Activity owns a dedicated
