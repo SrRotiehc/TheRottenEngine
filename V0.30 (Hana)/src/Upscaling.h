@@ -21,6 +21,7 @@ uniform vec2 sourceSize;
 uniform int operation;
 uniform float sharpness;
 uniform float timeFraction;
+uniform int opaqueSource;
 uniform vec2 motion;
 in vec2 uv;
 out vec4 color;
@@ -28,7 +29,9 @@ out vec4 color;
 vec4 premult(vec4 c){return vec4(c.rgb*c.a,c.a);}
 vec4 samplePixel(sampler2D s,vec2 xy){
     ivec2 p=ivec2(clamp(xy,vec2(0),sourceSize-1.0));
-    return premult(texelFetch(s,p,0));
+    vec4 value=texelFetch(s,p,0);
+    if(opaqueSource!=0)value.a=1.0;
+    return premult(value);
 }
 vec4 bilinear(sampler2D s,vec2 pos){
     vec2 i=floor(pos), f=fract(pos);
@@ -140,7 +143,7 @@ struct State {
     }
 };
 void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
-          std::array<float,2> motion={0,0}){
+          std::array<float,2> motion={0,0},bool opaque=false){
     prepare();
     glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
@@ -156,6 +159,7 @@ void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
     gl.Uniform1i(uniform("operation"),operation);
     gl.Uniform1f(uniform("sharpness"),sharpness);
     gl.Uniform1f(uniform("timeFraction"),t);
+    gl.Uniform1i(uniform("opaqueSource"),opaque?1:0);
     gl.Uniform2f(uniform("motion"),motion[0],motion[1]);
     glDrawArrays(GL_TRIANGLES,0,3);
 }
@@ -228,6 +232,10 @@ bool presentAdaptive(const Presentation& rect){
     reconstruction::State state;
     gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
     glViewport(rect.x,rect.y,rect.w,rect.h);
-    reconstruction::draw(sceneTarget.color,sceneTarget.color,w_x,w_y,1,reconstruction::presentationSharpness);
+    // A final scene already contains composited RGB; its incidental destination
+    // alpha is not a transparency mask. Match normal presentation semantics.
+    while(glGetError()!=GL_NO_ERROR){}
+    reconstruction::draw(sceneTarget.color,sceneTarget.color,w_x,w_y,1,reconstruction::presentationSharpness,0,{0,0},true);
+    if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE adaptive presentation failed.");
     return true;
 }
