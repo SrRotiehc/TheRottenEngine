@@ -21,6 +21,13 @@ public final class TreActivity extends SDLActivity {
         super.onCreate(state);
         services.observe();
     }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){
+        super.onConfigurationChanged(config);
+        // The SDL surface and the embedded interpreter belong to this process.
+        // Keep them alive while Android updates the display or system settings.
+        services.refreshInsets();
+        Log.i("TREProbe","TRE_ANDROID_CONFIG fontScale="+config.fontScale);
+    }
     public byte[] treRequest(String action,byte[] value) {
         return services.request(action,new String(value,StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
     }
@@ -177,6 +184,8 @@ public final class TreActivity extends SDLActivity {
         }catch(IOException ex){Log.e("TREProbe","Asset extraction failed",ex);return new String[]{};}
     }
     @Override public void onDestroy(){
+        Log.i("TREProbe","Activity stopping. Changing configuration="+isChangingConfigurations()
+            +" finishing="+isFinishing());
         services.dispose();
         // CPython/native bindings are process-global. Never start a second
         // interpreter in an old cached process. This Activity owns a dedicated

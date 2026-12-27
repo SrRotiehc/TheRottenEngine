@@ -23,6 +23,10 @@ final class GameServices {
         root.getViewTreeObserver().addOnGlobalLayoutListener(()->update(root));
         root.post(()->update(root));
     }
+    void refreshInsets(){
+        View root=app.getWindow().getDecorView();
+        root.post(()->update(root));
+    }
     private void update(View root){
         WindowInsets w=root.getRootWindowInsets();
         if(w==null)return;

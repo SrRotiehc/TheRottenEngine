@@ -27,6 +27,10 @@ See [the compatibility guide](../COMPATIBILITY.md#android) for dual GLES profile
   Activity waits for a cooperative game, with a bounded shutdown watchdog
   for an unresponsive script; after destruction, the private process exits
   so CPython/nanobind is never reinitialized in a stale cached process.
+- The Activity handles density, locale, network, font and input configuration
+  changes in place. It refreshes the usable content area after layout.
+  The emulator check changes font scale after rendering and verifies that
+  Android delivers the callback to the same running game process.
 - On Android, `packProject(..., overwrite=False)` and `extractProject()`
   use the kernel's atomic `renameat2(RENAME_NOREPLACE)` directly through a
   native binding, avoiding Bionic API24's missing public wrapper and
@@ -43,9 +47,9 @@ See [the compatibility guide](../COMPATIBILITY.md#android) for dual GLES profile
   OS-owned. Opt-in microphone packaging permission is described below.
 - Android's native image/text and built-in sound/PCM APIs are linked in the
   real engine. FFmpeg-subprocess video playback, video recording, media
-  export/mux and camera capture remain unsupported on Android until a
-  legitimate native codec/camera backend is implemented; they fail
-  explicitly rather than launching unavailable external tools.
+  export/mux and continuous camera capture remain unavailable. For local
+  full-screen video and system-camera still previews, use `androidMedia`
+  as described in the compatibility guide.
 
 ## Build a local APK
 

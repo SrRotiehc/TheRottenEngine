@@ -93,10 +93,35 @@ jobs:
           if (( ${{ matrix.api }} >= 26 )); then adb shell wm dismiss-keyguard; fi
           timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
           adb install tre-android-probe.apk
+          game_pid() {
+            if (( ${{ matrix.api }} < 26 )); then
+              adb shell ps | tr -d '\r' | awk '$NF=="org.tre.probe:tre" {print $2}'
+            else
+              adb shell pidof org.tre.probe:tre | tr -d '\r'
+            fi
+          }
           adb shell am start -W -n org.tre.probe/.TreActivity
           for i in {1..45}; do
             adb logcat -d -s TREProbe >activity.log
-            if grep -q TRE_ANDROID_RENDER_OK activity.log; then cat activity.log; exit 0; fi
+            if grep -q TRE_ANDROID_RENDER_OK activity.log; then
+              cat activity.log
+              game=$(game_pid)
+              test -n "$game"
+              adb shell settings put system font_scale 1.15
+              for n in {1..15}; do
+                adb logcat -d -s TREProbe >config.log
+                if grep -q 'TRE_ANDROID_CONFIG fontScale=1.15' config.log; then
+                  sleep 2
+                  test "$(game_pid)" = "$game"
+                  grep 'TRE_ANDROID_CONFIG fontScale=1.15' config.log
+                  echo 'TRE_ANDROID_SAME_PROCESS_OK'
+                  exit 0
+                fi
+                sleep 1
+              done
+              cat config.log
+              break
+            fi
             sleep 2
           done
           cat activity.log
