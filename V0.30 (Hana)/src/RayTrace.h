@@ -124,8 +124,26 @@ class Scene {
         }
         return index;
     }
-    static void checkWork(std::uint64_t& work){
-        if(++work>workLimit)throw std::runtime_error("TRE CPU ray tracing work limit reached; reduce image, samples, bounces or geometry.");
+    // Reserve work in small blocks instead of contending for one atomic
+    // on every triangle. The limit belongs to the whole image, not a row.
+    struct Work {
+        std::atomic<std::uint64_t>& remaining;
+        unsigned credit=0;
+        ~Work(){if(credit)remaining.fetch_add(credit,std::memory_order_relaxed);}
+    };
+    static void checkWork(Work& work){
+        if(!work.credit){
+            auto available=work.remaining.load(std::memory_order_relaxed);
+            for(;;){
+                if(!available)throw std::runtime_error("TRE CPU ray tracing work limit reached; reduce image, samples, bounces or geometry.");
+                unsigned take=available>=65536?1024:1;
+                if(work.remaining.compare_exchange_weak(available,available-take,std::memory_order_relaxed)){
+                    work.credit=take;
+                    break;
+                }
+            }
+        }
+        --work.credit;
     }
     static bool slab(const Node& node,const Vec& p,const Vec& d,double lo,double hi,double& entry){
         for(int k=0;k<3;++k){
@@ -152,7 +170,7 @@ class Scene {
         t=dot(face.e2,q)/det;
         return t>=lo && t<=hi && std::isfinite(t);
     }
-    Hit nearest(const Vec& p,const Vec& d,double lo,double hi,bool shadow,std::size_t ignore,std::uint64_t& work)const{
+    Hit nearest(const Vec& p,const Vec& d,double lo,double hi,bool shadow,std::size_t ignore,Work& work)const{
         Hit hit;hit.distance=hi;
         std::array<std::size_t,std::numeric_limits<std::size_t>::digits+1> stack{};
         std::size_t count=0;
@@ -190,7 +208,7 @@ class Scene {
         return hit;
     }
     Vec trace(const Vec& p,const Vec& d,double lo,double hi,const Settings& s,const Vec& light,int bounces,
-              std::size_t ignore,std::uint64_t& work)const{
+              std::size_t ignore,Work& work)const{
         const auto hit=nearest(p,d,lo,hi,false,ignore,work);
         if(!hit.found())return s.background;
         const auto& f=faces[hit.index];
@@ -252,33 +270,29 @@ public:
         const double halfWidth=camera.halfHeight*settings.width/settings.height;
         std::vector<std::uint8_t> image(std::size_t(settings.width)*settings.height*4);
         std::atomic<int> row{0};
-        std::atomic<std::uint64_t> total{0};
+        std::atomic<std::uint64_t> remaining{workLimit};
         auto worker=[&]{
-        for(;;){
-            int y=row.fetch_add(1,std::memory_order_relaxed);
-            if(y>=settings.height)return;
-            std::uint64_t work=0;
-        constexpr std::size_t noIgnore=std::numeric_limits<std::size_t>::max();
-        for(int x=0;x<settings.width;++x){
-            Vec color{};
-            for(int sy=0;sy<side;++sy)for(int sx=0;sx<side;++sx){
-                const double u=(2*(x+(sx+.5)/side)/settings.width-1)*halfWidth;
-                const double v=(1-2*(y+(sy+.5)/side)/settings.height)*camera.halfHeight;
-                const auto dir=unit(add(add(camera.forward,mul(camera.right,u)),mul(camera.up,v)));
-                const double forward=dot(dir,camera.forward);
-                const auto rgb=trace(camera.origin,dir,camera.nearDepth/forward,camera.farDepth/forward,
-                                     settings,light,settings.bounces,noIgnore,work);
-                color=add(color,rgb);
+            Work work{remaining};
+            for(;;){
+                int y=row.fetch_add(1,std::memory_order_relaxed);
+                if(y>=settings.height)return;
+                constexpr std::size_t noIgnore=std::numeric_limits<std::size_t>::max();
+                for(int x=0;x<settings.width;++x){
+                    Vec color{};
+                    for(int sy=0;sy<side;++sy)for(int sx=0;sx<side;++sx){
+                        const double u=(2*(x+(sx+.5)/side)/settings.width-1)*halfWidth;
+                        const double v=(1-2*(y+(sy+.5)/side)/settings.height)*camera.halfHeight;
+                        const auto dir=unit(add(add(camera.forward,mul(camera.right,u)),mul(camera.up,v)));
+                        const double forward=dot(dir,camera.forward);
+                        const auto rgb=trace(camera.origin,dir,camera.nearDepth/forward,camera.farDepth/forward,
+                                             settings,light,settings.bounces,noIgnore,work);
+                        color=add(color,rgb);
+                    }
+                    auto i=(std::size_t(y)*settings.width+x)*4;
+                    for(int k=0;k<3;++k)image[i+k]=static_cast<std::uint8_t>(std::lround(255*std::clamp(color[k]/settings.samples,0.,1.)));
+                    image[i+3]=255;
+                }
             }
-            auto i=(std::size_t(y)*settings.width+x)*4;
-            for(int k=0;k<3;++k)image[i+k]=static_cast<std::uint8_t>(std::lround(255*std::clamp(color[k]/settings.samples,0.,1.)));
-            image[i+3]=255;
-        }
-            if(total.fetch_add(work,std::memory_order_relaxed)+work>workLimit){
-                row.store(settings.height);
-                throw std::runtime_error("TRE CPU ray tracing work limit reached; reduce image, samples, bounces or geometry.");
-            }
-        }
         };
 #if !defined(TRE_WEB_EXPERIMENT) && !defined(__EMSCRIPTEN__)
         std::vector<std::future<void>> pending;

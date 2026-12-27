@@ -19,6 +19,8 @@ import ssl
 import struct
 import threading
 import time
+import sys
+import zlib
 
 VERSION = 1
 MAX_INPUT = 2048
@@ -130,9 +132,86 @@ def _frame(value, limit):
     return struct.pack("!I", len(data)) + data
 
 
+def _delta(previous, current):
+    """Encode changed paths. A one-element record deletes a dictionary key."""
+    changes = []
+    def visit(a, b, path):
+        if type(a) is dict and type(b) is dict:
+            for key in a:
+                if key not in b:
+                    changes.append([path + [key]])
+            for key, value in b.items():
+                if key in a:
+                    visit(a[key], value, path + [key])
+                else:
+                    changes.append([path + [key], value])
+        elif type(a) is list and type(b) is list and len(a) == len(b):
+            for i, value in enumerate(b):
+                visit(a[i], value, path + [i])
+        elif type(a) is not type(b) or a != b:
+            changes.append([path, b])
+    visit(previous, current, [])
+    return changes
+
+
+def _apply_delta(previous, records):
+    if type(records) is not list:
+        raise ProtocolError("invalid state changes")
+    state = copy.deepcopy(previous)
+    for change in records:
+        if type(change) is not list or len(change) not in (1, 2):
+            raise ProtocolError("invalid change")
+        path = change[0]
+        if type(path) is not list or not 1 <= len(path) <= JSON_DEPTH:
+            raise ProtocolError("invalid state path")
+        obj = state
+        for i, key in enumerate(path):
+            mapping = type(obj) is dict and type(key) is str
+            item = type(obj) is list and _int(key, 0, len(obj)-1)
+            if not (mapping or item):
+                raise ProtocolError("invalid state key")
+            if i+1 < len(path):
+                if mapping and key not in obj:
+                    raise ProtocolError("unknown state path")
+                obj = obj[key]
+            elif len(change) == 2:
+                obj[key] = change[1]
+            elif mapping and key in obj:
+                del obj[key]
+            else:
+                raise ProtocolError("invalid state deletion")
+    return _state_copy(state)
+
+
+def _compress(frame):
+    if len(frame) < 260:
+        return frame
+    body = b"\x00" + zlib.compress(frame[4:], 1)
+    return struct.pack("!I", len(body)) + body if len(body)+4 < len(frame) else frame
+
+
+def _unpack(body, limit):
+    try:
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(body[1:], limit+1)
+    except zlib.error as exc:
+        raise ProtocolError("invalid compressed snapshot") from exc
+    if len(raw)>limit or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise ProtocolError("invalid compressed size")
+    return raw
+
+
+def _report_ms(value):
+    renderer = sys.modules.get("tre")
+    report = getattr(renderer, "_networkTime", None)
+    if report is not None:
+        report(value)
+
+
 class _Parser:
     """Incremental length framing, never allocate based on unchecked size."""
-    def __init__(self, limit):
+    def __init__(self, limit, compression=False):
+        self.compression = compression
         self.limit = limit
         self.buffer = bytearray()
 
@@ -146,6 +225,8 @@ class _Parser:
                 break
             body = bytes(self.buffer[4:4 + size])
             del self.buffer[:4 + size]
+            if self.compression and body.startswith(b"\x00"):
+                body = _unpack(body, self.limit)
             yield _decode(body, self.limit)
         if len(self.buffer) > self.limit + 4:
             raise ProtocolError("frame buffer limit")
@@ -289,6 +370,8 @@ class _Peer:
     fingerprint: str | None = None
     reason: str = "closed"
     ack: int = 0
+    delta: bool = False
+    compression: bool = False
 
 
 class Server:
@@ -301,17 +384,30 @@ class Server:
     """
     def __init__(self, initial_state=None, *, on_input=None, on_join=None,
                  on_leave=None, on_tick=None, tick_rate=20, max_clients=8,
-                 idle_timeout=15.0):
+                 idle_timeout=15.0, on_inputs=None, send_rate=None,
+                 deltas=False, compression=False):
         if not _int(tick_rate, 1, 60) or not _int(max_clients, 1, MAX_PEERS):
             raise ValueError("tick_rate must be 1..60 and max_clients 1..32")
         if type(idle_timeout) not in (int, float) or not 1 <= idle_timeout <= 120:
             raise ValueError("idle_timeout must be 1..120 seconds")
-        for f in (on_input, on_join, on_leave, on_tick):
+        if send_rate is None:
+            send_rate = tick_rate
+        if not _int(send_rate, 1, tick_rate):
+            raise ValueError("send_rate must be an integer in 1..tick_rate")
+        if on_inputs is not None and on_input is not None:
+            raise ValueError("choose on_inputs or on_input")
+        if type(deltas) is not bool or type(compression) is not bool:
+            raise TypeError("deltas and compression must be bool")
+        self.send_rate, self.deltas, self.compression = send_rate, deltas, compression
+        self.batched = on_inputs is not None
+        self.network_ms = 0.0
+        self.sent_snapshots = self.delta_snapshots = self.compressed_snapshots = 0
+        for f in (on_input, on_join, on_leave, on_tick, on_inputs):
             if f is not None and not callable(f):
                 raise TypeError("callbacks must be callable")
         initial_state = {} if initial_state is None else initial_state
         self._state = _state_copy(initial_state)
-        self._callbacks = (on_input, on_join, on_leave, on_tick)
+        self._callbacks = (on_inputs if self.batched else on_input, on_join, on_leave, on_tick)
         self.tick_rate, self.max_clients = tick_rate, max_clients
         self.idle_timeout = float(idle_timeout)
         self._peers = {}
@@ -325,7 +421,7 @@ class Server:
         self._next_id = 1
         self._tick = 0
         self._snapshot = {"type": "state", "tick": 0, "players": [], "acks": {},
-                          "state": copy.deepcopy(self._state)}
+                          "state": self._state}
         self.port = None
         self.host = None
 
@@ -414,6 +510,12 @@ class Server:
                 peer.fingerprint = hashlib.sha256(cert).hexdigest()
             sock.settimeout(IO_TIMEOUT)
             hello = _read_handshake(sock, MAX_INPUT)
+            requested = hello.pop("features", None) if "features" in hello else []
+            if (type(requested) is not list or len(requested)>2 or
+                    any(x not in ("delta","zlib") for x in requested)):
+                raise ProtocolError("unknown snapshot features")
+            peer.delta = self.deltas and "delta" in requested
+            peer.compression = self.compression and "zlib" in requested
             if hello != {"type": "hello", "version": VERSION} or type(hello.get("version")) is not int:
                 raise ProtocolError("protocol version/handshake mismatch")
             peer.ready.set()
@@ -491,11 +593,45 @@ class Server:
                               "error": type(error).__name__})
             return False
 
+    def _broadcast(self, active, snapshot, previous):
+        # TCP guarantees ordered delivery. Newcomers and periodic keyframes
+        # get a full snapshot, regardless of the features other peers use.
+        full = _frame(snapshot, MAX_OUTPUT)
+        delta = full
+        if previous and any(p.delta for p in active):
+            change = {k:v for k,v in snapshot.items() if k != "state"}
+            change.update(type="delta", base=previous["tick"],
+                          changes=_delta(previous["state"], snapshot["state"]))
+            try:
+                encoded = _frame(change, MAX_OUTPUT)
+                if len(encoded) < len(full):
+                    delta = encoded
+            except ProtocolError:
+                pass  # A large patch may not fit. The full state already fits.
+        compressed = {}
+        for peer in active:
+            if peer.stop.is_set():
+                continue
+            packet = delta if peer.delta else full
+            is_delta = packet is not full
+            if peer.compression:
+                if is_delta not in compressed:
+                    compressed[is_delta] = _compress(packet)
+                packet = compressed[is_delta]
+            if self._enqueue(peer, packet):
+                self.sent_snapshots += 1
+                self.delta_snapshots += int(is_delta)
+                self.compressed_snapshots += int(packet[4] == 0)
+
     def _simulate(self):
         dt = 1.0 / self.tick_rate
         deadline = time.monotonic()
+        previous, phase, keyframe = None, 0, 0
         try:
             while not self._stop.is_set():
+                started = time.perf_counter()
+                commands = []
+                joined = False
                 with self._lock:
                     peers = tuple(self._peers.values())
                 for peer in peers:
@@ -512,6 +648,7 @@ class Server:
                             peer.stop.set()
                             continue
                         peer.admitted.set()
+                        joined = True
                         self._enqueue(peer, _frame({"type": "welcome", "version": VERSION, "id": peer.id,
                                                    "heartbeat": max(.25, self.idle_timeout / 3)}, MAX_OUTPUT))
                         self._events.add({"type": "join", "id": peer.id, "certificate_sha256": peer.fingerprint})
@@ -521,22 +658,41 @@ class Server:
                                 seq, payload = peer.inputs.get_nowait()
                             except queue.Empty:
                                 break
-                            if not self._callback(0, peer.id, payload):
+                            if self.batched:
+                                commands.append((peer.id, seq, payload))
+                            elif not self._callback(0, peer.id, payload):
                                 self._events.add({"type": "input_rejected", "id": peer.id, "seq": seq})
                             peer.ack = seq  # processed (accepted or rejected), not guaranteed applied
+                if commands:
+                    keys = [(pid, seq) for pid, seq, _ in commands]
+                    if not self._callback(0, commands):
+                        for pid, seq in keys:
+                            self._events.add({"type":"input_rejected","id":pid,"seq":seq})
                 if not self._callback(3, dt):
                     self._stop.set()
                     break
                 active = [p for p in peers if p.admitted.is_set() and not p.done.is_set()]
                 self._tick += 1
+                # A callback always receives a private copy. Replacements
+                # are detached by _state_copy, and snapshot() copies on read.
                 snapshot = {"type": "state", "tick": self._tick, "players": [p.id for p in active],
-                            "acks": {str(p.id): p.ack for p in active}, "state": copy.deepcopy(self._state)}
-                data = _frame(snapshot, MAX_OUTPUT)
+                            "acks": {str(p.id): p.ack for p in active}, "state": self._state}
                 with self._state_lock:
                     self._snapshot = snapshot
-                for peer in active:
-                    if not peer.stop.is_set():
-                        self._enqueue(peer, data)
+                phase += self.send_rate
+                due = phase >= self.tick_rate
+                if due:
+                    phase -= self.tick_rate
+                if active and (due or joined):
+                    if joined or self._tick >= keyframe:
+                        previous = None
+                        keyframe = self._tick + 2*self.tick_rate
+                    self._broadcast(active, snapshot, previous)
+                    previous = snapshot
+                if not active:
+                    previous = None
+                self.network_ms = (time.perf_counter()-started)*1000
+                _report_ms(self.network_ms)
                 deadline = max(deadline + dt, time.monotonic())
                 self._stop.wait(max(0, deadline - time.monotonic()))
         except Exception as error:
@@ -577,6 +733,10 @@ class Client:
         self.id = welcome["id"]
         self._heartbeat = welcome["heartbeat"]
         self._options = options
+        self._history = deque(maxlen=2)
+        self._history_lock = threading.Lock()
+        self._baseline = None
+        self.network_ms = 0.0
         self._sock = sock
         self._stop = threading.Event()
         self._done = threading.Event()
@@ -591,7 +751,12 @@ class Client:
         self._thread.start()
 
     @classmethod
-    def connect(cls, port, *, host="127.0.0.1", tls=None, server_hostname=None, allow_remote=False):
+    def connect(cls, port, *, host="127.0.0.1", tls=None, server_hostname=None, allow_remote=False,
+                deltas=False, compression=False, interpolation=None):
+        if type(deltas) is not bool or type(compression) is not bool:
+            raise TypeError("deltas and compression must be bool")
+        if interpolation is not None and (type(interpolation) is not str or not interpolation):
+            raise ValueError("interpolation names the position field")
         if not _int(port, 1, 65535):
             raise ValueError("invalid port")
         host, address = _host(host)
@@ -604,7 +769,10 @@ class Client:
             if tls is not None:
                 sock = tls.wrap_socket(sock, server_hostname=server_hostname or host)
             sock.settimeout(IO_TIMEOUT)
-            sock.sendall(_frame({"type": "hello", "version": VERSION}, MAX_INPUT))
+            hello = {"type": "hello", "version": VERSION}
+            if deltas or compression:
+                hello["features"] = [name for name, on in (("delta",deltas),("zlib",compression)) if on]
+            sock.sendall(_frame(hello, MAX_INPUT))
             welcome = _read_handshake(sock, MAX_OUTPUT)
             if (set(welcome) != {"type", "version", "id", "heartbeat"} or welcome["type"] != "welcome" or
                     type(welcome["version"]) is not int or welcome["version"] != VERSION or
@@ -612,7 +780,8 @@ class Client:
                     type(welcome["heartbeat"]) not in (int, float) or not .25 <= welcome["heartbeat"] <= 40):
                 raise ProtocolError("invalid server welcome")
             return cls(sock, welcome, dict(port=port, host=host, tls=tls, server_hostname=server_hostname,
-                                           allow_remote=allow_remote))
+                                           allow_remote=allow_remote, deltas=deltas,
+                                           compression=compression, interpolation=interpolation))
         except BaseException:
             _close_socket(sock)
             raise
@@ -640,6 +809,14 @@ class Client:
             return seq
 
     def _validate_snapshot(self, msg):
+        if msg.get("type") == "delta":
+            if (not self._options["deltas"] or self._baseline is None or
+                    set(msg) != {"type","players","acks","tick","base","changes"} or
+                    not _int(msg["base"],self._last_tick,self._last_tick)):
+                raise ProtocolError("invalid delta baseline")
+            msg.pop("base")
+            msg["state"] = _apply_delta(self._baseline,msg.pop("changes"))
+            msg["type"] = "state"
         if (set(msg) != {"type", "tick", "players", "acks", "state"} or msg["type"] != "state" or
                 not _int(msg["tick"], self._last_tick + 1, (1 << 53) - 1) or
                 type(msg["players"]) is not list or not 1 <= len(msg["players"]) <= MAX_PEERS or
@@ -655,12 +832,45 @@ class Client:
                 raise ProtocolError("invalid input acknowledgement")
         self._last_ack = msg["acks"][str(self.id)]
         self._last_tick = msg["tick"]
+        if self._options["deltas"] or self._options["interpolation"]:
+            # Never expose the base for the next patch to mutable poll results.
+            self._baseline = copy.deepcopy(msg["state"])
+            if self._options["interpolation"]:
+                with self._history_lock:
+                    self._history.append((time.monotonic(),self._baseline))
         self._events.add(msg)
+
+    def sample(self):
+        """Smooth remote numeric position vectors one received period behind."""
+        field = self._options["interpolation"]
+        if not field:
+            raise ValueError("supply interpolation='positions' when connecting")
+        with self._history_lock:
+            history = tuple(self._history)
+        if not history:
+            return {}
+        end, current = history[-1]
+        positions = current.get(field, {})
+        if not isinstance(positions,dict):
+            return {}
+        result = copy.deepcopy(positions)
+        start, old = history[0]
+        previous = old.get(field,{})
+        if end<=start or not isinstance(previous,dict):
+            return result
+        alpha = min(1.,max(0.,(time.monotonic()-end)/(end-start)))
+        for key, point in positions.items():
+            before = previous.get(key)
+            if (key != str(self.id) and isinstance(point,list) and isinstance(before,list)
+                    and len(point)==len(before) and len(point) in (2,3)
+                    and all(type(x) in (int,float) for x in point+before)):
+                result[key] = [(1-alpha)*a+alpha*b for a,b in zip(before,point)]
+        return result
 
     def _io(self):
         reason = "closed"
         try:
-            parser = _Parser(MAX_OUTPUT)
+            parser = _Parser(MAX_OUTPUT, self._options["compression"])
             last_send = last_read = time.monotonic()
             while not self._stop.is_set():
                 now = time.monotonic()
@@ -682,8 +892,11 @@ class Client:
                     if not data:
                         reason = "server_closed"
                         break
+                    started = time.perf_counter()
                     for msg in parser.feed(data):
                         self._validate_snapshot(msg)
+                        self.network_ms = (time.perf_counter()-started)*1000
+                        _report_ms(self.network_ms)
                         last_read = time.monotonic()
         except ProtocolError:
             reason = "invalid_server_protocol"

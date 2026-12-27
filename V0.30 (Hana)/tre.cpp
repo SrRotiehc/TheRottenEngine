@@ -3674,10 +3674,12 @@ NB_MODULE(tre,m){
     m.def("clearCache",[](){
         if(g_glAlive)checkTextureThread();
         clearResourceCache();
+        if(g_glAlive)outputPool::clear();
     });
     auto cacheLimits=[](int ram,std::optional<int> gpu,int entries){
         if(g_glAlive)checkTextureThread();
-        if(ram<0 || ram>32768 || gpu.value_or(0)<0 || gpu.value_or(0)>32768 || entries<0 || entries>65536)
+        constexpr int maxMB=sizeof(size_t)>=8?32768:4095;
+        if(ram<0 || ram>maxMB || gpu.value_or(0)<0 || gpu.value_or(0)>maxMB || entries<0 || entries>65536)
             throw py::value_error("TRE expected 0..32768 MiB and 0..65536 cache entries.");
     };
     m.def("setTextureCache",[cacheLimits](int ram,std::optional<int> gpu,int count){

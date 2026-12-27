@@ -55,6 +55,17 @@ def verify(b,call=lambda f,*a,**kw:f(*a,**kw)):
         assert rgba==b.raytraceImage([wall],96,96)
         output=call(scene.renderTexture,64,64)
         assert output.size()==(64,64)
+        marker=b.loadModel("plane",pos=(0,1,-4),lit=False,color=(255,190,0))
+        portrait=b.createRayScene([marker])
+        tex=portrait.renderTexture(160,120)
+        reference=b.raytraceImage([marker],160,120,backend="gpu")
+        b.windowColor((0,0,0))
+        b.loadHud(tex,pos=(0,0),size=(160,120),smooth=False).render()
+        actual=b.captureFrame()[2]
+        top=(34*160+80)*4
+        bottom=(86*160+80)*4
+        assert actual[top]==reference[2][top]==255 and actual[bottom]==reference[2][bottom]==0
+        b.flip()
         wall.pos(40,0,-4)
         assert scene.render(96,96)==rgba
         other=b.createRayScene([wall])

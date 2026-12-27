@@ -294,5 +294,66 @@ class TlsTests(unittest.TestCase):
                 server.close()
 
 
+class NetworkPerformance(unittest.TestCase):
+    def test_changes(self):
+        from tre_net import _delta, _apply_delta, _compress
+        a = {"m": [1, 2, None], "items": {"old":True}, "other":"purple"*250}
+        b = {"m": [1, 3, None], "items": {"new":None}, "other":"purple"*250}
+        self.assertEqual(_apply_delta(a,_delta(a,b)),b)
+        self.assertEqual(a["m"][1],2)
+        packet = _compress(_frame(b,MAX_OUTPUT))
+        self.assertEqual(packet[4],0)
+        self.assertEqual(list(_Parser(MAX_OUTPUT,True).feed(packet)),[b])
+        with self.assertRaises(ProtocolError):
+            list(_Parser(MAX_OUTPUT).feed(packet))
+        with self.assertRaises(ProtocolError):
+            _apply_delta(a,[[["items","missing"]]])
+        with self.assertRaises(ValueError):
+            Server(tick_rate=10,send_rate=20)
+
+    def test_mixed_clients(self):
+        batches = []
+        def group(state,commands):
+            batches.append(len(commands))
+            for pid,seq,value in commands:
+                state["positions"][str(pid)][0]+=value["x"]
+            return state
+        def join(state,pid):
+            state["positions"][str(pid)]=[0,0]
+            return state
+        s = Server({"pad":"abcd"*1000,"positions":{}},on_inputs=group,on_join=join,
+                   tick_rate=30,send_rate=10,deltas=True,compression=True)
+        port=s.start()
+        try:
+            with Client.connect(port,compression=True,deltas=True,interpolation="positions") as c, Client.connect(port) as old:
+                first=wait_state(c,lambda event:len(event["players"])==2)
+                first["state"]["pad"]="local edit"
+                for _ in range(4):
+                    old.send_input({"x":1})
+                check=lambda event:event["state"]["positions"].get(str(old.id))==[4,0]
+                new=wait_state(c,check)
+                legacy=wait_state(old,check)
+                self.assertEqual(new["state"],legacy["state"])
+                self.assertEqual(sum(batches),4)
+                self.assertGreater(s.delta_snapshots,0)
+                self.assertGreater(s.compressed_snapshots,0)
+                self.assertGreater(s.network_ms,0)
+                self.assertIn(str(old.id),c.sample())
+                self.assertGreater(new["tick"],first["tick"])
+        finally:
+            s.close()
+
+    def test_smooth_remote_only(self):
+        from unittest.mock import patch
+        from collections import deque
+        dummy=Client.__new__(Client)
+        dummy.id=1
+        dummy._options={"interpolation":"p"}
+        dummy._history_lock=threading.Lock()
+        dummy._history=deque([(1.,{"p":{"1":[0,0],"2":[0,4]}}),(2.,{"p":{"1":[8,6],"2":[4,6]}})])
+        with patch("time.monotonic",return_value=2.5):
+            self.assertEqual(dummy.sample(),{"1":[8,6],"2":[2.,5.]})
+
+
 if __name__ == "__main__":
     unittest.main()

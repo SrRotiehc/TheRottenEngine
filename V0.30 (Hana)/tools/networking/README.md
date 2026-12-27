@@ -4,7 +4,7 @@
 real-time games, using Python 3.11+ standard-library TCP sockets and optional
 mutually authenticated TLS. It is separate from the native renderer, physics,
 `import tre`, and the legacy loopback experiment in `tools/networking-local`.
-It introduces no runtime dependencies or changes to the 479 built-in TRE APIs.
+It uses the Python standard library.
 It creates no socket, worker or listener merely on import.
 
 Copy `tools/networking/tre_net.py` next to your game's `main.py` (or add this
@@ -36,9 +36,43 @@ python3 tre_client.py --port 8765
 
 Use W/A/S/D key taps to move a cube. Both windows see authoritative positions
 from the same server. The client updates TRE models only from its main/render
-thread; no network thread invokes TRE/GPU operations. No client sends its own
+thread; the network workers publish timing only and never touch graphics. No client sends its own
 position or other players' position. The grid is deliberately small and
 illustrative, not an automatic networked physics engine.
+
+## Lowering simulation and transport costs
+
+The original options still send one complete snapshot per simulation tick. Opt into the features below independently. Keep the original connection settings for peers running an older server.
+
+```python
+from tre_net import Server, Client
+
+def apply_moves(state, commands):
+    for player, sequence, message in commands:
+        step = message.get("step")
+        if type(step) is int and -1 <= step <= 1:
+            pos = state["positions"].setdefault(str(player), [0, 0])
+            pos[0] += step
+    return state
+
+server = Server({"positions": {}}, tick_rate=60, send_rate=20,
+                on_inputs=apply_moves, deltas=True, compression=True)
+port = server.start()
+try:
+    with Client.connect(port, deltas=True, compression=True,
+                        interpolation="positions") as client:
+        client.send_input({"step": 1})
+        # Inside the render loop, process client.poll() and draw client.sample().
+finally:
+    server.close()
+```
+
+- `on_inputs(state, commands)` receives one ordered list of `(player_id, sequence, payload)` triples per nonempty tick. It replaces `on_input`. Each batch gets a private working copy. Validate every move before applying it. Returning a replacement commits the batch. Raising `RejectInput` rejects the batch as a unit. Acknowledgements report processed inputs.
+- `send_rate` ranges from 1 through `tick_rate`. New clients get an immediate full snapshot. Simulation and the locally readable server snapshot continue every tick.
+- A client requesting `deltas=True` can receive smaller patches over ordered TCP. A patch contains a base tick, changed paths, the new tick, membership and acknowledgements. Full states are sent on joins, at least every two seconds and whenever a patch would be larger or exceed limits. `poll()` continues to return complete snapshots.
+- `compression=True` enables zlib level 1 on snapshots of at least 256 bytes when this saves space. Compressed and decompressed messages must both fit the original limits. Both ends have to opt in to each encoding. Clients with default settings keep the original wire format.
+- Set `interpolation` to a state field containing a dictionary of player IDs mapped to two or three numeric coordinates. Call `client.sample()` each render frame for interpolated remote positions, delayed by one received interval. The local player receives the newest position. New, removed and nonnumeric entries follow the latest snapshot.
+- `server.network_ms` measures the latest simulation tick including callbacks and snapshot preparation. `client.network_ms` measures received snapshot processing. Neither measures round-trip latency. When TRE is imported, `renderStats()["networkMs"]` reads the most recent sample in this process. Use the individual objects to distinguish multiple clients or servers. The counters `sent_snapshots`, `delta_snapshots` and `compressed_snapshots` count packets queued for peers.
 
 ## API
 

@@ -51,11 +51,11 @@ void adjustDisplay(){
         if(d.interpolate)applyDisplay(d);
         return;
     }
-    // Smooth the asynchronous GPU result, or use render time when queries
-    // are unavailable. No glFinish, FPS limiter or final vsync wait here.
-    double sample=lastStats.gpuMs>0?lastStats.gpuMs:lastStats.cpuMs;
+    // Some software drivers time only the queued GPU work, while the
+    // final blit blocks on the CPU. Do not count overlapping work twice.
+    const double sample=std::max(lastStats.gpuMs,lastStats.cpuMs);
     if(!(sample>0) || !std::isfinite(sample))return;
-    d.average=d.frames?d.average*.88+sample*.12:sample;
+    d.average=d.average>0?d.average*.88+sample*.12:sample;
     if(++d.frames<24)return;
     d.frames=0;
     double ratio=1000./(d.average*d.target);
