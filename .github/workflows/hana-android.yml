@@ -93,6 +93,36 @@ jobs:
           if (( ${{ matrix.api }} >= 26 )); then adb shell wm dismiss-keyguard; fi
           timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
           adb install tre-android-probe.apk
+          if [[ "$image" == *ps16k* ]]; then
+            # The API 35 16K image can restart system_server while assigning
+            # default roles after install. Only launch once Android is ready.
+            # Never retry the game or clear its logs after a launch failure.
+            previous=""
+            stable=0
+            for n in {1..60}; do
+              kill -0 "$pid" 2>/dev/null || exit 1
+              server=$(timeout 5 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
+              if [[ "$server" =~ ^[0-9]+$ && "$server" == "$previous" ]] &&
+                  timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1' &&
+                  timeout 5 adb shell pm path org.tre.probe 2>/dev/null | grep -q '^package:'; then
+                stable=$((stable+1))
+                if (( stable >= 10 )); then break; fi
+              else
+                echo "Waiting for Android services after installation (system_server=$server)"
+                stable=0
+              fi
+              previous="$server"
+              sleep 2
+            done
+            if (( stable < 10 )); then
+              adb logcat -d -b crash | tail -80 || true
+              exit 1
+            fi
+            echo "Android services ready (system_server=$server)"
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+          fi
           game_pid() {
             if (( ${{ matrix.api }} < 26 )); then
               adb shell ps | tr -d '\r' | awk '$NF=="org.tre.probe:tre" {print $2}'
