@@ -50,6 +50,15 @@ def prepare(source,output,entry=None,hana=None):
             raise ValueError("The requested entry differs from the archive's verified manifest.")
         with api["openProject"](archive) as project:
             root=Path(project.root)
+            import os,sys
+            sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+            try:
+                from tre_doctor import scan
+            finally:sys.path.pop(0)
+            warnings=scan({n:root/n for n in manifest["files"]},"android",14)
+            for warning in warnings:print("TRE check:",warning,file=sys.stderr)
+            if warnings and os.environ.get("TRE_ANDROID_STRICT")=="1":
+                raise ValueError("Resolve Android project warnings or disable strict checks.")
             with zipfile.ZipFile(output/"project.zip","x",compression=zipfile.ZIP_DEFLATED,compresslevel=1) as z:
                 for name in sorted(manifest["files"]):
                     info=zipfile.ZipInfo(name,(1980,1,1,0,0,0))

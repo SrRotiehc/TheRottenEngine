@@ -10,3 +10,5 @@ target_compile_definitions(tre-game-launcher PRIVATE UNICODE _UNICODE WIN32_LEAN
 set_property(TARGET tre-game-launcher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_compile_options(tre-game-launcher PRIVATE /utf-8 /W4)
 target_link_options(tre-game-launcher PRIVATE /Brepro /INCREMENTAL:NO)
+
+target_link_options(tre-game-launcher PRIVATE "/MANIFEST:EMBED" "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/longpaths.manifest")

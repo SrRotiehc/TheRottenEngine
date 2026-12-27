@@ -13,6 +13,10 @@ import sys
 import tempfile
 import zipfile
 
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import tre_doctor
+import linux_portable
+
 VERSIONS = tuple(f"3.{minor}" for minor in range(11, 16))
 LICENSES = ("LICENSE.txt", "THIRD_PARTY_NOTICES.txt", "SDL2-LICENSE.txt")
 CHUNK = 1024 * 1024
@@ -24,14 +28,18 @@ WINDOWS_RESERVED = {"con", "prn", "aux", "nul"} | {
 # All code executed on the recipient machine is included here. Its SHA-256
 # manifest detects extraction errors, not authenticity: trust the package source.
 RUNTIME_CHECK = r'''
-def check_runtime(platform_name, python_version):
+def check_runtime(manifest):
+    platform_name,python_version=manifest["platform"],manifest["python"]
+    arm=manifest.get("arch")=="arm64"
     import platform, sys, sysconfig
     expected = tuple(map(int, python_version.split(".")))
-    if (sys.implementation.name != "cpython" or sys.version_info[:2] != expected
+    flex=(platform_name=="linux" and manifest.get("flexPython") is True
+          and (3,12)<=expected<=(3,15) and (3,12)<=sys.version_info[:2]<=(3,15))
+    if (sys.implementation.name != "cpython" or (not flex and sys.version_info[:2] != expected)
             or sysconfig.get_config_var("Py_GIL_DISABLED") or sys.maxsize < 2**63-1):
-        raise SystemExit("TRE game requires standard x86-64 CPython " + python_version + " (with GIL).")
-    if platform.system().lower() != platform_name or platform.machine().lower() not in ("x86_64","amd64"):
-        raise SystemExit("TRE game requires " + platform_name + " x86-64.")
+        raise SystemExit("TRE game requires standard 64-bit CPython " + python_version + " (with GIL).")
+    if platform.system().lower() != platform_name or platform.machine().lower() not in (("arm64","aarch64") if arm else ("x86_64","amd64")):
+        raise SystemExit("TRE game requires " + platform_name + (" ARM64." if arm else " x86-64."))
 '''
 
 # Optional runtime merely exposes a local absolute path to game code. The
@@ -61,12 +69,15 @@ from pathlib import Path
 ''' + RUNTIME_CHECK + MESA_CONFIG + r'''
 root = Path(__file__).resolve().parent
 manifest = json.loads((root/"manifest.json").read_text(encoding="utf-8"))
-check_runtime(manifest["platform"], manifest["python"])
+check_runtime(manifest)
 configure_packaged_mesa(root,manifest)
 app = root/"app"
 entry = app/manifest["entry"]
 os.chdir(app)
 sys.path.insert(0,str(app))
+if manifest.get("compatibility"):
+    import tre
+    tre.setCompatibility(manifest["compatibility"],mesa=os.environ["TRE_PACKAGED_MESA"] if manifest.get("mesa") else None)
 sys.argv = [str(entry), *sys.argv[1:]]
 runpy.run_path(str(entry), run_name="__main__")
 '''
@@ -93,7 +104,7 @@ def unpack(archive, target):
             if i.is_dir() or ((i.external_attr>>16)&0o170000) not in (0,0o100000):
                 raise ValueError("Archive must contain regular files only")
         manifest=json.loads(z.read("manifest.json"))
-        check_runtime(manifest["platform"],manifest["python"])
+        check_runtime(manifest)
         files=manifest["files"]
         if set(names)!=set(files)|{"manifest.json"}:
             raise ValueError("Archive manifest does not match files")
@@ -198,21 +209,21 @@ def chosen_files(directory):
             yield source
 
 
-def native_file(path, target):
+def native_file(path, target, arch="x64"):
     with path.open("rb") as f:
         header=f.read(64)
         if target=="linux":
             valid=(len(header)>=20 and header[:4]==b"\x7fELF" and header[4:6]==b"\x02\x01"
-                   and struct.unpack_from("<H",header,18)[0]==62)
+                   and struct.unpack_from("<H",header,18)[0]==(183 if arch=="arm64" else 62))
         else:
             valid=False
             if header[:2]==b"MZ" and len(header)>=64:
                 offset=struct.unpack_from("<I",header,60)[0]
                 if offset<=path.stat().st_size-6:
                     f.seek(offset)
-                    valid=f.read(6)==b"PE\0\0\x64\x86"
+                    valid=f.read(6)==b"PE\0\0"+struct.pack("<H",0xaa64 if arch=="arm64" else 0x8664)
     if not valid:
-        fail(f"Not a matching {target} x86-64 binary: {path.name}")
+        fail(f"Not a matching {target} {arch} binary: {path.name}")
 
 
 def mesa_dll(path):
@@ -382,7 +393,7 @@ class Payload:
             z.writestr(info,body.encode("utf-8"))
 
 
-def compile_windows_launcher(directory):
+def compile_windows_launcher(directory,arch):
     if os.name!="nt":
         fail("--build-launcher requires a Windows host with Visual Studio 2022 x64 and CMake; alternatively supply a trusted --windows-launcher.")
     cmake=shutil.which("cmake")
@@ -391,7 +402,7 @@ def compile_windows_launcher(directory):
     source=Path(__file__).resolve().parent/"launcher"
     build_dir=directory/"launcher-build"
     commands=(
-        [cmake,"-S",str(source),"-B",str(build_dir),"-G","Visual Studio 17 2022","-A","x64"],
+        [cmake,"-S",str(source),"-B",str(build_dir),"-G","Visual Studio 17 2022","-A",arch],
         [cmake,"--build",str(build_dir),"--config","Release","--target","tre-game-launcher"],
     )
     for command in commands:
@@ -399,7 +410,7 @@ def compile_windows_launcher(directory):
         if result.returncode:
             fail("Windows launcher build failed:\n"+result.stdout[-5000:]+"\n"+result.stderr[-5000:])
     executable=build_dir/"Release"/"tre-game-launcher.exe"
-    native_file(executable,"windows")
+    native_file(executable,"windows",arch)
     return executable
 
 
@@ -411,11 +422,14 @@ def project_launcher():
 import json
 root = Path(__file__).resolve().parent
 manifest = json.loads((root/"manifest.json").read_text(encoding="utf-8"))
-check_runtime(manifest["platform"],manifest["python"])
+check_runtime(manifest)
 configure_packaged_mesa(root,manifest)
 app = root/"app"
 entry = app/manifest["entry"]
 sys.path.insert(0,str(app))
+if manifest.get("compatibility"):
+    import tre
+    tre.setCompatibility(manifest["compatibility"],mesa=os.environ["TRE_PACKAGED_MESA"] if manifest.get("mesa") else None)
 import tre
 run_entry(tre,entry,app,sys.argv[1:])
 ''').encode("utf-8")
@@ -455,6 +469,11 @@ def build_files(args,entry,game_root,from_project=False):
         fail("Windows launcher options require --platform windows.")
     if args.build_launcher and os.name!="nt":
         fail("--build-launcher requires Windows; use --windows-launcher for cross-staging a trusted EXE.")
+    if args.flex_python and (args.python_version=="3.11" or args.platform!="linux" or args.runtime):
+        fail("--flex-python requires system Linux CPython 3.12–3.15 and a compatible game.")
+    if (args.vc_runtime or args.vc_notice) and (args.platform!="windows" or not args.vc_runtime or not args.vc_notice):
+        fail("Select both --vc-runtime and --vc-notice for a Windows bundle.")
+    if args.arch=="arm64" and args.mesa_runtime:fail("The optional Windows Mesa package is x64 only.")
     payload=Payload()
     mesa=add_mesa_runtime(args,payload,output)
     entry_name=entry.relative_to(game_root).as_posix()
@@ -490,6 +509,12 @@ def build_files(args,entry,game_root,from_project=False):
                 fail(f"Asset is not a regular file or directory: {selected}")
             for source in sources:
                 payload.add("app/"+source.relative_to(game_root).as_posix(),source)
+    project_files={k[4:]:v for k,v in payload.files.items() if k.startswith("app/")}
+    findings=tre_doctor.scan(project_files,args.platform,12 if args.flex_python else int(args.python_version.split(".")[1]))
+    for warning in findings: print("TRE check:",warning,file=sys.stderr)
+    if args.strict and findings:fail("Resolve the compatibility warnings before packaging with --strict.")
+    if args.flex_python and any(n.endswith((".so",".pyd")) and not n.endswith(".abi3.so") for n in project_files):
+        fail("A version-specific extension requires an exact Python target.")
     engine=strict_path(args.engine)
     if not engine.is_dir():
         fail("Engine must be a directory containing the matching TRE compilation.")
@@ -499,9 +524,11 @@ def build_files(args,entry,game_root,from_project=False):
     else:
         module="tre.cp311-win_amd64.pyd" if args.python_version=="3.11" else "tre.pyd"
         names=[module,"SDL2.dll"]
+    if args.arch=="arm64":
+        names=[n.replace("x86_64","aarch64").replace("win_amd64","win_arm64") for n in names]
     for name in names:
         source=strict_path(engine/name)
-        native_file(source,args.platform)
+        native_file(source,args.platform,args.arch)
         payload.add("app/"+name,source)
     original_hashes(engine,names)
     licenses=LICENSES if args.platform=="windows" or (engine/"SDL2-LICENSE.txt").is_file() else LICENSES[:2]
@@ -513,8 +540,9 @@ def build_files(args,entry,game_root,from_project=False):
     payload.add("launch.py",project_launcher() if from_project else LAUNCHER.encode("utf-8"))
     if args.platform=="linux":
         if args.runtime:
-            fail("Linux .run bundles use system CPython; --runtime is only for Windows.")
-        payload.add("run.sh",RUN_SH.encode("utf-8"))
+            linux_portable.stage_runtime(payload,strict_path(args.runtime),output,args.python_version,
+                                         lambda p,t:native_file(p,t,args.arch))
+        else:payload.add("run.sh",RUN_SH.encode("utf-8"))
     else:
         if not args.runtime:
             fail("Windows bundle requires an explicit trusted CPython embeddable runtime directory (--runtime).")
@@ -533,10 +561,25 @@ def build_files(args,entry,game_root,from_project=False):
             fail("Output may not be inside the runtime directory.")
         for source in chosen_files(runtime):
             if source.suffix.lower() in (".dll",".pyd",".exe"):
-                native_file(source,"windows")
+                native_file(source,"windows",args.arch)
             if source.name==f"python{digits}._pth":
                 continue
             payload.add("runtime/"+source.relative_to(runtime).as_posix(),source)
+        runtime_dlls={k.split("/")[-1].lower():k for k in payload.files if k.startswith("runtime/") and k.count("/")==1}
+        if args.vc_runtime:
+            # An explicitly supplied, redistribution-approved app-local CRT only.
+            crt=strict_path(args.vc_runtime)
+            if not crt.is_dir():fail("Expected a Visual C++ CRT directory")
+            sources={x.name.lower():x for x in crt.iterdir() if x.name.lower() in tre_doctor.VC_DLLS}
+            for dll in tre_doctor.VC_DLLS:
+                if dll not in sources:fail("Incomplete Visual C++ runtime: "+dll)
+                src=strict_path(sources[dll])
+                native_file(src,"windows",args.arch)
+                if dll in runtime_dlls:payload.files[runtime_dlls[dll]]=src
+                else:payload.add("runtime/"+dll,src)
+            payload.add("licenses/VC-runtime.txt",strict_path(args.vc_notice))
+        elif set(tre_doctor.VC_DLLS)-runtime_dlls.keys():
+            print("TRE check: player needs an installed Visual C++ runtime for "+args.arch,file=sys.stderr)
         if any(n.startswith("python") and n.endswith("._pth") and n!=f"python{digits}._pth"
                 for n in (p.name for p in runtime.iterdir())):
             fail("Runtime contains a different Python-version _pth file.")
@@ -546,19 +589,22 @@ def build_files(args,entry,game_root,from_project=False):
             launcher=strict_path(args.windows_launcher)
             if launcher.suffix.lower()!=".exe" or not launcher.is_file():
                 fail("--windows-launcher must identify a trusted x86-64 launcher EXE.")
-            native_file(launcher,"windows")
+            native_file(launcher,"windows",args.arch)
             payload.add("Game.exe",launcher)
     metadata={"format":1,"platform":args.platform,"python":args.python_version,"entry":entry_name}
+    metadata.update(arch=args.arch,flexPython=args.flex_python,compatibility=args.compatibility)
     if mesa is not None:
         metadata["mesa"]=mesa
     # Create an output only after validation; a failed write leaves no partial.
     with tempfile.TemporaryDirectory(prefix=".tre-package-",dir=output.parent) as temporary:
         if args.build_launcher:
-            payload.add("Game.exe",compile_windows_launcher(Path(temporary)))
+            payload.add("Game.exe",compile_windows_launcher(Path(temporary),args.arch))
         archive=Path(temporary)/"payload.zip"
         payload.archive(archive,metadata)
         staged=Path(temporary)/output.name
-        if args.platform=="linux":
+        if args.platform=="linux" and args.runtime:
+            linux_portable.pack(archive,staged)
+        elif args.platform=="linux":
             prefix=("#!/bin/sh\nset -eu\nexec \"${TRE_PYTHON:-python3}\" -I -c "+shlex.quote(EXTRACTOR)+" \"$0\" \"$@\"\nexit 1\n").encode("utf-8")
             with staged.open("wb") as f, archive.open("rb") as data:
                 f.write(prefix)
@@ -586,7 +632,13 @@ def main():
     parser.add_argument("--engine",required=True,type=Path,help="Matching TRE Compilations directory")
     parser.add_argument("--platform",choices=("linux","windows"),required=True)
     parser.add_argument("--python-version",choices=VERSIONS,default=f"{sys.version_info.major}.{sys.version_info.minor}")
-    parser.add_argument("--runtime",type=Path,help="Extracted trusted Windows CPython embeddable runtime directory")
+    parser.add_argument("--arch",choices=("x64","arm64"),default="x64")
+    parser.add_argument("--flex-python",action="store_true",help="Allow CPython 3.12–3.15 for tested, compatible Linux games")
+    parser.add_argument("--strict",action="store_true",help="Fail on static project compatibility warnings")
+    parser.add_argument("--compatibility",choices=("auto","legacy","modern","mobile"))
+    parser.add_argument("--runtime",type=Path,help="Curated relocatable Linux or embeddable Windows CPython directory")
+    parser.add_argument("--vc-runtime",type=Path,help="Redistributable Microsoft.VC*.CRT directory")
+    parser.add_argument("--vc-notice",type=Path,help="Redistribution notice for app-local Visual C++ libraries")
     parser.add_argument("--mesa-runtime",type=Path,help="Optional curated trusted and redistributable Windows x64 Mesa directory (never downloaded)")
     parser.add_argument("--mesa-notice",action="append",default=[],help="Applicable UTF-8 license/redistribution notice relative to --mesa-runtime (repeatable)")
     launcher=parser.add_mutually_exclusive_group()

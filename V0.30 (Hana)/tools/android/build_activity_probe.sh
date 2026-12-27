@@ -26,6 +26,10 @@ case "$signing" in
   fi;;
  *) echo "TRE_ANDROID_SIGNING must be debug, unsigned or release." >&2;exit 2;;
 esac
+if [ "${TRE_ANDROID_FORMAT:-apk}" = aab ]; then
+ : "${TRE_ANDROID_BUNDLETOOL:?Supply a verified bundletool-all jar}"
+ filename=tre-android-$signing.aab
+elif [ "${TRE_ANDROID_FORMAT:-apk}" != apk ];then echo "Choose apk or aab" >&2;exit 2;fi
 mkdir -p "$8";output="$(cd "$8"&&pwd)"
 if [ -n "$(ls -A "$output")" ] && { [ ! -f "$output/.tre-android-output" ] || [ -L "$output/.tre-android-output" ]; };then
  echo "Use an empty or previously TRE-owned output directory." >&2;exit 2
@@ -45,33 +49,56 @@ python3 - "$sdl/android-project/app/src/main/java" "$here/activity/TreActivity.j
 from pathlib import Path
 import sys
 root,activity,out=map(Path,sys.argv[1:])
-out.write_text("\n".join('"'+str(p).replace('"','\\"')+'"' for p in [*root.rglob("*.java"),activity])+"\n")
+out.write_text("\n".join('"'+str(p).replace('"','\\"')+'"' for p in [*root.rglob("*.java"),*activity.parent.glob("*.java")])+"\n")
 PYSOURCES
 # ECJ runs on a JRE; D8 resolves Android API and performs Java desugaring.
-java -jar "$ecj" -source 1.8 -target 1.8 -classpath "$androidjar" -d "$app/classes" @"$app/sources.txt"
+if [ "$ecj" = javac ];then
+ javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$androidjar" -d "$app/classes" @"$app/sources.txt"
+else
+ java -jar "$ecj" -source 1.8 -target 1.8 -classpath "$androidjar" -d "$app/classes" @"$app/sources.txt"
+fi
 (cd "$app/classes" && zip -qr "$app/classes.jar" .)
 "$bt/d8" --lib "$androidjar" --min-api 24 --output "$app/dex" "$app/classes.jar"
 cp "$app/dex/classes.dex" "$app/apk-files/"
+package_abi(){
+local abi="$1" python="$2" engine="$3" target other
+case "$abi" in x86_64)target=x86_64;;arm64-v8a)target=aarch64;;*)exit 2;;esac
+mkdir -p "$app/apk-files/lib/$abi"
 bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin";libdir="$app/apk-files/lib/$abi"
 "$bin/${target}-linux-android24-clang" -std=c11 -O2 -fPIC -shared -fvisibility=hidden -I"$python/include/python3.14" -I"$engine/deps/include" "$here/activity/main.c" -L"$python/lib" -L"$engine/deps/lib" -lpython3.14 -lSDL2 -llog -Wl,--no-undefined -Wl,-soname,libmain.so -o "$libdir/libmain.so"
 cp "$engine/native/"*.so "$libdir/"
 cp -L "$python"/lib/lib*.so "$libdir/"
+if [ "$abi" = arm64-v8a ];then mv "$libdir/libtre.so" "$libdir/libtre_arm64.so";fi
+local current
+current="$(cat "$engine/renderer-profile.txt")"
+case "$current" in gles30|gles32|dual);;*)exit 2;;esac
+if [ "$current" = dual ];then test -f "$libdir/libtre30.so";fi
+if [ -n "$profile" ] && [ "$profile" != "$current" ];then echo "Mixed Android graphics profiles" >&2;exit 2;fi
+profile=$current
 for so in "$libdir"/*.so;do "$bin/llvm-strip" -s "$so";done
-python3 - "$bin/llvm-readelf" "$libdir" "$python/lib/python3.14" <<'PYELF'
+python3 - "$bin/llvm-readelf" "$libdir" "$python/lib/python3.14" "$abi" <<'PYELF'
 from pathlib import Path
 import subprocess,sys
 paths=[*Path(sys.argv[2]).glob("*.so"),*Path(sys.argv[3]).rglob("*.so")]
 for path in paths:
+    data=path.read_bytes()[:20]
+    if data[:6]!=b"\x7fELF\x02\x01" or int.from_bytes(data[18:20],"little")!={"arm64-v8a":183,"x86_64":62}[sys.argv[4]]:
+        raise SystemExit(f"Wrong Android ABI in {path}")
     lines=subprocess.check_output([sys.argv[1],"-lW",str(path)],text=True).splitlines()
     aligns=[int(line.split()[-1],16) for line in lines if line.strip().startswith("LOAD ")]
     if not aligns or min(aligns)<16384:raise SystemExit(f"Native ELF lacks 16 KiB alignment: {path}")
 print("All packaged native ELF files have >=16 KiB LOAD alignment:",len(paths))
 PYELF
-rm -f "$app/assets/python.zip" "$app/assets/project.zip" "$app/assets/project-entry.txt" "$app/assets/project-id.txt"
-(cd "$python" && zip -qr "$app/assets/python.zip" lib/python3.14)
-sha256sum "$app/assets/python.zip" | cut -d' ' -f1 > "$app/assets/python-id.txt"
-profile="$(cat "$engine/renderer-profile.txt")"
-case "$profile" in gles30|gles32);;*)echo "Unrecognized renderer profile: $profile" >&2;exit 2;;esac
+(cd "$python" && zip -qr "$app/assets/python-$abi.zip" lib/python3.14)
+sha256sum "$app/assets/python-$abi.zip" | cut -d' ' -f1 > "$app/assets/python-$abi-id.txt"
+}
+profile=""
+package_abi "$abi" "$python" "$engine"
+if [ -n "${TRE_ANDROID_SECOND_ENGINE:-}${TRE_ANDROID_SECOND_PYTHON:-}" ];then
+ second=arm64-v8a
+ if [ "$abi" = arm64-v8a ];then second=x86_64;fi
+ package_abi "$second" "$(cd "${TRE_ANDROID_SECOND_PYTHON:?}" && pwd)" "$(cd "${TRE_ANDROID_SECOND_ENGINE:?}" && pwd)"
+fi
 manifest="$here/activity/AndroidManifest.xml"
 package="org.tre.probe";label="TRE Android experimental probe"
 if [ "$#" = 9 ];then
@@ -94,7 +121,7 @@ ns="http://schemas.android.com/apk/res/android"
 key=lambda s:"{"+ns+"}"+s
 tree.getroot().find("application").set(key("label"),label)
 tree.getroot().find("application").set(key("debuggable"),"true" if signing=="debug" else "false")
-tree.getroot().find("uses-feature").set(key("glEsVersion"),"0x00030000" if profile=="gles30" else "0x00030002")
+tree.getroot().find("uses-feature").set(key("glEsVersion"),"0x00030000" if profile in ("gles30","dual") else "0x00030002")
 target=os.environ.get("TRE_ANDROID_TARGET_SDK","35" if signing in ("release","unsigned") else "24")
 version=os.environ.get("TRE_ANDROID_VERSION_CODE","1")
 version_name=os.environ.get("TRE_ANDROID_VERSION_NAME","0.30")
@@ -116,10 +143,21 @@ ET.register_namespace("android",ns)
 tree.write(out,encoding="utf-8",xml_declaration=True)
 PYPROJECT
 manifest="$app/AndroidManifest.xml"
+if [ "${TRE_ANDROID_FORMAT:-apk}" = aab ];then
+    "$bt/aapt2" link --proto-format --manifest "$manifest" -I "$androidjar" -A "$app/assets" -o "$app/base.apk"
+    mkdir -p "$app/module"/{manifest,dex}
+    unzip -q "$app/base.apk" -d "$app/module"
+    mv "$app/module/AndroidManifest.xml" "$app/module/manifest/"
+    cp "$app/dex/classes.dex" "$app/module/dex/"
+    cp -r "$app/apk-files/lib" "$app/module/"
+    (cd "$app/module" && zip -q -r "$app/base.zip" .)
+    java -jar "$TRE_ANDROID_BUNDLETOOL" build-bundle --modules="$app/base.zip" --output="$app/final.aab"
+else
 rm -f "$app/unsigned.apk" "$app/aligned.apk" "$app/final.apk"
 "$bt/aapt2" link --manifest "$manifest" -I "$androidjar" -A "$app/assets" -o "$app/unsigned.apk"
 (cd "$app/apk-files" && zip -q -0 -r "$app/unsigned.apk" classes.dex lib)
 "$bt/zipalign" -P 16 -f 4 "$app/unsigned.apk" "$app/aligned.apk"
+fi
 if [ "$signing" = debug ];then
  key="${TRE_ANDROID_DEBUG_KEYSTORE:-${XDG_STATE_HOME:-$HOME/.local/state}/tre/android-debug.keystore}"
  if [ -L "$key" ];then echo "Debug keystore must not be a symlink" >&2;exit 2;fi
@@ -128,20 +166,35 @@ if [ "$signing" = debug ];then
  fi
  # The local debug key is deliberately outside APK assets and not published.
  chmod 600 "$key"
+ if [ -f "$app/final.aab" ];then
+    jarsigner -keystore "$key" -storepass android "$app/final.aab" tre-debug
+ else
  "$bt/apksigner" sign --ks "$key" --ks-pass pass:android --key-pass pass:android --out "$app/final.apk" "$app/aligned.apk"
+ fi
 elif [ "$signing" = release ];then
  # Passwords are read by apksigner from the caller's environment, not
  # printed or placed in the command line or the APK. Use the caller's own
  # existing keystore without chmod, key creation, or publication.
+ if [ -f "$app/final.aab" ];then
+    jarsigner -keystore "$TRE_ANDROID_KEYSTORE" -storepass:env TRE_ANDROID_KEYSTORE_PASSWORD -keypass:env TRE_ANDROID_KEY_PASSWORD "$app/final.aab" "$TRE_ANDROID_KEY_ALIAS"
+ else
  "$bt/apksigner" sign --ks "$TRE_ANDROID_KEYSTORE" --ks-key-alias "$TRE_ANDROID_KEY_ALIAS" \
    --ks-pass env:TRE_ANDROID_KEYSTORE_PASSWORD --key-pass env:TRE_ANDROID_KEY_PASSWORD \
    --out "$app/final.apk" "$app/aligned.apk"
-else
+ fi
+elif [ ! -f "$app/final.aab" ];then
  cp "$app/aligned.apk" "$app/final.apk"
 fi
+if [ -f "$app/final.aab" ];then
+ java -jar "$TRE_ANDROID_BUNDLETOOL" validate --bundle="$app/final.aab"
+ if [ "$signing" != unsigned ];then jarsigner -verify "$app/final.aab";fi
+ final="$app/final.aab"
+else
+final="$app/final.apk"
 if [ "$signing" != unsigned ];then "$bt/apksigner" verify --verbose "$app/final.apk";fi
 "$bt/zipalign" -c -P 16 4 "$app/final.apk"
-python3 - "$app/final.apk" "$output/$filename" "${TRE_ANDROID_OVERWRITE:-0}" <<'PYPUBLISH'
+fi
+python3 - "$final" "$output/$filename" "${TRE_ANDROID_OVERWRITE:-0}" <<'PYPUBLISH'
 import os,sys
 source,destination,overwrite=sys.argv[1:]
 if overwrite=="1":os.replace(source,destination)
@@ -149,4 +202,4 @@ else:
     os.link(source,destination) # atomic no-overwrite, same local filesystem
     os.unlink(source)
 PYPUBLISH
-echo "Verified $signing local APK: $output/$filename"
+echo "Verified $signing local Android export: $output/$filename"

@@ -68,5 +68,18 @@ cp "$prefix/lib/libSDL2.so" "$out/native/"
 cp "$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${target}-linux-android/libc++_shared.so" "$out/native/"
 "$bin/llvm-strip" -s "$out/native/libtre.so"
 "$bin/${target}-linux-android24-clang" -std=c11 -O2 -I"$python/include/python3.14" "$here/production_import.c" -L"$python/lib" -lpython3.14 -Wl,--no-undefined -o "$out/production_import"
+if [ "${TRE_ANDROID_DUAL:-0}" = 1 ];then
+  test "$profile" = gles32 || { echo "Use DUAL without GLES30" >&2;exit 2; }
+  "$cxx" "${flags[@]}" -DTRE_EXPERIMENTAL_GLES30 -fno-strict-aliasing -c "$root/tre.cpp" -o "$out/tre30.o"
+  objects=()
+  for object in "$out"/obj/*.o;do if [ "$object" != "$out/obj/tre.o" ];then objects+=("$object");fi;done
+"$cxx" -shared -Wl,--gc-sections -Wl,--no-undefined -Wl,--exclude-libs,ALL -Wl,-soname,libtre30.so -o "$out/native/libtre30.so" "$out/tre30.o" "${objects[@]}" \
+  -L"$prefix/lib" -L"$python/lib" -Wl,--start-group -lassimp -lwebpdecoder -lcpufeatures-webp -lturbojpeg -lfreetype -Wl,--end-group \
+  -lpython3.14 -lSDL2 -lGLESv3 -lz -lm -ldl -llog -landroid
+  "$bin/llvm-strip" -s "$out/native/libtre30.so"
+  profile=dual
+else
+  rm -f "$out/native/libtre30.so"
+fi
 printf '%s\n' "$profile" >"$out/renderer-profile.txt"
 echo "Experimental Android TRE module cross-linked. Activity/renderer require separate runtime proof."

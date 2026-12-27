@@ -11,7 +11,7 @@ static PyObject* report(PyObject* self,PyObject* args){
 }
 static PyMethodDef report_def={"report",report,METH_VARARGS,NULL};
 __attribute__((visibility("default"))) int SDL_main(int argc,char** argv){
-    if(argc!=3 && argc!=6){LOG("TREProbe","Bad args %d",argc);return 2;}
+    if(argc!=4 && argc!=7){LOG("TREProbe","Bad args %d",argc);return 2;}
     PyConfig config;PyConfig_InitIsolatedConfig(&config);
     config.write_bytecode=0;
     config.install_signal_handlers=0;
@@ -24,24 +24,29 @@ __attribute__((visibility("default"))) int SDL_main(int argc,char** argv){
     PyObject* path=PyUnicode_FromString(argv[2]);PyDict_SetItemString(global,"native_dir",path);Py_DECREF(path);
     PyObject* fn=PyCFunction_New(&report_def,NULL);
     PyDict_SetItemString(global,"report",fn);Py_DECREF(fn);
-    if(argc==6){
+    PyObject* engineName=PyUnicode_FromString(argv[3]);
+    PyDict_SetItemString(global,"engine_file",engineName);Py_DECREF(engineName);
+    if(argc==7){
         const char* names[]={"project_dir","project_entry","save_dir"};
         for(int k=0;k<3;++k){
-            PyObject* value=PyUnicode_FromString(argv[3+k]);
+            PyObject* value=PyUnicode_FromString(argv[4+k]);
             PyDict_SetItemString(global,names[k],value);Py_DECREF(value);
         }
     }
     const char* setup=
     "import importlib.util, os, sys, time\n"
-    "spec=importlib.util.spec_from_file_location('tre',os.path.join(native_dir,'libtre.so'))\n"
+    "spec=importlib.util.spec_from_file_location('tre',os.path.join(native_dir,engine_file))\n"
     "tre=importlib.util.module_from_spec(spec)\n"
     "sys.modules['tre']=tre\n"
     "spec.loader.exec_module(tre)\n"
     "report('TRE_ANDROID_ACTIVITY_IMPORT_OK')\n";
     const char* proof=
+    "tre.setCompatibility('auto')\n"
     "tre.setFPS(30)\n"
     "tre.start(128,96,'TRE Android GLES30 proof')\n"
     "report('TRE_ANDROID_GL_CONTEXT_OK '+str(tre.gpuName()))\n"
+    "tre.setDynamicResolution(False)\n"
+    "report('TRE_ANDROID_SAFE '+repr(tre.safeArea()))\n"
     "tre.setResolution(128,96)\n"
     "tre.setLighting(False)\n"
     "tre.windowColor((0,0,0))\n"
@@ -79,7 +84,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc,char** argv){
     "finally:\n"
     "    tre.quit()\n";
     PyObject* result=PyRun_String(setup,Py_file_input,global,global);
-    if(result){Py_DECREF(result);result=PyRun_String(argc==6?project:proof,Py_file_input,global,global);}
+    if(result){Py_DECREF(result);result=PyRun_String(argc==7?project:proof,Py_file_input,global,global);}
     int rc=result?0:1;
     if(!result){
         PyObject* err=PyErr_GetRaisedException();

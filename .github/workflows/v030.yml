@@ -319,7 +319,6 @@ jobs:
           choco install nasm --no-progress -y
           $env:PATH += ";$env:ProgramFiles/NASM"
           nasm -v
-          Remove-Item Compilations/tre.cp311-win_amd64.pyd,Compilations/tre.pyd,Compilations/SDL2.dll -ErrorAction SilentlyContinue
           ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -DependenciesOnly
       - uses: actions/cache/save@v5
         if: steps.deps.outputs.cache-hit != 'true'

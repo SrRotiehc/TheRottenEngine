@@ -1,0 +1,73 @@
+name: Hana Android compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/v0.30]
+    paths:
+      - 'V0.30 (Hana)/tools/android/**'
+      - '.github/workflows/hana-android.yml'
+permissions:
+  contents: read
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify hosts and compile both graphics profiles
+        working-directory: V0.30 (Hana)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl-mesa0 libgl1-mesa-dri libgles2
+          python3 -ISB tests/android_project_builder.py
+          for p in gles30 gles32; do
+            TRE_GLES_PROFILE=$p LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DIR="$RUNNER_TEMP/$p" python3 -ISB tools/android/gles_probe.py
+          done
+          bash tools/android/ci_cross.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-compatibility-probe
+          path: V0.30 (Hana)/mobile-out/tre-android-*
+          if-no-files-found: error
+  emulator:
+    needs: cross
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 24, image: default }
+          - { api: 29, image: google_apis }
+          - { api: 33, image: google_apis }
+          - { api: 35, image: google_apis_ps16k }
+          - { api: 36, image: google_apis }
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-compatibility-probe
+      - name: Boot and verify real rendered pixels
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image='system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64'
+          sdkmanager "emulator" "$image"
+          echo no | avdmanager create avd -n hana -k "$image" --force
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          emulator -avd hana -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 >avd.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          timeout 240 adb wait-for-device || { tail -80 avd.log; exit 1; }
+          timeout 480 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 4; done'
+          if [[ "$image" == *ps16k* ]]; then adb shell getconf PAGE_SIZE | grep 16384; fi
+          adb install tre-android-probe.apk
+          adb shell am start -W -n org.tre.probe/.TreActivity
+          for i in {1..45}; do
+            adb logcat -d -s TREProbe >activity.log
+            if grep -q TRE_ANDROID_RENDER_OK activity.log; then cat activity.log; exit 0; fi
+            sleep 2
+          done
+          cat activity.log
+          adb logcat -d -s AndroidRuntime linker SDL
+          exit 1

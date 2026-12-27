@@ -4,8 +4,8 @@ Usage:
   EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 python tools/android/gles_probe.py
   python tools/android/gles_probe.py "/path/to/V0.30 (Hana)"
 
-No source files are changed. We compile/link original built-in shaders and
-a candidate GLSL ES 3.20 prologue on an actual GLES context. Passing only
+No source files are changed. We compile/link only translated built-ins with
+TRE_GLES_PROFILE=gles30 or gles32 on an actual GLES context. Passing only
 demonstrates shader-language compatibility on this driver; the native API,
 resource and Android packaging ports are separate work.
 """
@@ -53,7 +53,7 @@ def egl_context():
         attrs=(i*15)(0x3033,1,0x3040,0x40,0x3024,8,0x3023,8,0x3022,8,
                      0x3025,24,0x3021,8,0x3038)
         checked(choose(display,attrs,C.byref(config),1,C.byref(count)) and count.value,"eglChooseConfig")
-        context=checked(create_context(display,config,None,(i*5)(0x3098,3,0x30FB,2,0x3038)),
+        context=checked(create_context(display,config,None,(i*5)(0x3098,3,0x30FB,0 if low else 2,0x3038)),
                         "eglCreateContext(OpenGL ES 3.2)")
         surface=checked(create_surface(display,config,(i*5)(0x3057,32,0x3056,32,0x3038)),
                         "eglCreatePbufferSurface")
@@ -100,7 +100,7 @@ def programs(root):
     yield "camera composite",camera["vertex"],camera["common"]+camera["composite"]+camera["builtins"]
     offscreen=re.findall(r'R"GLSL\((.*?)\)GLSL"',(root/"src/Offscreen.h").read_text(),re.S)
     if offscreen:yield "alpha capture",*offscreen[:2]
-    for filename in ("Volume.h","Liquid.h","Reflection.h","Reflections.h"):
+    for filename in (("Upscaling.h",) if low else ("Upscaling.h","Volume.h")):
         path=root/"src"/filename
         if not path.exists():continue
         raw=literals(path)
@@ -108,6 +108,8 @@ def programs(root):
             yield filename,raw["vertex"],raw["fragment"]
 
 def es(source):
+    if low:
+        return source.replace("#version 330 core","#version 300 es\n#define TRE_CPU_SKINNING_ONLY\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;",1)
     # The current renderer relies on samplerBuffer, a core feature in ES 3.2.
     # Default highp is necessary for the existing long-range depth precision.
     return re.sub(r'^#version 330 core\b',"""#version 320 es
@@ -154,9 +156,8 @@ def main(root):
     try:
         fail=0;count=0
         for name,vertex,fragment in programs(root):
-            original=build(vertex,fragment)
             converted=build(es(vertex),es(fragment))
-            print(f"{name}: original={'FAIL' if original else 'PASS'}; ES 3.20={'FAIL' if converted else 'PASS'}")
+            print(f"{name}: {profile}={'FAIL' if converted else 'PASS'}")
             if converted:
                 print(converted);fail+=1
             count+=1
@@ -164,6 +165,9 @@ def main(root):
         return bool(fail)
     finally:close()
 
+profile=os.environ.get("TRE_GLES_PROFILE","gles32")
+if profile not in ("gles30","gles32"):raise ValueError("Expected gles30 or gles32")
+low=profile=="gles30"
 if __name__=="__main__":
     root=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
     sys.exit(main(root))

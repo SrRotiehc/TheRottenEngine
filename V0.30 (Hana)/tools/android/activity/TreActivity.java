@@ -16,6 +16,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.*;
 
 public final class TreActivity extends SDLActivity {
+    private final GameServices services=new GameServices(this);
+    @Override public void onCreate(android.os.Bundle state){
+        super.onCreate(state);
+        services.observe();
+    }
+    public byte[] treRequest(String action,byte[] value) {
+        return services.request(action,new String(value,StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+    }
+    @Override public void onActivityResult(int request,int result,android.content.Intent data){
+        if(request==GameServices.PHOTO)services.photoResult(result,data);
+        else super.onActivityResult(request,result,data);
+    }
     private String text(String asset) throws IOException {
         try(InputStream in=getAssets().open(asset);ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] b=new byte[1024];int n;
@@ -143,20 +155,29 @@ public final class TreActivity extends SDLActivity {
     // SDLMain asks for args on its native-game thread, not the UI thread.
     @Override protected String[] getArguments(){
         try{
-            File python=extract("python.zip","python",text("python-id.txt").trim());
             String nativeDir=getApplicationInfo().nativeLibraryDir;
-            if(!has("project-id.txt"))return new String[]{python.getAbsolutePath(),nativeDir};
+            String abi=new File(nativeDir,"libtre_arm64.so").exists()?"arm64-v8a":"x86_64";
+            String runtime="python-"+abi;
+            File python=extract(runtime+".zip",runtime,text(runtime+"-id.txt").trim());
+            String module=abi.equals("arm64-v8a")?"libtre_arm64.so":"libtre.so";
+            if(new File(nativeDir,"libtre30.so").isFile()){
+                android.app.ActivityManager am=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+                if(am==null || am.getDeviceConfigurationInfo().reqGlEsVersion<0x30002) module="libtre30.so";
+            }
+            Log.i("TREProbe","TRE_ANDROID_SELECTED "+abi+" "+module);
+            if(!has("project-id.txt"))return new String[]{python.getAbsolutePath(),nativeDir,module};
             File project=extract("project.zip","project",text("project-id.txt").trim());
             File entry=new File(project,text("project-entry.txt"));
             if(!entry.isFile()||!entry.getCanonicalPath().startsWith(project.getCanonicalPath()+File.separator))
                 throw new IOException("Invalid project entry.");
             File saves=new File(getFilesDir(),"saves");
             mkdir(saves);
-            return new String[]{python.getAbsolutePath(),nativeDir,
+            return new String[]{python.getAbsolutePath(),nativeDir,module,
                 project.getAbsolutePath(),entry.getAbsolutePath(),saves.getAbsolutePath()};
         }catch(IOException ex){Log.e("TREProbe","Asset extraction failed",ex);return new String[]{};}
     }
     @Override protected void onDestroy(){
+        services.dispose();
         // CPython/native bindings are process-global. Never start a second
         // interpreter in an old cached process. This Activity owns a dedicated
         // private :tre process; ordinary pause/resume does NOT destroy it.
