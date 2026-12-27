@@ -1,0 +1,58 @@
+name: Portable Mesa package proof
+on:
+  push:
+    branches: [dev/v0.30-portability-mesa]
+    paths:
+      - 'V0.30 (Hana)/tools/mesa-portable/**'
+      - '.github/workflows/mesa-portability-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  portable-mesa:
+    runs-on: windows-2022
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        id: py312
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
+        with:
+          msystem: UCRT64
+          update: true
+          install: libarchive
+          path-type: minimal
+      - name: Verify signed official MSYS2 packages and stage runtime
+        shell: msys2 {0}
+        env:
+          PY312: ${{ steps.py312.outputs.python-path }}
+        run: |
+          cd "V0.30 (Hana)"
+          if [[ -f tools/mesa-portable/mesa-lock.json ]]; then
+            bash tools/mesa-portable/prepare_mesa.sh "$RUNNER_TEMP/portable-mesa" "$PY312" "tools/mesa-portable/mesa-lock.json"
+          else
+            bash tools/mesa-portable/prepare_mesa.sh "$RUNNER_TEMP/portable-mesa" "$PY312"
+          fi
+      - name: Run actual package-local Mesa game without MSYS2 PATH
+        working-directory: V0.30 (Hana)
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $mesa = "$env:RUNNER_TEMP/portable-mesa/runtime"
+          $env:PATH = "$env:SystemRoot/System32"
+          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/mesa_bundle.py --engine Compilations --mesa-runtime "$mesa" --notice REDISTRIBUTION-NOTICES.txt
+          if ($LASTEXITCODE) { throw "Portable Mesa bundled render failed: $LASTEXITCODE" }
+      - name: Save only non-binary reproducibility evidence
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: mesa-portability-evidence
+          path: |
+            ${{ runner.temp }}/portable-mesa/mesa-lock.json
+            ${{ runner.temp }}/portable-mesa/runtime/MESA-PROVENANCE.json
+            ${{ runner.temp }}/portable-mesa/runtime/REDISTRIBUTION-NOTICES.txt
+          if-no-files-found: warn
