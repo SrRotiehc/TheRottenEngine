@@ -24,9 +24,25 @@ def check_keys():
     assert len(names) == len(set(k.casefold() for k in names)) == 226
     tre.start(320, 240, "Input catalog")
     try:
+        # SDL can rename a physical key at video initialization. Check both
+        # queries against the active SDL mapping and the documented exception.
+        missing = set()
         for key in names:
+            available = tre._scancode(key) > 0
+            if not available:
+                missing.add(key)
             for query in (tre.keyPressed, tre.keyDown):
-                assert type(query(key)) is bool and type(query(key.lower())) is bool, key
+                for spelling in (key, key.lower()):
+                    try:
+                        result = query(spelling)
+                    except ValueError:
+                        assert not available, spelling
+                    else:
+                        assert available and type(result) is bool, spelling
+        print("INPUT_CATALOG", tre._versions()["sdl_linked"], tre.capabilities()["videoDriver"],
+              "available", len(names) - len(missing), "unavailable", sorted(missing))
+        assert missing <= {"Application"}, missing
+        assert "Application" in names and "Menu" in names and "F10" in names
         for expected, button in enumerate(("left", "middle", "right", "x1", "x2"), 1):
             for query in (tre.mouseBTDown, tre.mouseBTPressed):
                 assert query(button) == query(expected) == query(button.upper() + " button")
@@ -74,6 +90,9 @@ def run_example(name, number, script):
             if "binding" in scope:
                 assert scope["binding"]("Ctrl+S","Space") == "Space"
                 assert scope["binding"]("F10","Space") == "F10"
+                expected = "Application" if tre._scancode("Application") else "Menu"
+                assert scope["context_menu_key"]() == expected
+                assert type(tre.keyPressed(expected)) is bool
                 assert scope["read_actions"]("Space") == {"jump":True,"save":False,"forward":True}
             else:
                 assert len(scope["stick_and_jump"]()) == 3

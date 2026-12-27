@@ -19,7 +19,7 @@ Cada exemplo abaixo é independente. Salve o bloco em `jogo.py` e execute `pytho
 
 ## Teclado
 
-[Veja os 226 nomes reconhecidos no catálogo](INPUT.md#complete-catalog). Passe uma string por chamada. Nas teclas físicas, o nome indica a posição de referência do teclado americano. Em um ABNT2, o caractere impresso pode ser diferente.
+[Veja os 226 nomes do catálogo](INPUT.md#complete-catalog). Passe uma string por chamada. Nas teclas físicas, o nome indica a posição de referência do teclado americano. Em um ABNT2, o caractere impresso pode ser diferente.
 
 | Ação | Exemplo | Resultado |
 | --- | --- | --- |
@@ -35,6 +35,8 @@ Cada exemplo abaixo é independente. Salve o bloco em `jogo.py` e execute `pytho
 | Usar funções | `"F1"` a `"F24"` | F11 já alterna a tela cheia, assim como Alt + Return |
 
 `"Enter"`, `"Esc"` e `"Ctrl"` isolados geram `ValueError` na configuração testada. As consultas não consomem a pressão. Duas chamadas a `keyPressed("Space")` no mesmo quadro leem o mesmo estado. `flip()` atualiza a entrada para a próxima iteração.
+
+**Tecla de menu de contexto.** A SDL pode usar nomes diferentes dependendo do sistema e do ambiente gráfico. No teste com Ubuntu 24.04, X11 e SDL 2.30.0, `"Application"` gerou `ValueError`. No teste sem tela com SDL 2.32.4, `"Application"` e `"Menu"` representaram posições distintas. Depois de `tre.start()`, valide o nome com `tre.keyPressed()`, ofereça `"Menu"` como alternativa e mantenha um atalho como F10. Veja a [função de remapeamento](INPUT.md#remapping-and-chords).
 
 ## Jogo 2D
 

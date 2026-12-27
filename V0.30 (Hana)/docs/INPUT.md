@@ -140,6 +140,8 @@ The lists below contain 226 distinct names verified in TRE with SDL 2.32.4. Some
 
 #### Application and power
 
+**Check the context-menu key after opening the window.** TRE with SDL 2.32.4 in the Linux offscreen test accepts both `"Application"` and `"Menu"` as distinct names. On Ubuntu 24.04 with X11 and SDL 2.30.0, `"Application"` raises `ValueError`. Offer `"Menu"` as an alternative and a configurable keyboard shortcut for devices with no menu key. The two names can refer to different positions. See [remapping](#remapping-and-chords).
+
 ```json
 [
   "Application", "Power"
@@ -212,6 +214,9 @@ def binding(name, default):
             return name
     return default
 
+def context_menu_key():
+    return binding("Application", binding("Menu", "F10"))
+
 def read_actions(jump_key):
     ctrl = tre.keyDown("Left Ctrl") or tre.keyDown("Right Ctrl")
     return {
@@ -221,7 +226,7 @@ def read_actions(jump_key):
     }
 ```
 
-For example, at startup use `jump = binding(settings.get("jump"), "Space")`. Inside the loop call `read_actions(jump)`. A menu that needs key release can store `was_down` and test `was_down and not down` once per frame. Clear cached states when changing windows or scenes.
+For the context menu, call `menu = context_menu_key()` after `tre.start()`, then use `tre.keyPressed(menu) or tre.keyPressed("F10")` in the loop. A recognized name only means the spelling is valid. For a customizable jump key use `jump = binding(settings.get("jump"), "Space")`. Inside the loop call `read_actions(jump)`. A menu that needs key release can store `was_down` and test `was_down and not down` once per frame. Clear cached states when changing windows or scenes.
 
 ## Mouse
 
