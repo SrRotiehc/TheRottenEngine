@@ -7,6 +7,8 @@ certification or full desktop feature parity**. See [CROSS_SMOKE.md](CROSS_SMOKE
 and [RENDERER_PROBE.md](RENDERER_PROBE.md) for the pinned, checksum-verified
 NDK/SDK/Python/dependency inputs and native cross-build commands.
 
+See [the compatibility guide](../COMPATIBILITY.md#android) for dual GLES profiles, ABI combinations, AAB generation, private video playback, camera previews and automatic restart. The earlier evidence below describes specific test builds.
+
 ## Runtime behavior
 
 - Bundled Python and trusted .tre project assets are SHA-256 checked on first
@@ -21,7 +23,7 @@ NDK/SDK/Python/dependency inputs and native cross-build commands.
   TRE clears input state and excludes inactive wall-clock time from the
   resumed frame's delta. If SDL reports a newly created EGL context after
   loss, TRE stops explicitly rather than continuing with invalid GPU IDs.
-  Restarting the Activity reloads assets in a fresh process. Closing the
+  The bridge requests a fresh Activity and process after a lost context. Closing the
   Activity waits for a cooperative game, with a bounded shutdown watchdog
   for an unresponsive script; after destruction, the private process exits
   so CPython/nanobind is never reinitialized in a stale cached process.

@@ -53,7 +53,7 @@ out.write_text("\n".join('"'+str(p).replace('"','\\"')+'"' for p in [*root.rglob
 PYSOURCES
 # ECJ runs on a JRE; D8 resolves Android API and performs Java desugaring.
 if [ "$ecj" = javac ];then
- javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$androidjar" -d "$app/classes" @"$app/sources.txt"
+ javac -encoding UTF-8 --release 8 -classpath "$androidjar" -d "$app/classes" @"$app/sources.txt"
 else
  java -jar "$ecj" -source 1.8 -target 1.8 -classpath "$androidjar" -d "$app/classes" @"$app/sources.txt"
 fi
