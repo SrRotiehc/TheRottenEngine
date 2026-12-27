@@ -154,7 +154,7 @@ jobs:
           (cd Compilations && sha256sum -c SHA256SUMS)
           grep 'Py_LIMITED_API=0x030[Cc]0000' .build/python-3.12/CMakeFiles/tre.dir/flags.make
           cd Compilations
-          test "$(find . -name '*.so' | wc -l)" -eq 2
+          test "$(find . -maxdepth 1 -type f -name '*.so' | wc -l)" -eq 2
           for f in *.so; do
             readelf -d "$f" | grep NEEDED
             test "$(nm -D --defined-only "$f" | awk '/ PyInit_/ {print $3}')" = PyInit_tre
