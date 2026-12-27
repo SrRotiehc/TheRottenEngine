@@ -235,3 +235,47 @@ Only claim the effect when real image/output tests, feature queries and
 timing data pass on the supported platform. No RT/upscaling performance or
 frame-generation latency results exist from the Vulkan-unavailable cloud
 probe.
+
+### Experimental desktop GLSL triangle ray tracing
+
+`tre.raytraceImage(models, width, height, backend="gpu", ...)` is an explicitly
+opt-in alternative to the CPU BVH renderer. The existing model snapshot is
+shared: real opaque static untextured triangle geometry is transformed to
+camera-relative coordinates, including material colors, transformed normals and
+per-model reflectivity. A desktop GLSL 3.3 fullscreen draw performs **primary
+triangle ray tests, shadow ray tests and mirror reflection rays** from the actual
+scene geometry, not the raster depth buffer. Image readback returns top-down
+RGBA bytes; no normal raster frame is rendered or advanced. This implementation
+is brute-force, not GPU BVH/hardware RT, and is not intended for real-time scenes.
+It has explicit 128-triangle, 512-pixel side, single-sample, two-reflection-bounce,
+16 million worst-case triangle-test limits and camera-relative coordinate/far
+depth ≤ 1,000,000. CPU remains the default and is preferred for larger scenes.
+Both require a started TRE graphics context. GPU is rejected on experimental
+Android GLES and WebGL. No texture/animation/alpha/PBR support or hardware RTX
+claims.
+
+Windows uses TRE's existing SDL-resolved GL dispatch for all commands, including
+the selected Mesa driver. The GPU path allocates private temporary program, VAO,
+texture data and output framebuffer and restores FBO, viewport, shader, VAO,
+active texture/sampler, blend/depth/etc., and pixel pack/unpack state. It
+deliberately makes a synchronous image and may stall; it does not install a
+persistent alternate renderer or alter global render settings.
+
+Two independent synthetic proofs on Linux Mesa:
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 python3 tools/graphics-feasibility/ray_gpu_probe.py
+c++ -std=c++17 -O2 -Isrc tools/graphics-feasibility/ray_gpu_native.cpp -l:libEGL.so.1 -l:libGL.so.1 -o /tmp/tre-gpu-ray-native
+LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 /tmp/tre-gpu-ray-native
+```
+
+Both executed successfully on Mesa 25.0.7 llvmpipe, desktop OpenGL 3.3 core.
+Pixels for diffuse illumination and an off-axis shadow blocker were 195 and 51;
+a mirror revealed a red triangle behind the camera. Disabling shadows or
+reflection bounces changes those exact pixels. The second proof compiles the
+actual C++ GPU backend header, runs a real GL target/readback, tests later GL
+state restoration, and requires no installed GL development headers. It provides
+the small dispatch table using the system GL and EGL libraries; this is not a
+full nanobind/SDL build. The desktop extension regression test
+`tests/raytrace_gpu.py` is included for native Linux/Windows CI. Full extension
+build/test and real dedicated-GPU measurement are pending.

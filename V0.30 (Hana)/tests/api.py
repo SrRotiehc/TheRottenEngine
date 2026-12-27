@@ -33,6 +33,7 @@ def window():
     call(e.ver)
     assert call(e.gpuName) and call(e.deltaTime) > 0
     assert call(e.gpuCapabilities)["version"] >= (3, 3)
+    assert call(e.systemInfo)["graphics"]["version"] >= (3, 3)
     call(e.windowTitle, "Teste 雨")
     assert call(e.windowTitle) == "Teste 雨"
     call(e.windowIcon, str(root / "src/tre-icon.png"))
@@ -469,6 +470,16 @@ from surface_transition import verify as verify_surface_transition
 verify_surface_transition(e,call)
 from texture_formats import verify as verify_texture_formats
 verify_texture_formats(e,call)
+e.start(96,64)
+try:
+    source=e.createImage(2,2,bytes((64,128,192,255))*4)
+    call(e.setUpscaling,"adaptive",.25)
+    enlarged=call(e.upscaleTexture,source,4,4)
+    mid=call(e.interpolateFrames,enlarged,enlarged,.5)
+    assert mid.size()==(4,4)
+    call(e.setUpscaling)
+finally:
+    e.quit()
 from project_archive import verify as verify_project_archive
 verify_project_archive(e,call)
 from project_extract import verify as verify_project_extract
@@ -494,5 +505,9 @@ from media_mux import verify as verify_media_mux
 verify_media_mux(e,call)
 from raycast_batch import verify as verify_raycast_batch
 verify_raycast_batch(e,call)
+from raytrace_image import verify as verify_raytrace_image
+verify_raytrace_image(e,call)
+from system_helpers import verify as verify_system_helpers
+verify_system_helpers(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

@@ -79,6 +79,7 @@ void bindScene() {
     gl.BindFramebuffer(GL_FRAMEBUFFER,sceneTarget.fbo);
     glViewport(0,0,w_x,w_y);
 }
+bool presentAdaptive(const Presentation& rect);
 void presentScene(bool smooth) {
     if (!sceneTarget.fbo) return;
     int w,h;
@@ -90,7 +91,7 @@ void presentScene(bool smooth) {
         glClearColor(0,0,0,1);
         glClear(GL_COLOR_BUFFER_BIT);
     }
-    gl.BlitFramebuffer(0,0,w_x,w_y,rect.x,rect.y,rect.x+rect.w,rect.y+rect.h,
+    if(!presentAdaptive(rect))gl.BlitFramebuffer(0,0,w_x,w_y,rect.x,rect.y,rect.x+rect.w,rect.y+rect.h,
                        GL_COLOR_BUFFER_BIT,smooth?GL_LINEAR:GL_NEAREST);
     gl.BindFramebuffer(GL_FRAMEBUFFER,0);
 }
