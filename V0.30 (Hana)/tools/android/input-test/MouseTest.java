@@ -49,16 +49,20 @@ public final class MouseTest extends Instrumentation {
         key(ui,KeyEvent.KEYCODE_HOME);
         SystemClock.sleep(2200);
         getTargetContext().startActivity(i);
-        SystemClock.sleep(2500);
+        // Forced-TCG emulator resume can take several seconds; do not send
+        // the keyboard event while SDL is still discarding background input.
+        SystemClock.sleep(7000);
         Log.i("TREInputTest","HOME_AND_RESUME_INJECTION");
-        key(ui,KeyEvent.KEYCODE_SPACE);
-        SystemClock.sleep(1200);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_SPACE);
+        SystemClock.sleep(1500);
         long start=SystemClock.uptimeMillis();
         boolean md=event(ui,start,MotionEvent.ACTION_DOWN,MotionEvent.TOOL_TYPE_MOUSE,InputDevice.SOURCE_MOUSE,MotionEvent.BUTTON_PRIMARY,140,150);
         SystemClock.sleep(800);
         boolean mu=event(ui,start,MotionEvent.ACTION_UP,MotionEvent.TOOL_TYPE_MOUSE,InputDevice.SOURCE_MOUSE,0,142,151);
         Log.i("TREInputTest","MOUSE_PRIMARY_INJECTION "+md+" "+mu);
-        SystemClock.sleep(2200);
+        SystemClock.sleep(700);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_SPACE);
+        SystemClock.sleep(1500);
         start=SystemClock.uptimeMillis();
         boolean td=event(ui,start,MotionEvent.ACTION_DOWN,MotionEvent.TOOL_TYPE_FINGER,InputDevice.SOURCE_TOUCHSCREEN,0,220,160);
         SystemClock.sleep(700);
