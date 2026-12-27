@@ -41,6 +41,8 @@ build(){
 build x86_64 x86_64 01b813a6500a0408a5294883dec293ccd8aff1c8a906e4701aa097176c4b0cd0
 build aarch64 arm64-v8a 7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
 export TRE_ANDROID_SECOND_ENGINE="$work/engine-aarch64" TRE_ANDROID_SECOND_PYTHON="$work/python-aarch64"
+# Use the same SDK behavior as a release while retaining the debug signing key.
+export TRE_ANDROID_TARGET_SDK=35
 export TRE_ANDROID_BUNDLETOOL="$work/bundle.jar"
 for format in apk aab; do
     TRE_ANDROID_FORMAT=$format bash tools/android/build_activity_probe.sh "$ndk" "$work/python-x86_64" \

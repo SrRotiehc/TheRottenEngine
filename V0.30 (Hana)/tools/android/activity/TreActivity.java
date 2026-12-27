@@ -185,7 +185,15 @@ public final class TreActivity extends SDLActivity {
     }
     @Override public void onDestroy(){
         Log.i("TREProbe","Activity stopping. Changing configuration="+isChangingConfigurations()
-            +" finishing="+isFinishing());
+            +" finishing="+isFinishing()+" mask="+Integer.toHexString(getChangingConfigurations()));
+        // Android can force recreation even after all advertised changes
+        // have been handled (for example, a runtime resource overlay).
+        // The SDL process exits below. Hand off before its Activity token
+        // disappears, and never relaunch an explicitly closed game.
+        if(isChangingConfigurations() && !isFinishing()){
+            try { services.restart(); }
+            catch(RuntimeException ex){Log.e("TREProbe","Recovery handoff failed",ex);}
+        }
         services.dispose();
         // CPython/native bindings are process-global. Never start a second
         // interpreter in an old cached process. This Activity owns a dedicated

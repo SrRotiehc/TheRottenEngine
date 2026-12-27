@@ -23,7 +23,9 @@ See [the compatibility guide](../COMPATIBILITY.md#android) for dual GLES profile
   TRE clears input state and excludes inactive wall-clock time from the
   resumed frame's delta. If SDL reports a newly created EGL context after
   loss, TRE stops explicitly rather than continuing with invalid GPU IDs.
-  The bridge requests a fresh Activity and process after a lost context. Closing the
+  The bridge requests a fresh Activity and process after a lost context
+  or a forced configuration recreation. This handoff is rate-limited to
+  one per minute. Save progress explicitly before backgrounding. Closing the
   Activity waits for a cooperative game, with a bounded shutdown watchdog
   for an unresponsive script; after destruction, the private process exits
   so CPython/nanobind is never reinitialized in a stale cached process.

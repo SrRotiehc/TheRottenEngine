@@ -69,7 +69,7 @@ status = be.androidMedia()
 
 Video uses the device's native playback overlay for local app-private files. Call `androidMedia("stop")` to dismiss it. Camera capture opens the system camera and stores its returned preview JPEG in private saves when available. A successful result starts with `photo:`. Other results include idle, requested, busy, playing, complete, stopped, cancelled and error messages. Check status before starting another operation. These helpers do not provide a live 3D movie texture, continuous webcam stream or FFmpeg export on Android.
 
-Use `safeArea()` to lay out controls after resizing or rotation. If the EGL context is lost the Activity requests a clean game restart, limited to one per minute, through a separate recovery Activity. Save checkpoints during gameplay. In-memory objects and unsaved progress do not survive a restart.
+Use `safeArea()` to lay out controls after resizing or rotation. If the EGL context is lost or the OS forces Activity recreation, the Activity requests a clean game restart, limited to one per minute, through a separate recovery Activity. Save checkpoints during gameplay. In-memory objects and unsaved progress do not survive a restart.
 
 ## Verification
 
