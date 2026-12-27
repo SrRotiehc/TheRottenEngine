@@ -84,3 +84,21 @@ Initial host test used a real aapt2-compiled Android manifest from TRE's own
 key: `INDEPENDENT_XAPK_PARSER_OK org.tre.probe 1 24 ()` and
 `TRE_XAPK_ROUNDTRIP_REJECTION_OK`. This small metadata-only fixture has no native
 engine payload and is not a playable APK. No private key or fixture is shipped.
+
+For CI or host-only verification without a prebuilt engine, omit the APK and
+supply an installed Android platform jar. This generates a disposable test
+keystore and two real SDK-compiled APK manifests in a private temporary
+directory, tests the standalone one, rejects an unsigned APK and a signed
+base that requires splits; cleanup is automatic. `--independent` is optional.
+
+```sh
+python3 tests/xapk.py --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0" --icon src/tre-icon.png
+```
+
+Verified locally using Build Tools 35.0.0, platform 35, Java keytool, and
+independent reader apkfile 1.4.2: `INDEPENDENT_XAPK_PARSER_OK org.tre.xapk.fixture
+42 24 ()`, `TRE_XAPK_ROUNDTRIP_REJECTION_OK`, and
+`TRE_XAPK_UNSIGNED_AND_SPLIT_REQUIRED_REJECTED`. The host test also passed for a
+locally compiled x86_64 Android NDK shared-library fixture; independent reader
+reported `(Abi.X86_64,)`. None of these metadata fixtures is a playable game.
