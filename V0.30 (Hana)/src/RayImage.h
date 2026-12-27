@@ -1,5 +1,6 @@
 #pragma once
 #include "RayTrace.h"
+#include "RayGpu.h"
 
 // Snapshot explicit loaded models on the graphics thread, then render on
 // the CPU. No draw calls, frame submission, physics stepping or global
@@ -12,7 +13,7 @@ inline rt::Vec rgb(Color c){
     return c;
 }
 inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
-                        std::vector<rt::Triangle>& triangles,std::size_t& vertices,std::size_t& submittedTriangles){
+                        std::vector<rt::Triangle>& triangles,std::size_t& vertices,std::size_t& submittedTriangles,std::size_t triangleLimit=rt::maxTriangles){
     model.follow();
     const auto& m=model.data;
     if(!m.mesh)throw std::runtime_error("TRE raytraceImage() cannot use an unloaded model.");
@@ -27,8 +28,8 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
     }
     auto ensureCounts=[&](std::size_t numVertices,std::size_t numIndices){
         if(numIndices%3!=0 || numVertices>rt::maxVertices-vertices ||
-           numIndices/3>rt::maxTriangles-submittedTriangles)
-            throw py::value_error("TRE raytraceImage() supports up to 600000 vertices and 200000 triangles per image.");
+           numIndices/3>triangleLimit-submittedTriangles)
+            throw py::value_error("TRE raytraceImage() scene exceeds backend triangle or vertex limit.");
     };
     if(m.mesh->indexCount<0)throw py::value_error("TRE invalid ray tracing mesh index count.");
     ensureCounts(m.mesh->vertexCount,static_cast<std::size_t>(m.mesh->indexCount));
@@ -100,13 +101,15 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
     }
 }
 inline py::tuple render(py::handle input,int width,int height,int samples,int bounces,
-                       py::handle reflection,phys::Vec lightDirection,double ambient,Color background,bool shadows){
+                       py::handle reflection,phys::Vec lightDirection,double ambient,Color background,bool shadows,const std::string& backend){
     checkTextureThread();
     requireWindowView("raytraceImage()");
     rt::Settings settings;
     settings.width=width;settings.height=height;settings.samples=samples;settings.bounces=bounces;
     settings.light=lightDirection;settings.ambient=ambient;settings.background=rgb(background);settings.shadows=shadows;
     rt::validate(settings);
+    if(backend!="cpu"&&backend!="gpu")throw py::value_error("TRE ray tracing backend must be cpu or gpu.");
+    if(backend=="gpu")rayGpu::validate(settings,0);
     auto sequence=[](py::handle value,const char* error){
         if(!py::isinstance<py::sequence>(value) || py::isinstance<py::str>(value) || py::isinstance<py::bytes>(value))
             throw py::type_error(error);
@@ -149,9 +152,10 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
     std::vector<rt::Triangle> triangles;
     std::size_t vertices=0,submittedTriangles=0;
     for(std::size_t i=0;i<count;++i)
-        appendModel(*models[i],eye,reflectivities[i],triangles,vertices,submittedTriangles);
+        appendModel(*models[i],eye,reflectivities[i],triangles,vertices,submittedTriangles,backend=="gpu"?rayGpu::maxTriangles:rt::maxTriangles);
     std::vector<std::uint8_t> rgba;
-    {
+    if(backend=="gpu")rgba=rayGpu::render(triangles,camera,settings);
+    else {
         py::gil_scoped_release release;
         const rt::Scene scene(std::move(triangles));
         rgba=scene.render(camera,settings);
@@ -162,7 +166,7 @@ inline void bind(py::module_& m){
     m.def("raytraceImage",&render,py::arg("models"),py::arg("width"),py::arg("height"),py::kw_only(),
           py::arg("samples")=1,py::arg("bounces")=1,py::arg("reflectivities").none()=py::none(),
           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,
-          py::arg("background")=Color{0,0,0},py::arg("shadows")=true,
-          "CPU trace explicit opaque static triangle meshes from the current camera. Returns top-down RGBA bytes; no GPU ray tracing or realtime promise.");
+          py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="cpu",
+          "Trace explicit opaque static triangle meshes from the current camera. CPU default or experimental bounded desktop GLSL GPU backend; returns top-down RGBA bytes, no realtime promise.");
 }
 } // namespace rayImage
