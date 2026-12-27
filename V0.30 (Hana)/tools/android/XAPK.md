@@ -1,0 +1,86 @@
+# Local XAPK export (single-APK v2 profile)
+
+TRE's Android builder creates a self-contained signed APK per ABI. The optional
+`tools/android/xapk.py` wrapper packages **one of those finalized APKs**, without
+altering, re-signing, or executing it. It uses Python 3.11+ and the Android SDK
+Build Tools (`aapt2`, `apksigner`; tested with 35.0.0) on the Linux build host.
+A PNG icon must be supplied explicitly (TRE includes `src/tre-icon.png`); it
+must be at most 1024x1024 and 4 MiB. Use an icon you are authorized to distribute.
+
+From the Hana directory (after building and signing an APK):
+
+```sh
+python3 tools/android/xapk.py pack build/tre-android-probe.apk game.xapk \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0" --icon src/tre-icon.png
+python3 tools/android/xapk.py verify game.xapk \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0"
+python3 tools/android/xapk.py extract game.xapk recovered.apk \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0"
+sha256sum build/tre-android-probe.apk recovered.apk
+```
+
+`pack`, `verify`, and `extract` print the manifest. Existing artifacts are never
+replaced unless `--overwrite` is explicitly supplied to pack/extract. Without
+it, atomic hardlink publication is required on the local output filesystem;
+errors leave existing outputs intact. Extract publishes **only the APK** to the
+explicit output path; it never extracts arbitrary ZIP entries. Verify/extract
+accept this TRE profile, not arbitrary third-party XAPK archives.
+
+The v2 ZIP layout is `manifest.json`, `icon.png`, and `<package_name>.apk`. Its
+manifest's `split_apks` records the single `base` file; `native_code` reports
+ABIs actually present under `lib/` in the signed APK. SDK package/version/label,
+minimum/target API and permissions come from `aapt2`, not user guesses. The
+additional `tre_sha256` field records the exact original APK bytes. Every
+operation verifies the APK with Android SDK `apksigner`. The outer ZIP is **not**
+separately signed and is not a substitute for verifying APK signer identity.
+The SHA is integrity metadata, not a trusted externally signed assertion.
+
+For the narrow TRE profile, the ZIP must use ordinary unencrypted stored files,
+with three entries, no duplicate/path traversal/symlink entries, no ZIP64 or
+comments, and bounded directory/manifest/icon/APK size (2 GiB APK maximum).
+Metadata and hash are rechecked against the embedded signed APK before publish.
+The tool rejects known split-required APKs; it does not create configuration
+splits, combine independent full APKs of different ABIs, make OBB files, create
+AABs, or choose an ABI at install time. Export one XAPK per finalized APK/ABI.
+APK remains preferable for direct Android install; you can recover the verified
+original with `extract` and use Android's ordinary package installer or `adb`.
+
+## Format and verification boundaries
+
+XAPK is an APKPure-origin third-party format, not an Android platform standard.
+The [vendor's explanation](https://apkpure.net/articles/apk-vs-xapk-difference-install)
+describes a v2 manifest with the base APK and configuration splits, and
+[OWASP's format overview](https://mas.owasp.org/MASTG/techniques/android/MASTG-TECH-0145/)
+documents the single-APK case. The independent open-source [apkfile](https://github.com/david-lev/apkfile)
+reader (PyPI `apkfile==1.4.2`) accepts the v2 structure and parses the base APK
+itself via androguard. This narrow interoperability is verified; installation
+through the proprietary APKPure or other commercial installer has **not** been
+tested. Do not infer marketplace acceptance. Standard [APK distribution](https://developer.android.com/distribute/marketing-tools/alternative-distribution)
+remains the Android-supported route.
+
+## Integration tests
+
+Use the actual SDK tools and a locally signed standalone APK (no third-party app,
+private signing key, network upload or installer needed):
+
+```sh
+python3 -m venv .xapk-test-env
+.xapk-test-env/bin/pip install apkfile==1.4.2 # optional independent reader
+.xapk-test-env/bin/python tests/xapk.py build/tre-android-probe.apk \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+  --icon src/tre-icon.png --independent
+```
+
+The test compares SHA-256, verifies pack/verify/extract, atomic no-clobber and
+explicit replacement, rejects altered signatures even when the outer hash is
+recomputed, mismatched metadata/hashes, malformed manifest, extra/duplicate ZIP
+entries, traversal, symlinks, compression outside profile and corrupt icon
+header. The optional independent reader verifies v2 package/version/min API and
+ABI metadata against the base APK itself. The required runtime tool has no
+Python third-party dependencies. The reader is a test-only dependency.
+
+Initial host test used a real aapt2-compiled Android manifest from TRE's own
+`tools/android/activity/AndroidManifest.xml`, signed with a disposable local
+key: `INDEPENDENT_XAPK_PARSER_OK org.tre.probe 1 24 ()` and
+`TRE_XAPK_ROUNDTRIP_REJECTION_OK`. This small metadata-only fixture has no native
+engine payload and is not a playable APK. No private key or fixture is shipped.
