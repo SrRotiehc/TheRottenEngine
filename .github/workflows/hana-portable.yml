@@ -27,6 +27,23 @@ jobs:
         run: |
           docker run --rm -e GITHUB_SHA -v "$PWD:/src" -w /src \
             quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash tools/manylinux.sh
+      - uses: actions/setup-python@v6
+        with:
+          python-version: |
+            3.11
+            3.12
+      - name: Test both installed wheels with system OpenGL
+        working-directory: V0.30 (Hana)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 xvfb xauth
+          for minor in 11 12; do
+            dst="$RUNNER_TEMP/wheel-$minor"
+            python3.$minor -m pip install --no-index --no-deps --target "$dst" portable/wheels/*-cp3$minor-*.whl
+            xvfb-run -a python3.$minor -ISBu tests/compatibility.py --engine "$dst" --driver x11 --no-audio
+          done
       - uses: actions/upload-artifact@v6
         with:
           name: portable-linux-${{ matrix.arch }}

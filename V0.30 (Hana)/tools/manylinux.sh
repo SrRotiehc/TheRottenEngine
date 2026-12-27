@@ -64,7 +64,9 @@ cp -r src cmake CMakeLists.txt LICENSE tre.cpp Build.sh "$RUNNER_TEMP/tre/"
 cp Compilations/*txt "$output/raw/"
 cp "$RUNNER_TEMP/SDL2-2.32.10/LICENSE.txt" "$output/raw/SDL2-LICENSE.txt"
 bash "$RUNNER_TEMP/tre/Build.sh"
-cp "$RUNNER_TEMP/tre/Compilations/"{*.so,SHA256SUMS} "$output/raw/"
+modules="$RUNNER_TEMP/tre/Compilations"
+if [[ $target == arm64 ]]; then modules+="/arm64"; fi
+cp "$modules/"*.so "$output/raw/"
 for module in "$output/raw/"*.so; do
     patchelf --remove-rpath "$module"
     python3.12 - "$module" <<'PY'

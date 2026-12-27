@@ -11,6 +11,10 @@ fi
 [[ $# -le 2 ]] || { echo "[TRE] Expected at most two Python executables." >&2; exit 2; }
 OUTPUT_DIR="$ENGINE_DIR/Compilations"
 BUILD_ROOT="$ENGINE_DIR/.build"
+if [[ $(uname -m) == aarch64 ]]; then
+    OUTPUT_DIR="$OUTPUT_DIR/arm64"
+    BUILD_ROOT+="-arm64"
+fi
 
 PY311="${1:-${PYTHON311:-python3.11}}"
 PY312="${2:-${PYTHON312:-python3.12}}"
@@ -68,6 +72,7 @@ build_target() {
     echo "[configure] CPython $target using $python"
     cmake -S "$ENGINE_DIR" -B "$build_dir" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DOpenGL_GL_PREFERENCE=LEGACY \
         -DTRE_STATIC_JPEG="${TRE_STATIC_JPEG:-OFF}" \
         -DCMAKE_CXX_COMPILER="${CXX:-c++}" \
         -DPython_EXECUTABLE="$python_path" \
