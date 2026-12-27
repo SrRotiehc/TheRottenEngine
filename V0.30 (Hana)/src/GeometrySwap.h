@@ -39,7 +39,7 @@ void replaceModelMesh(Model& model,Model& source,bool keepMaterial){
     if(model.data.normalOverride)model.data.normalOverride->check();
 
     // Validate new automatic dimensions before committing any state. Bodies
-    // are not detached/recreated: preserve mask, velocity, collider kind,
+    // are not detached/recreated: preserve mask, velocity, explicit collider kind,
     // sensor, mass, spin, forces and controller state. Controller colliders
     // are explicitly controlled by the player/crouch APIs, not the mesh.
     auto mesh=source.data.mesh;
@@ -50,8 +50,9 @@ void replaceModelMesh(Model& model,Model& source,bool keepMaterial){
         bounds={{},{d,d,d}};
     }
     std::optional<phys::Bounds> collider;
-    if(model.body && !model.body->controller && (model.autoSize || model.autoCenter)){
+    if(model.body && !model.body->controller && (model.autoCollider || model.autoSize || model.autoCenter)){
         phys::Body probe=*model.body;
+        if(model.autoCollider)probe.sphere=!source.player && source.sphereMesh;
         if(model.autoSize)probe.local.size=bounds.size;
         if(model.autoCenter)probe.local.center=bounds.center;
         (void)phys::Shape(probe);
@@ -77,5 +78,8 @@ void replaceModelMesh(Model& model,Model& source,bool keepMaterial){
     model.autoAspect=0; // don't turn the new mesh back into a live-source plane
     model.sphereOptions=sphere;
     model.sphereMesh=!source.player && source.sphereMesh;
-    if(collider)model.body->local=*collider;
+    if(collider){
+        model.body->local=*collider;
+        if(model.autoCollider)model.body->sphere=model.sphereMesh;
+    }
 }

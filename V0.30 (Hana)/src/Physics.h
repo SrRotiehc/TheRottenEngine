@@ -24,6 +24,7 @@ struct Body {
     std::size_t slot=0;
     void* queryOwner=nullptr; // Optional embedding object, never owned by World.
     std::uint64_t queryOrder=0;
+    void (*follow)(void*)=nullptr; // Update a dependent pose from queryOwner after integration.
     Bounds local;
     const Type type;
     bool sphere, gravity, sensor, collision=true, planar=false;
@@ -46,7 +47,9 @@ struct Body {
     void lockRotation(bool lock);
     void setForce(Vec value);
     void impulse(Vec value);
-    bool touches(Body& other);
+    bool touches(Body& other,bool query=false);
+    double solverMassInv() const { return frozen ? 0. : inverseMass; }
+    Vec solverVelocity() const { return frozen ? Vec{} : velocity; }
 };
 
 struct Shape {
@@ -67,7 +70,7 @@ struct RayQuery {
 };
 using RayResult=std::pair<Body*,double>;
 class World {
-    struct Cached { Transform pose; Bounds local; Shape shape; };
+    struct Cached { Transform pose; Bounds local; Shape shape; bool sphere,capsule; };
     std::unordered_map<Body*,Cached> fixed;
     Shape shapeOf(Body& b);
     std::vector<Body*> bodies;
@@ -99,7 +102,7 @@ class World {
     Vec windVelocity{};
     double time=0;
     void tick(double dt);
-    void solve(double dt);
+    void solve(double dt,bool linked);
 public:
     // Model owns its body, and detaches it before destruction.
     void attach(Body& body);

@@ -16,9 +16,14 @@ double rayHit(const Shape& s,Vec origin,Vec dir,double limit){
     double r=radiusOf(s),best=INFINITY;
     if(length(origin-closestOn(origin,s.center,u))<=r)return 0;
     auto solve=[&](Vec p,Vec v,bool cylinder){
-        double A=dot(v,v),B=dot(p,v),C=dot(p,p)-r*r,D=B*B-A*C;
-        if(A<1e-16 || D<0)return;
-        double t=(-B-std::sqrt(D))/A;
+        // Compare the perpendicular offset to the radius. B²-AC loses
+        // the radius entirely for small targets far from the ray origin.
+        const double A=dot(v,v);
+        if(A<1e-16)return;
+        const Vec perpendicular=cross(p,v);
+        const double rr=A*r*r, D=rr-dot(perpendicular,perpendicular);
+        if(D < -8*std::numeric_limits<double>::epsilon()*rr)return;
+        double t=(-dot(p,v)-std::sqrt(std::max(0.,D)))/A;
         if(t>=0 && (!cylinder || std::abs(dot(o+dir*t,s.axis[1]))<=length(u)+eps))best=std::min(best,t);
     };
     solve(o-u,dir,false);

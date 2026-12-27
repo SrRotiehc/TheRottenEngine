@@ -45,6 +45,20 @@ void applyDisplay(Display& d){
         d.valid=false;
     }
 }
+// Public overrides take precedence over compatibility presets. Internal
+// resizes in applyDisplay must leave the adaptive controller enabled.
+void manualResolution(int width,int height){
+    setResolution(width,height);
+    if(offscreenOnly)return;
+    auto& d=get(current).display;
+    d.dynamic=false;
+    d.originalW=width;
+    d.originalH=height;
+    d.valid=false;
+    d.frames=0;
+    d.average=0;
+    if(!width && d.interpolate)applyDisplay(d);
+}
 void adjustDisplay(){
     auto& d=get(current).display;
     if(!d.dynamic){

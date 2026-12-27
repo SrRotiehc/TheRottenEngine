@@ -11,9 +11,9 @@ struct Attachment {
     Angles local{},lastFace{};
     // Compose target * local in the same Rz * Ry * Rx convention used by
     // rendering and physics. Adding Euler components breaks pitch and roll.
-    static Angles compose(const Angles& base,const Angles& local) {
+    static Angles compose(const Angles& base,const Angles& local,bool inverseBase=false) {
         if (base==Angles{}) return local;
-        if (local==Angles{}) return base;
+        if (!inverseBase && local==Angles{}) return base;
         phys::Transform parent,child;
         parent.rot=base;
         child.rot=local;
@@ -21,8 +21,10 @@ struct Attachment {
         auto axes=child.axes();
         for (auto& v:axes) {
             const auto p=v;
+            // The transpose of an orthonormal frame maps world to local.
             for (int i=0;i<3;++i)
-                v[i]=frame[0][i]*p[0]+frame[1][i]*p[1]+frame[2][i]*p[2];
+                v[i]=inverseBase ? frame[i][0]*p[0]+frame[i][1]*p[1]+frame[i][2]*p[2]
+                                 : frame[0][i]*p[0]+frame[1][i]*p[1]+frame[2][i]*p[2];
         }
         const double h=std::hypot(axes[0][0],axes[0][1]);
         auto angle=[](double y,double x){

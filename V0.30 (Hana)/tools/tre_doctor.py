@@ -12,11 +12,26 @@ import unicodedata
 from pathlib import Path, PurePosixPath
 
 VC_DLLS = ("msvcp140.dll","msvcp140_2.dll","vcruntime140.dll","vcruntime140_1.dll")
-LOADERS = {"loadTexture","loadModel","loadSound","loadVideo","loadFont","loadImage",
-           "loadHud","loadProject","openProject","read_text","read_bytes","windowIcon","open"}
+# Check only path-bearing slots. In particular loadAsync's first argument
+# is the asset kind and a sheet's other arguments are grid dimensions.
+LOADERS = {name: ((0,), ("path","file")) for name in (
+    "loadTexture","loadSound","loadVideo","loadFont","loadImage","loadProject",
+    "openProject","read_text","read_bytes","windowIcon","open")}
+LOADERS.update({
+    "loadModel": ((0,1), ("obj","path","file","texture")),
+    "loadAsync": ((1,), ("path","texture")),
+    "loadSphere": ((0,), ("texture",)),
+    "loadHud": ((0,), ("image","path","file")),
+    "atlas": ((0,), ("image",)),
+    "spriteSheet": ((0,), ("image",)),
+    "SpriteSheet": ((0,), ("image",)),
+    "material": ((), ("texture","normalMap")),
+    "texture": ((0,), ("source",)),
+    "normalMap": ((0,), ("source",)),
+})
 MEDIA = {"loadVideo","recordVideo","exportMedia","muxMedia","openCameraInput"}
 DESKTOP = MEDIA | {"createWindow","startOffscreen","setMouseCap","setGPU"}
-EXTENSIONS = {".jpg",".png",".bmp",".webp",".obj",".dds",".ktx",".ktx2",".tga",".glb",
+EXTENSIONS = {".jpg",".jpeg",".gif",".aif",".aiff",".aifc",".m4a",".opus",".oga",".png",".bmp",".webp",".obj",".dds",".ktx",".ktx2",".tga",".glb",
               ".gltf",".mp4",".txt",".wav",".flac",".mp3",".ogg",".ttf",".otf",".json",
               ".fbx",".3ds",".stl",".ply",".dae",".tre",".mov",".webm",".avi",".csv"}
 
@@ -121,8 +136,14 @@ def scan(files,target,minor=None):
             if method in ("saveGame","write_text","write_bytes","saveWave","saveImage","screenshot"):
                 warn("check writable persistent save location")
             if method not in LOADERS:continue
-            values=list(node.args[:2 if method=="loadModel" else 1])
-            values.extend(k.value for k in node.keywords if k.arg in ("path","texture","file"))
+            positions,keywords=LOADERS[method]
+            values=[node.args[i] for i in positions if i<len(node.args)]
+            values.extend(k.value for k in node.keywords if k.arg in keywords)
+            if method=="loadAsync":
+                for k in node.keywords:
+                    if k.arg=="options" and isinstance(k.value,ast.Dict):
+                        values.extend(v for key,v in zip(k.value.keys,k.value.values)
+                                      if literal(key)=="texture")
             if method.startswith("read_") and isinstance(node.func,ast.Attribute):values.append(node.func.value)
             for arg in values:
                 ref=literal(arg)

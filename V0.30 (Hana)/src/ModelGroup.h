@@ -38,7 +38,6 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
         return p;
     }
     void recycle(Item& p){
-        listeners.erase(p.get());
         p->owner.reset();
         p->unload();
         if(seed && !seed->player && p.use_count()==1){
@@ -69,7 +68,7 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
         items.erase(items.begin()+j);
     }
     void unload() {
-        for (auto& p:items) p->unload();
+        for (auto& p:items) { p->owner.reset(); p->unload(); }
         items.clear();
         pool.clear(); seed.reset(); configure={}; against.reset();
         speed={};
@@ -120,19 +119,40 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
         for (size_t i=0;i<items.size();++i) if (touching(*items[i],other)) out.push_back(i);
         return out;
     }
-    void tick(double dt) {
-        if(suspended || !dt)return;
+    // Evaluate all rules against the same post-movement membership.
+    // Keep the scratch capacity between frames for large projectile pools.
+    std::vector<size_t> removals;
+    void collectRemovals() {
+        removals.clear();
         auto enemy=against.lock();
         auto other=target.lock();
         if (other && other->body) other->follow();
         else other.reset();
-        if (speed!=phys::Vec{}) translate(speed,local,dt);
-        items.erase(std::remove_if(items.begin(),items.end(),[&](Item& p){
-            if (!p->data.mesh) return true;
-            if(!p->body || (!(other && touching(*p,*other)) && !(enemy && enemy->collides(*p))))return false;
-            recycle(p);
-            return true;
-        }),items.end());
+        if(!enemy && !other)return;
+        for(size_t i=0;i<items.size();++i){
+            auto& p=items[i];
+            if(!p->body)continue;
+            if(other && touching(*p,*other)){removals.push_back(i);continue;}
+            if(enemy){
+                p->follow();
+                for(auto& candidate:enemy->items)if(candidate->body && touching(*candidate,*p)){
+                    removals.push_back(i);
+                    break;
+                }
+            }
+        }
+    }
+    void applyRemovals(){
+        if(removals.empty())return;
+        size_t next=0,write=removals.front();
+        for(size_t read=write;read<items.size();++read){
+            if(next<removals.size() && removals[next]==read){
+                recycle(items[read]);
+                ++next;
+            }else items[write++]=std::move(items[read]);
+        }
+        items.resize(write);
+        removals.clear();
     }
     void render() {
         requireGL();
@@ -147,8 +167,8 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
 
 // Weak ownership keeps rules from extending a group's lifetime.
 std::vector<std::weak_ptr<ModelGroup>> rules;
-void groupRule(ModelGroup& self,phys::Vec move,
-               Model* other,bool local) {
+void setGroupRule(ModelGroup& self,phys::Vec move,
+                  Model* other,bool local,std::weak_ptr<ModelGroup> against) {
     auto group=self.shared_from_this();
     finiteValues(move,"ModelGroup.rule()");
     if (other) {
@@ -160,6 +180,7 @@ void groupRule(ModelGroup& self,phys::Vec move,
     }
     group->speed=move;
     group->local=local;
+    group->against=against;
     group->target.reset();
     if (other) group->target=other->shared_from_this();
     rules.erase(std::remove_if(rules.begin(),rules.end(),[&](auto& w){
@@ -168,13 +189,28 @@ void groupRule(ModelGroup& self,phys::Vec move,
     }),rules.end());
     if (other || move!=phys::Vec{} || !group->against.expired()) rules.push_back(group);
 }
+void groupRule(ModelGroup& self,phys::Vec move,Model* other,bool local) {
+    setGroupRule(self,move,other,local,{});
+}
 void tickGroups(double dt) {
-    rules.erase(std::remove_if(rules.begin(),rules.end(),[&](auto& w){
-        auto g=w.lock();
-        if (!g) return true;
-        g->tick(dt);
-        return false;
-    }),rules.end());
+    if(!dt || rules.empty())return;
+    rules.erase(std::remove_if(rules.begin(),rules.end(),[](auto& w){return w.expired();}),rules.end());
+    for(auto& w:rules)if(auto g=w.lock();g && !g->suspended && g->speed!=phys::Vec{})
+        g->translate(g->speed,g->local,dt);
+    for(auto& w:rules)if(auto g=w.lock();g && !g->suspended)g->collectRemovals();
+    for(auto& w:rules)if(auto g=w.lock();g && !g->suspended)g->applyRemovals();
+}
+
+void removeModel(Model& self){
+    if(auto group=self.owner.lock()){
+        auto index=std::find_if(group->items.begin(),group->items.end(),[&](auto& p){return p.get()==&self;});
+        if(index!=group->items.end()){group->remove(int(index-group->items.begin()));return;}
+    }
+    self.unload();
+}
+void unloadForQuit(Model& model){
+    if(auto group=model.owner.lock())group->unload();
+    else model.unload();
 }
 
 using Triples=std::vector<phys::Vec>;
@@ -211,6 +247,7 @@ std::shared_ptr<ModelGroup> makeInstances(Model& m,const Triples& positions,cons
     for (size_t i=0;i<positions.size();++i) {
         instancePose(copy,i,positions,rotations,scales,colors);
         g->items.push_back(copyModel(m,copy));
+        g->items.back()->owner=g;
     }
     if (collision) g->addPhysics("static","auto",1,false,.5,0,false,{},{});
     return g;
@@ -228,8 +265,7 @@ void bindGroups(py::module_& m) {
         .def("collisionMask",[](ModelGroup& g,uint32_t bits){g.mask=bits;for(auto& p:g.items)p->physics().mask=bits;},py::arg("bits"))
         .def("removeOnCollision",[](ModelGroup& g,ModelGroup& other){
             if(&g==&other)throw py::value_error("Expected a different group.");
-            g.against=other.shared_from_this();
-            groupRule(g,g.speed,g.target.lock().get(),g.local);
+            setGroupRule(g,g.speed,g.target.lock().get(),g.local,other.shared_from_this());
         },py::arg("other"))
         .def("hits",[](ModelGroup& g,ModelGroup& other){
             Members out;

@@ -48,11 +48,16 @@ def _leave():
     for item in tuple(_timers):
         item.cancel()
     cleanup, _cleanup = _cleanup, None
-    if cleanup:
-        cleanup()
-    _elapsed = 0.0
-    _camera_shake.reset()
-    _cameraShake(0,0)
+    try:
+        if cleanup is not None:
+            cleanup()
+    finally:
+        # A cleanup callback can itself register timers, even before raising.
+        for item in tuple(_timers):
+            item.cancel()
+        _elapsed = 0.0
+        _camera_shake.reset()
+        _cameraShake(0,0)
 
 
 def setScene(factory):
@@ -163,20 +168,29 @@ def _projection(cam):
     return width/2,height/2,height*.5*cam.zoom()/_math.tan(_math.radians(cam.fov()/2))
 
 
+def _projection_origin(cam, shake):
+    x,y,z = cam.pos()
+    if shake:
+        dx,dy = _viewOffset()
+        x += dx
+        y += dy
+    return x,y,z
+
+
 @_method(Camera)
-def worldToScreen(self, position):
+def worldToScreen(self, position, *, shake=True):
     x,y,f = _projection(self)
-    diff = tuple(a-b for a,b in zip(position,self.pos(),strict=True))
+    diff = tuple(a-b for a,b in zip(position,_projection_origin(self, shake),strict=True))
     u,v,d = (sum(a*b for a,b in zip(axis,diff)) for axis in self.axes())
     return (x+u*f/d,y-v*f/d,d) if d>0 else None
 
 
 @_method(Camera)
-def screenToWorld(self, position, depth):
+def screenToWorld(self, position, depth, *, shake=True):
     x,y,f = _projection(self)
     a,b = position
     r,u,v = self.axes()
-    return tuple(c+depth*(i*(a-x)/f+j*(y-b)/f+k) for c,i,j,k in zip(self.pos(),r,u,v))
+    return tuple(c+depth*(i*(a-x)/f+j*(y-b)/f+k) for c,i,j,k in zip(_projection_origin(self, shake),r,u,v))
 
 
 @_method(Model)
@@ -345,12 +359,17 @@ def loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None):
 
 
 def _shutdown():
-    global _workers
-    _close_camera_inputs()
-    _leave()
-    if _workers is not None:
-        _workers.shutdown(wait=True,cancel_futures=True)
-        _workers = None
+    global _workers, _scene, _cleanup
+    try:
+        _leave()
+    finally:
+        _scene = _cleanup = None
+        try:
+            _close_camera_inputs()
+        finally:
+            workers, _workers = _workers, None
+            if workers is not None:
+                workers.shutdown(wait=True, cancel_futures=True)
 
 
 def loadSphere(texture="", pos=(0,0,0), radius=.5, segments=48, rings=24, *,
@@ -411,6 +430,15 @@ def _game_path(path):
     return path
 
 
+def _unique_game_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("TRE duplicate JSON save key: " + repr(key))
+        result[key] = value
+    return result
+
+
 def saveGame(path, data):
     """Atomically save JSON-serializable game data or UTF-8 text at path."""
     import json
@@ -420,6 +448,9 @@ def saveGame(path, data):
     if path.suffix.lower() == ".json":
         try:
             text = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
+            # Check the actual encoded names at every depth, including
+            # numeric, boolean and None keys converted to strings by JSON.
+            json.loads(text, object_pairs_hook=_unique_game_keys)
         except TypeError as error:
             raise _tre_error(error, "TRE-E001")
         except (ValueError, OverflowError) as error:
@@ -469,7 +500,8 @@ def loadGame(path):
             def finite_float(value):
                 number = float(value)
                 return number if _math.isfinite(number) else invalid_constant(value)
-            return json.load(stream, parse_constant=invalid_constant, parse_float=finite_float)
+            return json.load(stream, parse_constant=invalid_constant, parse_float=finite_float,
+                             object_pairs_hook=_unique_game_keys)
     except OSError as error:
         raise _tre_error(error, "TRE-E011")
     except (ValueError, UnicodeError) as error:

@@ -52,6 +52,8 @@ void bindRenderControls(py::module_& mod,py::class_<Model>& cls,py::class_<Camer
         auto vp=g_proj*matRotZView(c.roll)*matRotX(c.pitch)*matRotY(c.yaw);
         auto pose=m.data;
         for(int i=0;i<3;i++)pose.pos[i]-=c.pos[i];
+        pose.pos[0]-=cameraShake[0];
+        pose.pos[1]-=cameraShake[1];
         if(std::hypot(pose.pos[0],pose.pos[1],pose.pos[2])>pose.distanceLimit)return false;
         auto axes=pose.axes();
         Mat4 matrix;

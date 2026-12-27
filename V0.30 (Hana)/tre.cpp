@@ -2057,15 +2057,16 @@ std::unordered_set<Model*> linkedBodies;
 void verifyCameraLinks();
 struct ModelGroup;
 void forgetLight(Model&);
+void forgetContacts(Model*);
 class Model:public std::enable_shared_from_this<Model>{
 public:
     std::optional<ObjectLight> lamp;
     bool registered=false;
-    std::uint64_t queryOrder=0;
+    std::uint64_t queryOrder=0,bodyGeneration=0;
     std::weak_ptr<ModelGroup> owner;
     Model_set data;
     std::optional<Attachment> link;
-    void follow(unsigned depth=0,const Camera* camera=nullptr) {
+    void follow(unsigned depth=0,const Camera* camera=nullptr,const Attachment::Angles* aim=nullptr) {
         if (!link) return;
         if (depth>=64) throw py::value_error("TRE attachment chain exceeds 64 models.");
         phys::Transform pose;
@@ -2080,15 +2081,17 @@ public:
             pose=parent->data;
         }
         data.pos=offsetPoint(pose,link->distance,link->yaw,link->pitch);
-        if (link->mode==Attachment::Copy) data.rot=Attachment::compose(pose.rot,link->local);
+        if (link->mode==Attachment::Keep) return;
         if (link->mode==Attachment::Face) {
             phys::Transform frame;
             frame.pos=data.pos;
             frame.rot=link->lastFace;
             Attachment::face(frame,pose.pos);
             link->lastFace=frame.rot;
-            data.rot=Attachment::compose(frame.rot,link->local);
+            pose.rot=frame.rot;
         }
+        if(aim) link->local=Attachment::compose(pose.rot,*aim,true);
+        data.rot=Attachment::compose(pose.rot,link->local);
     }
     void orient(double x,double y,double z,bool relative=false) {
         auto apply=relative?addModelRotation:setModelRotation;
@@ -2104,6 +2107,14 @@ public:
         apply(local,x,y,z);
         link->local=local.rot;
         follow();
+    }
+    void trackLink() {
+        linkedBodies.insert(this);
+        body->follow=[](void* owner){
+            auto& self=*static_cast<Model*>(owner);
+            self.follow();
+            if(!self.link)self.body->follow=nullptr;
+        };
     }
     void attach(py::handle target,double d,double yaw,double pitch,const std::string& mode) {
         if (!data.mesh) throw std::runtime_error("TRE cannot attach an unloaded model.");
@@ -2130,7 +2141,7 @@ public:
             follow();
             if (next.mode==Attachment::Keep) data.rot=next.local;
         } catch (...) { link=old; throw; }
-        if (body) linkedBodies.insert(this);
+        if (body) trackLink();
     }
     float autoAspect=0;
     void refresh() {
@@ -2151,7 +2162,7 @@ public:
     std::unique_ptr<phys::Body> body;
     std::shared_ptr<anim::Rig> rig;
     std::unique_ptr<anim::Player> player;
-    bool autoSize=true,autoCenter=true;
+    bool autoSize=true,autoCenter=true,autoCollider=false;
     const anim::Rig& skeleton() const {
         if (!data.mesh) throw std::runtime_error("TRE cannot use an unloaded model. Call tre.loadModel() again after unload() or quit().");
         static const anim::Rig empty;
@@ -2186,7 +2197,9 @@ public:
         if (data.skin && data.skin->pending) player->upload=true;
         binding.reset();
         cpuOnly=false;
-        if (!body || (!autoSize && !autoCenter)) return;
+        if (!body || body->controller) return;
+        if (autoCollider) body->sphere=sphereMesh;
+        if (!autoSize && !autoCenter) return;
         auto box=bounds();
         if (autoSize) body->local.size=box.size;
         if (autoCenter) body->local.center=box.center;
@@ -2273,7 +2286,11 @@ public:
         return *body;
     }
     void removePhysics() {
-        if (body) { linkedBodies.erase(this); physicsWorld.detach(*body); }
+        if (body) {
+            forgetContacts(this);
+            linkedBodies.erase(this);
+            physicsWorld.detach(*body);
+        }
         body.reset();
     }
     void addPhysics(const std::string& kind,const std::string& collider,double mass,bool gravity,
@@ -2301,10 +2318,12 @@ public:
         next->queryOwner=this;next->queryOrder=queryOrder;
         (void)phys::Shape(*next);
         physicsWorld.attach(*next);
+        ++bodyGeneration;
+        autoCollider=collider=="auto";
         autoSize=!size;
         autoCenter=!offset;
         body=std::move(next);
-        if (link) linkedBodies.insert(this);
+        if (link) trackLink();
     }
 
     Model()=default;
@@ -2407,7 +2426,7 @@ void syncLinkedBodies() {
     for (auto i=linkedBodies.begin();i!=linkedBodies.end();) {
         (*i)->follow();
         if ((*i)->link) ++i;
-        else i=linkedBodies.erase(i);
+        else { (*i)->body->follow=nullptr; i=linkedBodies.erase(i); }
     }
 }
 void stepModels(double seconds) {
@@ -2916,6 +2935,7 @@ void engineInit(int width,int height,const std::string& title,bool resizable,
 
 //Frees the models and closes the window. Safe to call more than once
 void clearRayCache();
+void unloadForQuit(Model&);
 void engineQuit(){
     requireWindowView("quit()");
     clearResourceCache();
@@ -2956,7 +2976,7 @@ void engineQuit(){
     shadows={};
     sceneTarget.destroy();
     lightTarget.destroy();
-    for (auto& w: g_models) if (auto m=w.lock()) { m->registered=false; m->unload(); }
+    for (auto& w: g_models) if (auto m=w.lock()) { m->registered=false; unloadForQuit(*m); }
     resetGroups();
     lightSources.clear();lightLimit=16;lightCulling=true;
     g_models.clear();
@@ -3737,10 +3757,14 @@ NB_MODULE(tre,m){
     m.def("quit", []() {
         requireWindowView("quit()");
         auto module=py::module_::import_("tre");
-        module.attr("_shutdown")();
-        module.attr("_scene")=py::none();
-        cameraShake={};
-        frame.stopped=true; engineQuit();
+        auto finish=[](){
+            cameraShake={};
+            frame.stopped=true;
+            engineQuit();
+        };
+        try { module.attr("_shutdown")(); }
+        catch (...) { finish(); throw; }
+        finish();
     });
     m.def("stop", []() { requireWindowView("stop()"); frame.stopped = true; });
     m.def("running", []() { return g_glAlive && !frame.stopped; });
@@ -3861,10 +3885,10 @@ NB_MODULE(tre,m){
     using Pair=blue::Window::Pair;
     using Mode=blue::Window::Mode;
     m.def("resolution",[](){ requireGL(); return py::make_tuple(w_x,w_y); });
-    m.def("setResolution",[](){ setResolution(0,0); });
+    m.def("setResolution",[](){ windows::manualResolution(0,0); });
     m.def("setResolution",[](int width,int height){
         blue::Window::validate({width,height});
-        setResolution(width,height);
+        windows::manualResolution(width,height);
     },py::arg("width"),py::arg("height"));
     m.def("loadLighting",[](const std::string& file){
         configureLighting(blue::Lighting::read(file));
@@ -4109,6 +4133,7 @@ NB_MODULE(tre,m){
     //Camera
     //Camera: called with values it sets them (camera.pos(0,0,5)), called without values it returns the current ones (camera.pos())
     auto camera=py::class_<Camera>(m,"Camera");
+    m.def("_viewOffset",[](){ return cameraShake; });
     m.def("_cameraShake",[](double x,double y){ cameraShake={x,y}; });
     effects::bind(camera);
     camera.def("axes",[](Camera& cam){
@@ -4163,13 +4188,7 @@ NB_MODULE(tre,m){
     //Models
     auto modelClass=py::class_<Model>(m,"Model");
     bindGameplay(modelClass);
-    modelClass.def("remove",[](Model& self){
-        if(auto group=self.owner.lock()){
-            auto index=std::find_if(group->items.begin(),group->items.end(),[&](auto& p){return p.get()==&self;});
-            if(index!=group->items.end()){group->remove(int(index-group->items.begin()));return;}
-        }
-        self.unload();
-    });
+    modelClass.def("remove",&removeModel);
     bindStatic(m,modelClass);
     bindRenderControls(m,modelClass,camera);
     bindLights(modelClass);
@@ -4208,7 +4227,14 @@ NB_MODULE(tre,m){
     },py::arg("radius")=py::none(),py::arg("segments")=py::none(),py::arg("rings")=py::none(),
        py::arg("latitude")=py::none(),py::arg("longitude")=py::none(),
        py::arg("smoothNormals")=py::none(),py::arg("inside")=py::none());
-    modelClass.def("_face",[](Model& model,V3 target){model.follow();Attachment::face(model.data,finiteValues(target));});
+    modelClass.def("_face",[](Model& model,V3 target){
+        model.follow();
+        if(finiteValues(target)==model.data.pos)return;
+        Attachment::face(model.data,target);
+        if(!model.link)return;
+        if(model.link->mode==Attachment::Keep)model.link->local=model.data.rot;
+        else model.follow(0,nullptr,&model.data.rot);
+    });
     modelClass.def("group",[](Model& model){
         requireCopySource(model);
         auto group=std::make_shared<ModelGroup>();
@@ -4230,6 +4256,7 @@ NB_MODULE(tre,m){
             if (!count) return g;
             auto first=cloneModel(model,pos,rotation,scale,color);
             g->items=repeatModel(*first,count,step,local,first->data.pos);
+            for(auto& p:g->items)p->owner=g;
             return g;
         },py::kw_only(),py::arg("count"),py::arg("step")=phys::Vec{},py::arg("pos")=py::none(),
           py::arg("rotation")=py::none(),py::arg("scale").none()=py::none(),py::arg("color")=py::none(),
@@ -4241,7 +4268,7 @@ NB_MODULE(tre,m){
              py::arg("local")=true,py::arg("start")=py::none())
         .def("attachTo",&Model::attach,py::arg("target"),py::arg("distance")=0.,
              py::arg("yaw")=0.,py::arg("pitch")=0.,py::arg("rotation")="copy")
-        .def("detach",[](Model& m){ m.follow(); m.link.reset(); linkedBodies.erase(&m); })
+        .def("detach",[](Model& m){ m.follow(); m.link.reset(); if(m.body)m.body->follow=nullptr; linkedBodies.erase(&m); })
         .def("isAttached",[](Model& m){ m.follow(); return bool(m.link); })
         .def("attachmentRotation",[](Model& m,const std::string& mode){
             if (!m.link) throw std::runtime_error("TRE call attachTo() first.");
@@ -4448,7 +4475,7 @@ NB_MODULE(tre,m){
         },py::arg("positions"),py::arg("rotations")=py::none(),
            py::arg("scales")=py::none(),py::arg("colors")=py::none(),py::kw_only(),py::arg("collision")=false)
         .def("render",&Model::render)
-        .def("unload",&Model::unload);
+        .def("unload",&removeModel);
 
     bindGroups(m);
     m.def("loadModel",&engineLoadModel,

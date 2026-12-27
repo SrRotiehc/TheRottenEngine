@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/hana-portable.yml'
       - 'V0.30 (Hana)/tools/manylinux.sh'
+      - 'V0.30 (Hana)/tre.cpp'
+      - 'V0.30 (Hana)/src/**'
 permissions:
   contents: read
 jobs:

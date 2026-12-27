@@ -8,10 +8,9 @@ static Members nearby(V3 center,V3 size,bool sphere,uint32_t mask) {
     t.pos=finiteValues(center,"overlap");
     for(double x:size) if(!(x>0 && std::isfinite(x))) throw py::value_error("Expected positive dimensions.");
     phys::Body probe(t,{{},size},phys::Type::Static,sphere,1,false,0,0,true);
-    probe.layer=~0u;
     probe.mask=mask;
     Members hits;
-    for(auto& w:g_models) if(auto m=w.lock();m && m->body && probe.touches(*m->body)) hits.push_back(m);
+    for(auto& w:g_models) if(auto m=w.lock();m && m->body && probe.touches(*m->body,true)) hits.push_back(m);
     return hits;
 }
 
@@ -123,15 +122,17 @@ static void bindQueries(py::module_& m) {
 // A listener pays for contact tracking only once it has polled an event.
 struct ContactLog {
     std::weak_ptr<Model> owner;
-    std::vector<std::weak_ptr<Model>> contacts;
-    std::array<std::vector<std::weak_ptr<Model>>,3> changes;
+    struct Contact { std::weak_ptr<Model> model; std::uint64_t generation; };
+    std::vector<Contact> contacts;
+    std::array<std::vector<Contact>,3> changes;
     void sample(Model& model) {
         for(auto& list:changes)list.clear();
-        std::vector<std::weak_ptr<Model>> now;
+        std::vector<Contact> now;
         for(auto& w:g_models) if(auto p=w.lock();p && p->body && model.physics().touches(*p->body)){
-            auto it=std::find_if(contacts.begin(),contacts.end(),[&](auto& old){return old.lock()==p;});
-            changes[it==contacts.end()?0:1].push_back(p);
-            now.push_back(p);
+            auto it=std::find_if(contacts.begin(),contacts.end(),[&](auto& old){return old.generation==p->bodyGeneration && old.model.lock()==p;});
+            Contact current{p,p->bodyGeneration};
+            changes[it==contacts.end()?0:1].push_back(current);
+            now.push_back(current);
             if(it!=contacts.end())contacts.erase(it);
         }
         changes[2]=std::move(contacts);
@@ -139,7 +140,9 @@ struct ContactLog {
     }
 };
 std::unordered_map<Model*,ContactLog> listeners;
+void forgetContacts(Model* model){ listeners.erase(model); }
 void sampleContacts(){
+    if(!listeners.empty())syncLinkedBodies();
     for(auto it=listeners.begin();it!=listeners.end();){
         if(auto p=it->second.owner.lock();p && p->body){
             it->second.sample(*p);
@@ -159,7 +162,9 @@ void bindGameplay(py::class_<Model>& cls){
             log.sample(self);
         }
         Members out;
-        for(auto& w:log.changes[k])if(auto p=w.lock())out.push_back(p);
+        for(auto& event:log.changes[k])if(auto p=event.model.lock()){
+            if(k==2 || (p->body && event.generation==p->bodyGeneration))out.push_back(p);
+        }
         log.changes[k].clear();
         return out;
     });

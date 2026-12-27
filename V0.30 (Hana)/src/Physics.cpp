@@ -94,8 +94,8 @@ bool sphereBox(const Shape& a,const Shape& b,Contact& c) {
     return true;
 }
 #include "Collision.inl"
-bool contact(const Shape& a,const Shape& b,Contact& c) {
-    if(!allowed(*a.body,*b.body))return false;
+bool contact(const Shape& a,const Shape& b,Contact& c,bool query=false) {
+    if(query ? !(a.body->mask & b.body->layer) : !allowed(*a.body,*b.body))return false;
     ++collisionChecks;
     if (!overlaps(a,b)) return false;
     if(a.body->capsule || b.body->capsule){
@@ -120,7 +120,7 @@ bool contact(const Shape& a,const Shape& b,Contact& c) {
 // and treats each collider as a uniform solid centered on its own bounds.
 Vec inverseInertia(const Shape& s,Vec moment) {
     const Body& b=*s.body;
-    if (!b.inverseMass || b.rotationLocked) return {};
+    if (!b.solverMassInv() || b.rotationLocked) return {};
     if (b.sphere) {
         double r=s.extent[0];
         return moment*((b.planar?2.:2.5)*b.inverseMass/(r*r));
@@ -188,14 +188,15 @@ bool supportFace(const Shape& s,const Shape& floor,Vec n) {
 bool resolve(Shape& a,Shape& b,const Contact& c) {
     auto& x=*a.body;
     auto& y=*b.body;
-    double sum=x.inverseMass+y.inverseMass;
+    const double mx=x.solverMassInv(),my=y.solverMassInv(),sum=mx+my;
+    if (!sum) return false;
     Vec n=c.normal;
     // Steep faces act like walls for an upright controller. Resolve the
     // penetration horizontally so forward input cannot propel it uphill.
     double depth=c.depth;
     double horizontal=std::hypot(n[0],n[2]);
-    if(horizontal>1e-5 && ((x.controller && !y.inverseMass && n[1]<0 && -n[1]<x.slopeCos) ||
-                           (y.controller && !x.inverseMass && n[1]>0 && n[1]<y.slopeCos))){
+    if(horizontal>1e-5 && ((x.controller && mx && !my && n[1]<0 && -n[1]<x.slopeCos) ||
+                           (y.controller && my && !mx && n[1]>0 && n[1]<y.slopeCos))){
         n={n[0]/horizontal,0,n[2]/horizontal};
         depth/=horizontal;
     }
@@ -206,12 +207,12 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
     const bool overlap=c.depth>1e-10;
     if (overlap) {
         auto offset=n*(depth/sum);
-        move(a,offset*(-x.inverseMass));
-        move(b,offset*y.inverseMass);
+        move(a,offset*(-mx));
+        move(b,offset*my);
     }
     // Keep the linear path cheap for characters and legacy box scenes.
-    if (x.rotationLocked && y.rotationLocked) {
-        Vec relative=y.velocity-x.velocity;
+    if ((x.rotationLocked || x.frozen) && (y.rotationLocked || y.frozen)) {
+        Vec relative=y.solverVelocity()-x.solverVelocity();
         double speed=dot(relative,n);
         if (speed>=-1e-10) return overlap;
         double bounce=speed<-.3 ? std::max(x.restitution,y.restitution) : 0;
@@ -221,8 +222,8 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
         Vec change=n*impulse;
         if (slip>1e-12)
             change=change-tangent*std::min(1/sum,std::sqrt(x.friction*y.friction)*impulse/slip);
-        x.velocity=x.velocity-change*x.inverseMass;
-        y.velocity=y.velocity+change*y.inverseMass;
+        x.velocity=x.velocity-change*mx;
+        y.velocity=y.velocity+change*my;
         return true;
     }
     Vec ra{},rb{};
@@ -233,8 +234,8 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
         rb=n*(-b.extent[0]);
         ra=(b.center-a.center)+rb;
     } else {
-        if (y.type==Type::Static && supportFace(a,b,n)) return true;
-        if (x.type==Type::Static && supportFace(b,a,n*(-1))) return true;
+        if ((y.type==Type::Static || y.frozen) && supportFace(a,b,n)) return true;
+        if ((x.type==Type::Static || x.frozen) && supportFace(b,a,n*(-1))) return true;
         Vec pa=boxPoint(a,b,n), pb=boxPoint(b,a,n*(-1));
         // Favor a vertex over a face, including when a corner hits a floor.
         auto face=[&](const Shape& s) {
@@ -247,7 +248,8 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
         rb=point-b.center;
     }
     auto relative=[&]() {
-        return (y.velocity+cross(y.spin,rb))-(x.velocity+cross(x.spin,ra));
+        return (y.frozen ? Vec{} : y.velocity+cross(y.spin,rb))
+              -(x.frozen ? Vec{} : x.velocity+cross(x.spin,ra));
     };
     // A unit impulse changes both center velocity and velocity at the contact.
     auto apply=[&](Vec dir,double target,double limit) {
@@ -255,8 +257,8 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
         Vec wa=inverseInertia(a,ma), wb=inverseInertia(b,mb);
         double effective=sum+dot(ma,wa)+dot(mb,wb);
         double amount=std::min(target/effective,limit);
-        x.velocity=x.velocity-dir*(amount*x.inverseMass);
-        y.velocity=y.velocity+dir*(amount*y.inverseMass);
+        x.velocity=x.velocity-dir*(amount*mx);
+        y.velocity=y.velocity+dir*(amount*my);
         x.spin=x.spin-wa*amount;
         y.spin=y.spin+wb*amount;
         return amount;
@@ -419,10 +421,10 @@ Shape::Shape(Body& b):body(&b),center(checked(b.transform.pos)),extent{} {
     checked(center);
     checked(extent);
 }
-bool Body::touches(Body& other) {
+bool Body::touches(Body& other,bool query) {
     if (&other==this || !collision || !other.collision) return false;
     Contact c;
-    return contact(Shape(*this),Shape(other),c);
+    return contact(Shape(*this),Shape(other),c,query);
 }
 void World::attach(Body& b) {
     b.slot=bodies.size();
@@ -588,7 +590,7 @@ bool World::grounded(Body& b) const {
     for (Body* p:bodies) {
         if (p==&b || !p->collision || p->sensor) continue;
         Contact c;
-        if (contact(a,Shape(*p),c) && dot(c.normal,down)>=b.slopeCos && dot(b.velocity-p->velocity,c.normal)>=-eps)
+        if (contact(a,Shape(*p),c) && dot(c.normal,down)>=b.slopeCos && dot(b.solverVelocity()-p->solverVelocity(),c.normal)>=-eps)
             return true;
     }
     return false;
@@ -600,9 +602,10 @@ Shape World::shapeOf(Body& b) {
     if(it!=fixed.end()){
         auto& old=it->second;
         if(old.pose.pos==t.pos && old.pose.rot==t.rot && old.pose.scale==t.scale &&
-           old.local.size==b.local.size && old.local.center==b.local.center)return old.shape;
+           old.local.size==b.local.size && old.local.center==b.local.center &&
+           old.sphere==b.sphere && old.capsule==b.capsule)return old.shape;
     }
-    return fixed.insert_or_assign(&b,Cached{t,b.local,Shape(b)}).first->second.shape;
+    return fixed.insert_or_assign(&b,Cached{t,b.local,Shape(b),b.sphere,b.capsule}).first->second.shape;
 }
 // Upright characters use Y as the vertical axis. Never climb a wall
 // whose top or clearance is outside the step budget.
@@ -659,9 +662,10 @@ void World::tick(double dt) {
     shapes.clear();
     shapes.reserve(bodies.size());
     double speed=0, width=INFINITY;
+    bool linked=false;
     for (auto* b:bodies) {
-        if(b->frozen)continue;
-        if(b->controller){
+        if (b->follow) linked=true;
+        if(!b->frozen && b->controller){
             Vec delta=b->wish-Vec{b->velocity[0],0,b->velocity[2]};
             double change=(b->wish==Vec{}?b->brake:b->accel)*dt;
             double n=length(delta);
@@ -672,7 +676,7 @@ void World::tick(double dt) {
         }
         shapes.push_back(shapeOf(*b));
         const auto& s=shapes.back();
-        if (b->type==Type::Static || b->sensor || !b->collision) continue;
+        if (b->frozen || b->type==Type::Static || b->sensor || !b->collision) continue;
         // A body can start at rest and cross a thin surface within one
         // tick. Bound each substep by both endpoint speeds of free motion.
         Vec end=b->type==Type::Dynamic && b->airDrag>0
@@ -684,14 +688,14 @@ void World::tick(double dt) {
     }
     // Bound the extra cost of fast objects. Extremely fast shots can still tunnel.
     int parts=static_cast<int>(std::clamp(std::ceil(speed*dt/std::max(width,eps)),1.,16.));
-    for (int i=0;i<parts;++i) solve(dt/parts);
+    for (int i=0;i<parts;++i) solve(dt/parts,linked);
 }
-void World::solve(double dt) {
+void World::solve(double dt,bool linked) {
     Shape* dynamic=nullptr;
     std::size_t dynamicCount=0;
     for(auto& shape:shapes) {
         auto& b=*shape.body;
-        if (b.type==Type::Static) continue;
+        if (b.frozen || b.type==Type::Static || b.follow) continue;
         if (b.inverseMass>0 && b.collision && !b.sensor) {
             dynamic=&shape;
             ++dynamicCount;
@@ -709,6 +713,15 @@ void World::solve(double dt) {
         b.transform.pos=checked(b.transform.pos+motion);
         shape.center=shape.center+motion;
         if (b.spin!=Vec{}) integrateSpin(shape,dt);
+    }
+    // A solid attachment must follow its parent before the broad phase,
+    // even when the parent appears later in the sorted shape array.
+    if (linked) for (auto& shape:shapes) {
+        Body& b=*shape.body;
+        if (b.follow && !b.frozen) {
+            b.follow(b.queryOwner);
+            shape=shapeOf(b);
+        }
     }
     if (!dynamicCount || shapes.size()<2) return;
     // For large fixed scenes with one moving actor, narrow the sweep to
@@ -745,13 +758,13 @@ void World::solve(double dt) {
     nextDynamic.back()=shapes.size();
     for (std::size_t i=shapes.size();i--;) {
         const auto& b=*shapes[i].body;
-        nextDynamic[i]=b.inverseMass && b.collision && !b.sensor ? i : nextDynamic[i+1];
+        nextDynamic[i]=b.solverMassInv() && b.collision && !b.sensor ? i : nextDynamic[i+1];
     }
     pairs.clear();
     for (std::size_t i=0;i<shapes.size();++i) {
         auto& a=shapes[i];
         if (!a.body->collision || a.body->sensor) continue;
-        auto next=[&](std::size_t j) { return a.body->inverseMass ? j : nextDynamic[j]; };
+        auto next=[&](std::size_t j) { return a.body->solverMassInv() ? j : nextDynamic[j]; };
         for (std::size_t j=next(i+1);j<shapes.size();j=next(j+1)) {
             auto& b=shapes[j];
             if (left(b)>a.center[0]+a.extent[0]+eps) break;
