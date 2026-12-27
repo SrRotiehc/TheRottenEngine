@@ -31,7 +31,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 
 | Call | Behavior |
 | --- | --- |
-| <a name="tre-loadasync"></a>`tre.loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None)` | Queue CPU decoding for image, model, font or sound. Start the window first. Supply extra loader arguments in the options dictionary. |
+| <a name="tre-loadasync"></a>`tre.loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None)` | Queue CPU decoding for image, model, font or sound on desktop. Start the window first. Supply extra loader arguments in the options dictionary. Browser build rejects OS-thread loading; load synchronously between frames. |
 | <a name="assettask-ready"></a>`AssetTask.ready()` | Check completion without waiting. Failed tasks are also ready. |
 | <a name="assettask-result"></a>`AssetTask.result()` | Wait if needed and finalize loading on the window thread. Images produce a Hud. Repeated calls return the same object. Decoder errors surface here. |
 | <a name="tre-cachestats"></a>`tre.cacheStats()` | Read CPU cache hits and misses. Keys include path, modification time and variant. |
@@ -350,7 +350,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 | <a name="tre-windowvisible"></a>`tre.windowVisible()` | Return SDL logical shown/hidden flag for current window. |
 | <a name="tre-muxmedia"></a>`tre.muxMedia(video, audio, destination, *, fit="video", overwrite=False, timeout=120)` | Combine first visual stream and first audio stream of explicitly supplied local files. Align starts, fit video duration by padding/trimming audio or fit="shortest", output MP4/MOV/MKV/WebM reencoded, optional local FFmpeg/FFprobe, atomic and no overwrite by default. |
 | <a name="tre-raycastbatch"></a>`tre.raycastBatch(rays, mask=0xffffffff)` | Up to 65,536 ordered ray specs (origin,direction,distance) or (origin,direction,distance,mask), validate whole input before querying. One world/BVH refresh, identical nearest-hit Model/distance/position or None per ray. Per-ray mask overrides default. |
-| <a name="tre-extractproject"></a>`tre.extractProject(path, destination)` | Verify every member/digest of a local .tre v1 and persist to a new destination directory atomically without overwriting. Returns absolute path. Existing target or unsupported atomic no-clobber filesystem rejects; never runs project code. Linux/Windows implementation. |
+| <a name="tre-extractproject"></a>`tre.extractProject(path, destination)` | Verify every member/digest of a local .tre v1 and persist to a new destination directory atomically without overwriting. Returns absolute path. Existing target or unsupported atomic no-clobber filesystem rejects; never runs project code. Linux/Windows native implementation; single-threaded browser virtual filesystem also supports no-overwrite publication. Browser persistence needs the exported save mount and synchronization. |
 
 ## Alphabetical index
 

@@ -319,6 +319,9 @@ class AssetTask:
 
 def loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None):
     global _workers
+    import sys
+    if sys.platform == "emscripten":
+        raise _tre_error(RuntimeError("TRE WebGL loadAsync() cannot start OS threads; load assets synchronously between frames."), "TRE-E003")
     import os
     from concurrent.futures import ThreadPoolExecutor
     options=dict(options or {})
@@ -1831,7 +1834,16 @@ def _publish_project_directory(staging, destination):
     # can overwrite an existing empty directory during a race.
     import os
     import sys
-    if os.name == "nt":
+    if sys.platform == "emscripten":
+        # The supported Pyodide runtime has one Python thread. This check and
+        # rename execute synchronously without yielding to browser callbacks.
+        # The virtual filesystem publishes the verified directory in one step.
+        # IndexedDB durability still requires a subsequent browser sync; it is
+        # not a native disk transaction and concurrent tabs are not supported.
+        if os.path.lexists(destination):
+            raise FileExistsError(str(destination))
+        os.rename(staging, destination)
+    elif os.name == "nt":
         os.rename(staging, destination)  # Windows refuses existing targets
     elif sys.platform.startswith("linux"):
         import errno
@@ -1859,8 +1871,6 @@ def _publish_project_directory(staging, destination):
 def extractProject(path, destination):
     """Verify and persist a .tre project in a new directory; never run its code."""
     import sys
-    if sys.platform == "emscripten":
-        raise _tre_error(RuntimeError("TRE WebGL cannot atomically extractProject() into a persistent directory; use openProject() for verified temporary files."), "TRE-E003")
     if sys.platform == "android":
         raise _tre_error(RuntimeError("TRE Android persistent project extraction is not available; use openProject() for verified temporary extraction."), "TRE-E003")
     import shutil

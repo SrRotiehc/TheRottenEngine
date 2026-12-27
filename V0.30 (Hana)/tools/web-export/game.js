@@ -1,8 +1,10 @@
-import {loadPyodide} from "./runtime/pyodide.mjs";
-const canvas=document.querySelector("#canvas"),status=document.querySelector("#status"),start=document.querySelector("#start");
-let py,stopped=false,frames=0;
+const canvas=document.querySelector("#canvas"),status=document.querySelector("#status");
+const storage=document.querySelector("#storage"),start=document.querySelector("#start"),stop=document.querySelector("#stop");
+let py,stopped=false,frames=0,raf=0,persistent=false,savePath="",syncInFlight=null,syncTimer=0;
+
 async function verified(path,expected){
-    if(!expected || typeof expected.size!=="number" || typeof expected.sha256!=="string")
+    if(!expected || !Number.isSafeInteger(expected.size) || expected.size<0 ||
+       typeof expected.sha256!=="string" || !/^[a-f0-9]{64}$/.test(expected.sha256))
         throw Error("Incomplete export manifest");
     const res=await fetch(path);
     if(!res.ok)throw Error("Cannot fetch "+path);
@@ -13,12 +15,60 @@ async function verified(path,expected){
     if(hex!==expected.sha256)throw Error("SHA-256 mismatch: "+path);
     return bytes;
 }
-function terminate(error){
+function syncFS(populate){
+    return new Promise((resolve,reject)=>py.FS.syncfs(populate,err=>err?reject(err):resolve()));
+}
+async function setupSaves(config){
+    const id=config.save_id ?? config.files["project.tre"].sha256;
+    if(typeof id!=="string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id))throw Error("Invalid save namespace");
+    savePath="/tre-saves/"+id;
+    py.FS.mkdirTree(savePath);
+    let mounted=false;
+    try{
+        const fs=py.FS.filesystems.IDBFS;
+        if(!fs || !globalThis.indexedDB)throw Error("IndexedDB is unavailable");
+        py.FS.mount(fs,{},savePath);
+        mounted=true;
+        await syncFS(true);
+        persistent=true;
+        storage.textContent="Persistent saves enabled (browser storage).";
+        document.body.dataset.storage="persistent";
+    }catch(err){
+        if(mounted){try{py.FS.unmount(savePath)}catch(unmountError){throw unmountError}}
+        storage.textContent="Temporary saves only: "+String(err);
+        document.body.dataset.storage="temporary";
+    }
+    py.globals.set("_tre_web_save_path",savePath);
+    py.globals.set("_tre_web_save_persistent",persistent?"1":"0");
+}
+function flushSaves(){
+    if(!persistent || !py)return Promise.resolve(false);
+    if(syncInFlight)return syncInFlight;
+    syncInFlight=syncFS(false).then(()=>{
+        storage.textContent="Browser saves synchronized.";
+        document.body.dataset.storage="synchronized";
+        return true;
+    }).catch(err=>{
+        storage.textContent="Save synchronization failed: "+String(err);
+        document.body.dataset.storage="error";
+        return false;
+    }).finally(()=>{syncInFlight=null});
+    return syncInFlight;
+}
+async function terminate(error){
     if(stopped)return;
     stopped=true;
-    if(py){try{py.runPython("_web_finish()")}catch(err){console.error(err)}}
+    stop.disabled=true;
+    cancelAnimationFrame(raf);
+    clearInterval(syncTimer);
+    if(py){
+        try{py.runPython("if '_web_finish' in globals(): _web_finish()")}
+        catch(err){error??=err;console.error(err)}
+    }
+    if(syncInFlight)await syncInFlight;
+    if(persistent)await flushSaves();
     document.body.dataset.result=error?"fail":"stopped";
-    status.textContent=error?String(error):"Game ended.";
+    status.textContent=error?String(error):"Game ended. Reload to play again.";
 }
 function draw(){
     if(stopped)return;
@@ -26,31 +76,40 @@ function draw(){
         const active=py.runPython("_web_frame()");
         frames++;
         document.body.dataset.frames=String(frames);
-        if(active===false){terminate();return}
-        requestAnimationFrame(draw);
-    }catch(err){terminate(err)}
+        if(active===false){void terminate();return}
+        raf=requestAnimationFrame(draw);
+    }catch(err){void terminate(err)}
 }
+stop.addEventListener("click",()=>void terminate());
+canvas.addEventListener("pointerdown",()=>canvas.focus());
+document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="hidden")void flushSaves();
+});
+addEventListener("pagehide",()=>{if(!stopped)void flushSaves()});
 start.addEventListener("click",async()=>{
     start.disabled=true;
     status.textContent="Loading local Python/WASM runtime…";
     try{
-        const config=await (await fetch("./export.json")).json();
+        if(!globalThis.crypto?.subtle)throw Error("Serve this export through HTTPS or localhost HTTP.");
+        const response=await fetch("./export.json");
+        if(!response.ok)throw Error("Cannot fetch export.json");
+        const config=await response.json();
         if(config.format!=="TRE-web-export" || config.version!==1 || config.abi!=="pyemscripten_2026_0_wasm32")
             throw Error("Unsupported TRE web export");
         const [wheel,project,api]=await Promise.all(["tre-web.whl","project.tre","project_api.py"].map(name=>verified(name,config.files[name])));
+        const {loadPyodide}=await import("./runtime/pyodide.mjs");
         py=await loadPyodide({indexURL:"./runtime/"});
         py.canvas.setCanvas3D(canvas);
         py.unpackArchive(wheel,"whl",{extractDir:"/lib/python3.14/site-packages"});
         py.FS.writeFile("/tmp/web-project.tre",project);
         py.FS.writeFile("/tmp/web-project-api.py",api);
-        // No user path is interpolated in executable text. The trusted TRE
-        // archive helper validates all byte counts/digests before running entry.
+        await setupSaves(config);
+        // The official project helper validates every member before running.
         py.runPython(`
 import os,sys,runpy
-_web_api=runpy.run_path("/tmp/web-project-api.py")
-_web_project=_web_api["openProject"]("/tmp/web-project.tre")
-os.chdir(_web_project.root)
-sys.path.insert(0,_web_project.root)
+os.environ["TRE_WEB_SAVE_DIR"]=_tre_web_save_path
+os.environ["TRE_WEB_SAVE_PERSISTENT"]=_tre_web_save_persistent
+_web_project=None
 _web_namespace=None
 def _web_finish():
     global _web_project
@@ -59,14 +118,18 @@ def _web_finish():
             _web_namespace["close"]()
     finally:
         try:
-            import tre
-            tre.quit()
+            if "tre" in sys.modules:
+                sys.modules["tre"].quit()
         finally:
             os.chdir("/")
             if _web_project is not None:
                 if _web_project.root in sys.path: sys.path.remove(_web_project.root)
                 _web_project.close()
                 _web_project=None
+_web_api=runpy.run_path("/tmp/web-project-api.py")
+_web_project=_web_api["openProject"]("/tmp/web-project.tre")
+os.chdir(_web_project.root)
+sys.path.insert(0,_web_project.root)
 _web_namespace=runpy.run_path(_web_project.entry,run_name="__tre_web_game__")
 _web_callback=_web_namespace.get("frame")
 if not callable(_web_callback):
@@ -77,7 +140,9 @@ def _web_frame():
 `);
         canvas.focus();
         status.textContent="Running";
+        stop.disabled=false;
         document.body.dataset.result="running";
-        requestAnimationFrame(draw);
-    }catch(err){terminate(err)}
+        if(persistent)syncTimer=setInterval(()=>void flushSaves(),2000);
+        raf=requestAnimationFrame(draw);
+    }catch(err){void terminate(err)}
 },{once:true});

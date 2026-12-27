@@ -44,6 +44,50 @@ invalidated camera handle and raycastBatch parity. The exported verified .tre
 ran 48 frames; the PNG pixel remained (30,200,255) and the yellow cube moved
 from screen centroid x=160.5 to 208.15 with D pressed. Latest experimental wheel
 SHA-256: `43d8feab6cb82044a51e7cc11c81062661223e8736a71e5d69210043f944aae8`.
-Persistent atomic extractProject and FFmpeg muxMedia are explicitly unsupported
-in WebAssembly; openProject remains supported for temporary verified members.
+FFmpeg muxMedia remains explicitly unsupported in WebAssembly. The browser
+virtual-filesystem extraction and persistence behavior is described below.
 The browser build retains a limited rendering/input subset, not desktop parity.
+
+
+### Browser storage and controls
+
+The exporter mounts an IndexedDB-backed virtual directory for save files before
+entry initialization. Use the existing saveGame/loadGame APIs with
+os.environ["TRE_WEB_SAVE_DIR"] as the directory. For example:
+
+    import os
+    from pathlib import Path
+    save = Path(os.environ["TRE_WEB_SAVE_DIR"]) / "state.json"
+    be.saveGame(str(save), {"score": 10})
+
+If TRE_WEB_SAVE_PERSISTENT is "0", storage permission or IndexedDB failed:
+the game can still use temporary files, but they will not survive reload.
+The export displays this state. While running it synchronizes every two
+seconds, on hidden-page events (best effort), and after graceful Stop or a
+frame() returning False. Wait for the synchronized status before closing the
+page; a sudden tab/process exit is not a guaranteed disk commit. The browser
+may clear/evict origin storage. Use one active tab per save namespace.
+
+The default save namespace is the SHA-256 of the project archive. To keep
+progress across game revisions, pass --save-id my-game (1..64 ASCII alphanumeric,
+underscore or hyphen) when exporting each revision and serve from the same
+origin. It is isolated by namespace, not a substitute for user accounts.
+extractProject() now safely publishes a verified directory without overwriting
+in the current single-threaded browser virtual filesystem; use the mounted
+save directory if it should persist after synchronization. This is not a
+native host filesystem transaction. openProject() remains temporary.
+
+Stop game shuts down the engine and closes the verified temporary project;
+reload to play again. Pointer press focuses the canvas; the responsive canvas
+retains its aspect and does not scroll during touch gestures. Native SDL touch
+points and keyboard were verified in Chromium. loadAsync() explicitly rejects
+browser OS-thread use; load synchronously between frames. Native desktop loops
+that block the browser event loop still require a cooperative frame() entry.
+
+Regression fixture: copy tests/lifecycle_entry.py to a clean project's main.py
+and copy demo/assets/marker.png into assets/marker.png. Export with the current
+WASM wheel and a stable --save-id, serve it locally; run
+tests/browser_lifecycle.cjs with TRE_WEB_TEST_RUNTIME set to a directory
+containing playwright and @sparticuz/chromium in node_modules. It tests
+keyboard, native SDL touch coordinates, verified extraction no-overwrite, save
+reload and Stop using a fresh browser context.
