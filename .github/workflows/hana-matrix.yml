@@ -55,11 +55,22 @@ jobs:
       - name: Native Wayland and XWayland
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)" WAYLAND_DISPLAY=hana
-          weston --backend=headless-backend.so --socket=hana --idle-time=0 --xwayland --log="$RUNNER_TEMP/weston.log" &
+          # Give SDL 2.0.20 on Jammy a keyboard and pointer seat to match a desktop.
+          backend=headless-backend.so
+          if [[ "${{ matrix.os }}" = ubuntu-22.04 ]]; then
+            backend=x11-backend.so
+            export DISPLAY=:91
+            Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp &
+            for n in {1..30}; do test -S /tmp/.X11-unix/X91 && break; sleep 0.5; done
+          fi
+          weston --backend="$backend" --socket=hana --idle-time=0 --xwayland --log="$RUNNER_TEMP/weston.log" &
           pid=$!
           trap 'cat "$RUNNER_TEMP/weston.log"; kill "$pid" || true' EXIT
           for n in {1..60}; do test -S "$XDG_RUNTIME_DIR/hana" && break; sleep 0.5; done
-          python3 -ISBu tests/compatibility.py --engine "$ENGINE" --driver wayland --no-audio
+          python3 -ISBu tests/compatibility.py --engine "$ENGINE" --driver wayland --no-audio || {
+            gdb --batch -ex run -ex bt --args python3 -ISBu tests/compatibility.py --engine "$ENGINE" --driver wayland --no-audio
+            exit 1
+          }
           export DISPLAY=$(grep -ioE 'display :[0-9]+' "$RUNNER_TEMP/weston.log" | tail -1 | cut -d' ' -f2)
           test -n "$DISPLAY"
           python3 -ISBu tests/compatibility.py --engine "$ENGINE" --driver x11 --no-audio
