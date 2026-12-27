@@ -22,7 +22,19 @@ if sys.platform=="android":
         (source/"main.py").write_text("raise RuntimeError('never run this code')")
         (source/"asset.txt").write_text("checked")
         arc=Path(root)/"check.tre"
-        tre.packProject(source,arc)
+        import errno
+        unsupported={errno.ENOSYS,errno.EINVAL,errno.EOPNOTSUPP,errno.EPERM,errno.EACCES}
+        atomic=True
+        try:tre.packProject(source,arc)
+        except OSError as error:
+            # Old Android kernels and storage policies cannot be made atomic
+            # by a check-then-rename fallback. Verify failed publication and
+            # cleanup, then continue with explicit overwrite on a fresh path.
+            assert error.tre_code=="TRE-E011" and error.errno in unsupported,error
+            assert not arc.exists() and not list(Path(root).glob(".tre-project-*"))
+            atomic=False
+            _tre_log("TRE_ANDROID_ATOMIC_NOCLOBBER_UNAVAILABLE "+str(error.errno))
+            tre.packProject(source,arc,overwrite=True)
         original=arc.read_bytes()
         try:tre.packProject(source,arc)
         except FileExistsError as error:assert error.tre_code=="TRE-E011",error
@@ -32,24 +44,31 @@ if sys.platform=="android":
         with tre.openProject(arc) as project:
             assert Path(project.asset("asset.txt")).read_text()=="checked"
         target=Path(root)/"persisted"
-        assert Path(tre.extractProject(arc,target))==target
-        assert (target/"asset.txt").read_text()=="checked"
-        try:tre.extractProject(arc,target)
-        except FileExistsError as error:assert error.tre_code=="TRE-E011",error
-        else:raise AssertionError("existing extraction was replaced")
-        assert (target/"asset.txt").read_text()=="checked"
-        # Exercise the kernel primitive independently of the Python precheck:
-        # both file and empty-directory destinations must survive a collision.
-        first=Path(root)/"first";second=Path(root)/"second"
-        first.write_text("first");second.write_text("second")
-        import errno
-        assert tre._androidRenameNoReplace(str(first),str(second))==errno.EEXIST
-        assert first.read_text()=="first" and second.read_text()=="second"
-        a=Path(root)/"a";b=Path(root)/"b";a.mkdir();b.mkdir()
-        assert tre._androidRenameNoReplace(str(a),str(b))==errno.EEXIST and a.is_dir() and b.is_dir()
-    _tre_log("TRE_ANDROID_ATOMIC_PROJECT_OK")
+        if atomic:
+            assert Path(tre.extractProject(arc,target))==target
+            assert (target/"asset.txt").read_text()=="checked"
+            try:tre.extractProject(arc,target)
+            except FileExistsError as error:assert error.tre_code=="TRE-E011",error
+            else:raise AssertionError("existing extraction was replaced")
+            assert (target/"asset.txt").read_text()=="checked"
+            # Test the kernel primitive independently of the Python precheck.
+            first=Path(root)/"first";second=Path(root)/"second"
+            first.write_text("first");second.write_text("second")
+            assert tre._androidRenameNoReplace(str(first),str(second))==errno.EEXIST
+            assert first.read_text()=="first" and second.read_text()=="second"
+            a=Path(root)/"a";b=Path(root)/"b";a.mkdir();b.mkdir()
+            assert tre._androidRenameNoReplace(str(a),str(b))==errno.EEXIST and a.is_dir() and b.is_dir()
+            _tre_log("TRE_ANDROID_ATOMIC_PROJECT_OK")
+        else:
+            try:tre.extractProject(arc,target)
+            except OSError as error:
+                assert error.tre_code=="TRE-E011" and error.errno in unsupported,error
+            else:raise AssertionError("persistent extraction unexpectedly succeeded")
+            assert not target.exists() and not list(Path(root).glob(".tre-extract-*"))
+            _tre_log("TRE_ANDROID_ATOMIC_EXTRACT_FAILSAFE_OK")
 tre.setFPS(30)
 tre.start(128,96,'TRE project export')
+_tre_log("TRE_ANDROID_GL_VERSION "+repr(tre._versions().get("opengl"))+" "+str(tre.gpuName()))
 tre.setResolution(128,96)
 tre.setLighting(False)
 tre.windowColor((0,0,0))

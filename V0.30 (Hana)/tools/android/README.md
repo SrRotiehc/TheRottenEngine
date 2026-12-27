@@ -1,6 +1,6 @@
 # Android port prerequisites (initial Hana roadmap audit)
 
-**Later work:** [CROSS_SMOKE.md](CROSS_SMOKE.md) and [RENDERER_PROBE.md](RENDERER_PROBE.md) document the verified experimental native cross-build, emulator rendering and APK/export proofs. The original status below is historical; production Android release gates remain open.
+**Current runtime/export guide:** [PORTABILITY.md](PORTABILITY.md) records the consolidated Android launcher, lifecycle, atomic project operations and explicit local signing choices. [CROSS_SMOKE.md](CROSS_SMOKE.md), [RENDERER_PROBE.md](RENDERER_PROBE.md) and [M5C_RUNTIME.md](M5C_RUNTIME.md) document earlier verified experiments; their original limitations/status below are historical where superseded. Physical-device and production distribution certification remain separate.
 
 **Status: investigate / blocked before native build.** No Android module, wheel or APK was produced.
 This guide records the missing platform work and a reproducible graphics-language probe.

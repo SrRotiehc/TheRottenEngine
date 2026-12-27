@@ -77,6 +77,16 @@ public final class TreActivity extends SDLActivity {
         File complete=new File(root,prefix+"-v2-"+digest+".complete");
         try(RandomAccessFile lockFile=new RandomAccessFile(new File(root,".tre-extraction.lock"),"rw");
             FileLock ignored=lockFile.getChannel().lock()){
+            // Reclaim only our own abandoned staging directories after a
+            // prior process died mid-extraction. Never delete saves/caches
+            // belonging to previous user projects.
+            File[] children=root.listFiles();
+            if(children==null)throw new IOException("Cannot list private asset root");
+            for(File child:children){
+                String name=child.getName();
+                if(name.startsWith(".tre-stage-") && name.substring(11).matches(
+                    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))remove(child);
+            }
             if(complete.isFile()&&realDirectory(directory))return directory;
             remove(complete);
             remove(directory);

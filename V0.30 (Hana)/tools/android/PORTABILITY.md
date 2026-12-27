@@ -1,0 +1,130 @@
+# Android runtime and local export (Hana)
+
+The Android port uses the real TRE C++ engine, the official CPython 3.14
+Android embedding distribution, SDL2 and GLES. It is an experimental
+runtime with explicit platform limitations, **not a Play Store release
+certification or full desktop feature parity**. See [CROSS_SMOKE.md](CROSS_SMOKE.md)
+and [RENDERER_PROBE.md](RENDERER_PROBE.md) for the pinned, checksum-verified
+NDK/SDK/Python/dependency inputs and native cross-build commands.
+
+## Runtime behavior
+
+- Bundled Python and trusted .tre project assets are SHA-256 checked on first
+  extraction, extracted into private sibling staging directories, then
+  atomically published into digest-versioned app-private directories. A
+  completion marker permits reuse across launches. The archive entry is
+  validated before execution. Writes and saves belong in
+  `os.environ["TRE_SAVE_DIR"]`, independent of versioned project assets.
+- The launcher has a private Android `:tre` process. A normal home/resume
+  cycle does not destroy the Activity. SDL's blocking Android event pump
+  preserves the EGL context when supported and pauses its audio devices;
+  TRE clears input state and excludes inactive wall-clock time from the
+  resumed frame's delta. If SDL reports a newly created EGL context after
+  loss, TRE stops explicitly rather than continuing with invalid GPU IDs.
+  Restarting the Activity reloads assets in a fresh process. Closing the
+  Activity waits for a cooperative game, with a bounded shutdown watchdog
+  for an unresponsive script; after destruction, the private process exits
+  so CPython/nanobind is never reinitialized in a stale cached process.
+- On Android, `packProject(..., overwrite=False)` and `extractProject()`
+  use the kernel's atomic `renameat2(RENAME_NOREPLACE)` directly through a
+  native binding, avoiding Bionic API24's missing public wrapper and
+  app-private SELinux hardlink restrictions. The destination is not
+  replaced if it exists or appears in a race. Unsupported kernel/filesystem
+  combinations fail with TRE-E011; no check-then-overwrite fallback exists.
+  In particular, the old API24 emulator returned ENOSYS (38); the proof
+  checks no destination/staging is left and uses explicit overwrite only
+  for a fresh private test archive before verifying temporary openProject.
+  Use a newer compatible kernel for persistent atomic extraction.
+- Built-in keyboard, mouse, multi-touch, controller and sensor APIs use SDL
+  events. Android mouse/keyboard behavior is subject to the OS and hardware.
+  Mouse-center lock and multiple windows remain unavailable. GPU choice is
+  OS-owned. Opt-in microphone packaging permission is described below.
+- Android's native image/text and built-in sound/PCM APIs are linked in the
+  real engine. FFmpeg-subprocess video playback, video recording, media
+  export/mux and camera capture remain unsupported on Android until a
+  legitimate native codec/camera backend is implemented; they fail
+  explicitly rather than launching unavailable external tools.
+
+## Build a local APK
+
+First cross-build the target-specific engine modules using the documented
+`build_renderer_probe.sh`. Select the actual ABI and graphics profile. GLES
+3.2 is the default; the explicitly selected GLES 3.0 CPU-skin profile has
+feature limits (see the renderer guide). Do not package Linux or Windows
+binaries as Android libraries.
+
+Example with an already compiled ARM64 GLES3.2 engine and a trusted project:
+
+```sh
+TRE_ANDROID_ABI=arm64-v8a TRE_ANDROID_TRUST_PROJECT=1 \
+TRE_ANDROID_PACKAGE_ID=org.example.mygame \
+TRE_ANDROID_LABEL="My Game" \
+TRE_ANDROID_VERSION_CODE=1 TRE_ANDROID_VERSION_NAME=0.30 \
+TRE_ANDROID_TARGET_SDK=35 TRE_ANDROID_SIGNING=unsigned \
+bash tools/android/build_activity_probe.sh \
+  /path/ndk-r28c /path/cpython-aarch64/prefix /path/SDL2 \
+  out/tre-arm64-gles32 /path/android.jar /path/build-tools/35.0.0 \
+  /path/ecj-3.39.0.jar out/mygame /path/mygame.tre
+```
+
+The builder validates the .tre archive without running it, compiles the
+Activity and native launcher, checks every packaged native ELF's 16 KiB
+LOAD alignment, aligns the APK, and only publishes the final APK after all
+checks succeed. Each build uses a fresh staging directory; unsuccessful
+builds do not remove a previously exported APK. Replacing an existing
+export requires `TRE_ANDROID_OVERWRITE=1`.
+
+Signing options:
+
+| Mode | Output | Behavior |
+|---|---|---|
+| `debug` (default) | `tre-android-probe.apk` | Uses a local debug key outside the project/package. Target defaults to 24 for older emulator testing; can set 35 explicitly. |
+| `unsigned` | `tre-android-unsigned.apk` | Aligned, not installable until signed. Non-debuggable; target defaults to 35. |
+| `release` | `tre-android-probe.apk` | Non-debuggable; target defaults to 35. Requires an existing user-selected local keystore and alias; no release key is generated. |
+
+For release explicitly supply `TRE_ANDROID_KEYSTORE`, `TRE_ANDROID_KEY_ALIAS`,
+`TRE_ANDROID_KEYSTORE_PASSWORD` and `TRE_ANDROID_KEY_PASSWORD` in your
+local environment. The builder passes passwords to apksigner through
+environment references instead of command-line values, does not modify or
+publish the release keystore, and verifies the resulting APK signature.
+Do not include credentials in your project, repository or command history.
+A target/API level suitable for a future distribution channel must be
+selected according to its requirements; this tool does not upload or
+publish an app.
+
+Microphone permission is **not** requested by default in the manifest.
+If the game explicitly uses `openAudioInput()`, export with
+`TRE_ANDROID_MICROPHONE=1`; SDL/Android can then request runtime permission
+when the game opens input. Device/user denial remains an error. This does
+not start recording automatically, and physical microphone compatibility
+is not certified by the synthetic emulator test.
+
+For a finalized **signed** APK, an optional single-APK XAPK wrapper is
+documented in [XAPK.md](XAPK.md):
+
+```sh
+python3 tools/android/xapk.py pack out/mygame/tre-android-probe.apk game.xapk \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0" --icon src/tre-icon.png
+```
+
+Unsigned APKs must be signed first. XAPK is only a local distribution
+container for a genuine verified APK, not a renamed APK or store upload.
+
+## Verification and remaining gates
+
+The native engine cross-linked for x86_64 API24 GLES30 and ARM64 API24
+GLES32 using NDK r28c and CPython 3.14.11. Both target-SDK35 local debug
+APKs passed v2/v3 signing, ZIP alignment and all 79 native ELF LOAD
+alignment checks per ABI. An ARM64 target35 unsigned non-debuggable APK
+also passed alignment; the release mode without credentials was rejected.
+No release key was used or generated.
+
+The actual x86_64 API24 emulator uses forced TCG / SwiftShader and cannot
+establish physical-device GLES3.2 compatibility. ARM64 GLES3.2 is a cross-
+build only until installation on an authorized device. 16 KiB alignment
+checks do not substitute for a 16 KiB runtime device test. Physical
+controllers, keyboards, mice, microphones, sensor availability, arbitrary
+device codecs and forced EGL context-loss restoration across drivers
+remain unverified. SDL's normal preserved-context resume and the explicit
+context-loss failure policy are distinct; no transparent GPU asset rebuild
+is claimed.
