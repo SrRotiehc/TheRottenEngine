@@ -1,0 +1,71 @@
+# Offline CPU ray tracing in Hana
+
+```python
+import tre as be
+
+be.startOffscreen(320, 240)  # be.start(...) also works
+be.camera.pos(0, 0, 5)
+wall = be.loadModel("plane", pos=(0, 0, -2), scale=6, color=(120, 180, 255))
+ball = be.loadModel("sphere", color=(230, 230, 230))
+pixels = be.raytraceImage(
+    [wall, ball], 320, 240,
+    samples=4, bounces=1,
+    reflectivities=[0, .5],
+    lightDirection=(1, 2, 3), ambient=.2,
+    background=(20, 30, 50),
+)
+be.saveImage("raytrace.png", *pixels)
+be.quit()
+```
+
+To display the image within a normal TRE scene, use
+`be.loadHud(be.createImage(*pixels), size=(320, 240)).render()` and then
+`be.flip()`. The CPU call itself does not submit raster draws, change
+lighting, advance physics, flip, or replace the current frame.
+
+## Scope
+
+This is real deterministic **CPU triangle ray tracing** (Whitted-style
+direct diffuse illumination, directional hard shadows and ideal specular
+mirror reflection). Every call reads the explicit models' current static
+geometry, applies translation, rotation and nonuniform scale, handles
+inverse-transpose vertex normals (flat if absent), and builds an AABB BVH.
+Primary rays use the current camera perspective, roll, zoom, near/far
+depth and camera-relative coordinates. The returned image is top-down
+RGBA8 with opaque alpha; use existing image APIs to display/export it.
+
+The supplied light vector points from a point on the surface toward the
+directional light. `ambient` is a constant diffuse fill, not global
+illumination. `shadows=False` disables occlusion, while each model's
+`castShadow`, `receiveShadow` and `lighting` switches are otherwise
+respected. `reflectivities` is an optional list of numbers in [0,1], one
+per model, distinct from raster material specular settings. `bounces=0`
+disables secondary reflections; at the last bounce the local diffuse
+surface is returned. Color is simple normalized display RGB, not an HDR,
+tone-mapped or physically based light transport workflow.
+
+The input is deliberately limited to static opaque **untextured** meshes
+(including transformed primitives and compatible imported static mesh
+material colors). Texture/normal maps, translucent or cutout materials,
+animated/skinned meshes, explicit raster emission/specular, billboards
+and LOD models are rejected instead of being misleadingly rendered.
+Implicit GPU instances, HUDs, camera postprocessing, existing shadow maps,
+global/local object lights, raster view/distance culling and raster material
+effects are not included. Supply each desired independent Model.
+The camera clip planes apply to primary rays; secondary rays may hit
+geometry outside the primary view. Models must already be loaded in an
+active graphics context, including hidden offscreen mode. Nested
+RenderTexture.capture() is rejected.
+
+Limits: 512 models, 600,000 vertices, 200,000 triangles, relative geometry
+within 1e9 units of the camera; width/height 1–2048, samples exactly
+1/4/9/16, total primary samples ≤2,097,152, reflection bounces 0–3.
+The renderer stops with an error if 100 million BVH/face tests are
+exceeded, preventing pathological scenes from producing unbounded work.
+The CPU phase releases the Python GIL after copying the native scene; no
+Python or engine/GPU state is accessed in that phase.
+
+This is not RTX hardware ray tracing, Vulkan, path tracing, a production
+real-time ray-traced renderer, or a claim of parity with raster materials.
+Use small dimensions and scene geometry first; the latency is dependent
+on CPU, triangle distribution, samples, reflections and shadow rays.

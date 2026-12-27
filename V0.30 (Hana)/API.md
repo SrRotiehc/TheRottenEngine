@@ -249,7 +249,11 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | <a name="tre-createrendertarget"></a>`tre.createRenderTarget(width, height)` | Create an independent persistent offscreen render view and completed reusable TextureSource. Requires an active TRE graphics context. |
 | <a name="rendertexture-capture"></a>`RenderTexture.capture(draw, background=(0,0,0), transparent=False)` | Synchronously render a callback into the target with its own persistent camera/effects. Switches be.camera to the target during the callback; restores main view afterwards. Does not flip or advance simulation. Sampling the same target uses previous completed image; nested capture/window operations are rejected. Transparent=True returns straight-alpha HUD-only output; 3D and camera effects are rejected in this mode. |
 | <a name="rendertexture-resize"></a>`RenderTexture.resize(width, height)` | Reallocate target outside capture; clears completed texture. Inherited size/unload work as on other texture sources. |
+| <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=(.4,1,.3), ambient=.2, background=(0,0,0), shadows=True, backend="cpu")` | CPU offline triangle BVH renderer using current camera, real static opaque untextured mesh geometry, diffuse/vertex normals, directional hard shadows and up to three mirror-reflection bounces. Returns (width,height,top-down RGBA bytes), opaque alpha; no hardware RT, texture sampling, animated mesh, or realtime guarantee. Limits: 512 models, 600k vertices/200k triangles, 2048 per side, samples 1/4/9/16, 2,097,152 primary samples and bounded work. Requires loaded models in an active graphics context, including startOffscreen(). Experimental `backend="gpu"` executes the same static geometry via desktop GL 3.3 GLSL fragment rays, limited to 512 per side, one sample, 2 bounces, 128 triangles, 16 million triangle tests, camera-relative coordinates and far-depth ≤ 1e6. Synchronous offscreen readback; no dedicated hardware RT, GLES/Web backend or realtime promise. |
 | <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
+| <a name="tre-setupscaling"></a>`tre.setUpscaling(mode="bilinear", sharpness=0.25)` | Opt-in GPU adaptive edge reconstruction at final presentation of a lower internal `setResolution()` to a larger window. Sharpness finite 0–1. Default bilinear mode restores existing presentation/smoothing behavior. Engine-wide, resets on quit. No effect on equal-size/downsampled or direct window rendering. |
+| <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode="adaptive", sharpness=0.25)` | Create an independent GPU RGBA8 texture by alpha-aware bilinear or bounded adaptive edge filtering and sharpening. Full RGBA8 TextureSource only, not atlas regions. No downsampling. Equal size copies visible RGBA (RGB at zero alpha becomes zero). |
+| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=(0,0), cut=False)` | Explicit GPU intermediate RGBA8 frame from two matching full RGBA8 texture sources and app-supplied global displacement in pixels (right/down positive). Premultiplied interpolation in existing numeric RGBA8 color space; t=0/1 endpoints (RGB at zero alpha becomes zero). cut=True copies current including after resolution changes, ignoring previous. Independent output, no automatic history, FPS multiplier or per-pixel occlusion inference. |
 | <a name="tre-captureframe"></a>`tre.captureFrame()` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
 | <a name="tre-saveimage"></a>`tre.saveImage(path, width, height, rgba, *, quality=90)` | Atomically write top-down RGBA bytes to PNG or JPEG. PNG retains alpha; JPEG discards it and uses quality 1–100. No graphics context required. |
 | <a name="tre-screenshot"></a>`tre.screenshot(path, *, quality=90)` | Capture the current TRE frame and write PNG/JPEG. Call before flip after drawing. |
@@ -352,8 +356,38 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 | <a name="tre-raycastbatch"></a>`tre.raycastBatch(rays, mask=0xffffffff)` | Up to 65,536 ordered ray specs (origin,direction,distance) or (origin,direction,distance,mask), validate whole input before querying. One world/BVH refresh, identical nearest-hit Model/distance/position or None per ray. Per-ray mask overrides default. |
 | <a name="tre-extractproject"></a>`tre.extractProject(path, destination)` | Verify every member/digest of a local .tre v1 and persist to a new destination directory atomically without overwriting. Returns absolute path. Existing target or unsupported atomic no-clobber filesystem rejects; never runs project code. Linux/Windows native implementation; Android requires kernel/filesystem RENAME_NOREPLACE, otherwise explicit error. Single-threaded browser virtual filesystem also supports no-overwrite publication. Browser persistence needs the exported save mount and synchronization. |
 
+## Application storage and non-identifying system diagnostics
+
+Desktop-only app directories and bounded file operations. Linux uses the
+per-user XDG roots; Windows uses LOCALAPPDATA. Relative member paths use /
+separators and reject traversal, symbolic links, junctions, nonregular files
+and hardlinks. Creation and replacement are opt-in. This is an application
+helper, not a security sandbox against hostile concurrent filesystem mutation.
+See [system helpers](tools/SYSTEM_HELPERS.md) for platform limits.
+
+| Call / property | Behavior |
+| --- | --- |
+| <a name="tre-appdirectory"></a>`tre.appDirectory(appId, kind="data", create=False)` | Resolve absolute app-only directory under TRE/appId/kind, optionally create it. Kinds data, cache, config, log, temp; lowercase portable app ID. |
+| <a name="tre-openappstorage"></a>`tre.openAppStorage(appId, kind="data", create=False, *, maxBytes=67108864, maxEntries=4096)` | Open existing or explicitly create a scoped AppStorage. Per-file operation limit 1–256 MiB, list entry limit 1–10,000. Not disk quota. |
+| `AppStorage.root` | Read-only absolute app directory path property (not a callable). |
+| <a name="appstorage-mkdir"></a>`AppStorage.mkdir(path, parents=False)` | Create relative directory; optionally create safe parent directories. Returns None. |
+| <a name="appstorage-list"></a>`AppStorage.list(path="", recursive=False)` | Sorted (relativePath, kind, byteSize-or-None) rows within the app root. Bounded depth and entry count; rejects unsafe links/files. |
+| <a name="appstorage-read"></a>`AppStorage.read(path, *, text=False)` | Read bounded regular-file bytes or strict UTF-8 text. |
+| <a name="appstorage-write"></a>`AppStorage.write(path, data, *, overwrite=False)` | Atomically publish bounded bytes or UTF-8 text; returns byte count. No replacement by default. |
+| <a name="appstorage-copy"></a>`AppStorage.copy(source, destination, *, overwrite=False)` | Bounded atomic single-file copy; returns byte count. |
+| <a name="appstorage-move"></a>`AppStorage.move(source, destination, *, overwrite=False)` | Atomic same-filesystem rename of bounded regular file; no copy/delete fallback; returns None. |
+| <a name="appstorage-space"></a>`AppStorage.space()` | Root filesystem total/free bytes and configured maxBytes/maxEntries. |
+| <a name="tre-systeminfo"></a>`tre.systemInfo()` | Local non-identifying platform/CPU/RAM/Python resource facts and current TRE graphics/display capabilities; unavailable values None. No identifiers, raw environment, networking or telemetry. |
+
 ## Alphabetical index
 
+- [AppStorage.copy](#appstorage-copy)
+- [AppStorage.list](#appstorage-list)
+- [AppStorage.mkdir](#appstorage-mkdir)
+- [AppStorage.move](#appstorage-move)
+- [AppStorage.read](#appstorage-read)
+- [AppStorage.space](#appstorage-space)
+- [AppStorage.write](#appstorage-write)
 - [AssetTask.ready](#assettask-ready)
 - [AssetTask.result](#assettask-result)
 - [Atlas.sprite](#atlas-sprite)
@@ -508,6 +542,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [SurfaceTransition.toWorld](#surfacetransition-toworld)
 - [TextureSource.textureFormat](#source-textureformat)
 - [Timer.cancel](#timer-cancel)
+- [tre.appDirectory](#tre-appdirectory)
 - [tre.atlas](#tre-atlas)
 - [tre.audioInputDevices](#tre-audioinputdevices)
 - [tre.bugReport](#tre-bugreport)
@@ -537,6 +572,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.getWind](#tre-getwind)
 - [tre.gpuCapabilities](#tre-gpucapabilities)
 - [tre.hudGroup](#tre-hudgroup)
+- [tre.interpolateFrames](#tre-interpolateframes)
 - [tre.isOffscreen](#tre-isoffscreen)
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
@@ -547,6 +583,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.loadTexture](#tre-loadtexture)
 - [tre.muxMedia](#tre-muxmedia)
 - [tre.noise2D](#tre-noise2d)
+- [tre.openAppStorage](#tre-openappstorage)
 - [tre.openAudioInput](#tre-openaudioinput)
 - [tre.openCameraInput](#tre-opencamerainput)
 - [tre.openProject](#tre-openproject)
@@ -560,6 +597,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.raycast2D](#tre-raycast2d)
 - [tre.raycast](#tre-raycast)
 - [tre.raycastBatch](#tre-raycastbatch)
+- [tre.raytraceImage](#tre-raytraceimage)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
 - [tre.recordVideo](#tre-recordvideo)
 - [tre.remap](#tre-remap)
@@ -576,16 +614,19 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.setSensor](#tre-setsensor)
 - [tre.setSoundDistortion](#tre-setsounddistortion)
 - [tre.setSoundPitch](#tre-setsoundpitch)
+- [tre.setUpscaling](#tre-setupscaling)
 - [tre.setWind2D](#tre-setwind2d)
 - [tre.setWind](#tre-setwind)
 - [tre.smoothstep](#tre-smoothstep)
 - [tre.spriteSheet](#tre-spritesheet)
 - [tre.startOffscreen](#tre-startoffscreen)
+- [tre.systemInfo](#tre-systeminfo)
 - [tre.textureFormats](#tre-textureformats)
 - [tre.timer](#tre-timer)
 - [tre.timeScale](#tre-timescale)
 - [tre.touchGestures](#tre-touchgestures)
 - [tre.touchPoints](#tre-touchpoints)
+- [tre.upscaleTexture](#tre-upscaletexture)
 - [tre.vectorCross](#tre-vectorcross)
 - [tre.vectorDistance](#tre-vectordistance)
 - [tre.vectorDot](#tre-vectordot)
