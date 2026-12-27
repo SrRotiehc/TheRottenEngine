@@ -60,7 +60,8 @@ bool supported(const Format& format,const std::vector<GLint>& compressed){
 }
 std::vector<std::string> list(){
 #ifdef TRE_WEB_EXPERIMENT
-    return {}; // custom raw texture format path not implemented; createImage remains available
+    checkTextureThread();
+    return {"r8","rg8","rgb8","rgba8"};
 #endif
     checkTextureThread();
 #ifdef TRE_EXPERIMENTAL_GLES30
@@ -99,10 +100,6 @@ void validateFloats(const Format& format,const py::bytes& pixels){
 }
 
 std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::string& name){
-#ifdef TRE_WEB_EXPERIMENT
-    throw std::runtime_error("TRE WebGL experiment custom texture formats are not implemented; use createImage.");
-#else
-
     checkTextureThread();
 #ifdef TRE_EXPERIMENTAL_GLES30
     throw py::value_error("TRE explicit GPU texture storage is not available in experimental GLES 3.0.");
@@ -110,6 +107,10 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     const Format* format=nullptr;
     for(auto& item:formats)if(name==item.name){format=&item;break;}
     if(!format)throw py::value_error("TRE unknown explicit texture format; see textureFormats().");
+#ifdef TRE_WEB_EXPERIMENT
+    if(format->compressed || format->scalar!=1)
+        throw py::value_error("TRE WebGL raw texture format unavailable; see textureFormats().");
+#endif
     auto count=payload(*format,w,h);
     if(pixels.size()!=count)
         throw py::value_error("TRE texture payload size does not match its dimensions and format.");
@@ -137,7 +138,7 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     glGetIntegerv(GL_UNPACK_ROW_LENGTH,&rowLength);
     glGetIntegerv(GL_UNPACK_SKIP_ROWS,&skipRows);
     glGetIntegerv(GL_UNPACK_SKIP_PIXELS,&skipPixels);
-#ifndef TRE_GLES_BACKEND
+#if !defined(TRE_GLES_BACKEND) && !defined(TRE_WEB_EXPERIMENT)
     glGetIntegerv(GL_UNPACK_SWAP_BYTES,&swapBytes);
 #endif
     glGenTextures(1,&storage->id);
@@ -149,7 +150,7 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
     const std::uint16_t native=1;
     const bool bigEndian=*reinterpret_cast<const unsigned char*>(&native)==0;
-#ifndef TRE_GLES_BACKEND
+#if !defined(TRE_GLES_BACKEND) && !defined(TRE_WEB_EXPERIMENT)
     glPixelStorei(GL_UNPACK_SWAP_BYTES,!format->compressed && format->scalar>1 && bigEndian);
 #endif
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
@@ -164,7 +165,7 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
                      format->channels,format->type,pixels.c_str());
     }
     GLint actual=0,compressed=0;
-#ifndef TRE_EXPERIMENTAL_GLES30
+#if !defined(TRE_EXPERIMENTAL_GLES30) && !defined(TRE_WEB_EXPERIMENT)
     glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_INTERNAL_FORMAT,&actual);
     glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_COMPRESSED,&compressed);
 #endif
@@ -173,13 +174,16 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     glPixelStorei(GL_UNPACK_ROW_LENGTH,rowLength);
     glPixelStorei(GL_UNPACK_SKIP_ROWS,skipRows);
     glPixelStorei(GL_UNPACK_SKIP_PIXELS,skipPixels);
-#ifndef TRE_GLES_BACKEND
+#if !defined(TRE_GLES_BACKEND) && !defined(TRE_WEB_EXPERIMENT)
     glPixelStorei(GL_UNPACK_SWAP_BYTES,swapBytes);
 #endif
     gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER,GLuint(oldBuffer));
     glBindTexture(GL_TEXTURE_2D,GLuint(oldTexture));
-    if(!storage->id || error!=GL_NO_ERROR || GLenum(actual)!=format->internal ||
-       bool(compressed)!=format->compressed)
+    if(!storage->id || error!=GL_NO_ERROR
+#ifndef TRE_WEB_EXPERIMENT
+       || GLenum(actual)!=format->internal || bool(compressed)!=format->compressed
+#endif
+    )
         throw std::runtime_error("TRE could not allocate requested GPU texture format "+name+
                                  "; no fallback was used.");
     storage->format=format->name;
@@ -189,7 +193,6 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     canvas->width=w;
     canvas->height=h;
     return canvas;
-#endif
 }
 void bind(py::module_& m){
     m.def("textureFormats",&list);

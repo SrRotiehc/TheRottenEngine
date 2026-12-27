@@ -111,3 +111,12 @@ WAV playback through the WebAudio graph. GLTF is loaded separately. For storage
 policy tests, export tests/storage_entry.py as main.py in an otherwise empty
 project and use tests/browser_storage.cjs denied, then tests/browser_storage.cjs
 quota, with a new browser profile for each.
+
+The browser scheduler now honors positive setFPS values without blocking the
+event loop. It allows 0/default to use browser refresh; the browser may throttle
+inactive tabs and devices. It cannot exceed browser RAF frequency. Tests verify
+a 20 FPS cap and uncapping to about 60 FPS in the tested browser. Native WebGL2
+raw textures r8, rg8, rgb8 and rgba8 have pixel-level regression coverage using
+createTexture; float and compressed raw texture formats explicitly reject.
+The test project consists of timing_texture_entry.py as main.py and uses
+browser_timing_texture.cjs after export.

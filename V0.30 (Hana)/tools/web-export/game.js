@@ -72,10 +72,16 @@ async function terminate(error){
     document.body.dataset.result=error?"fail":(saved?"stopped":"stopped-unsaved");
     status.textContent=error?String(error):(saved?"Game ended. Reload to play again.":"Game stopped, but persistent saves were not synchronized. Retry before reloading.");
 }
-function draw(){
+let frameInterval=0,nextFrame=0;
+function draw(timestamp){
     if(stopped)return;
     try{
+        if(frameInterval>0 && timestamp+0.5<nextFrame){raf=requestAnimationFrame(draw);return}
         const active=py.runPython("_web_frame()");
+        const interval=py.runPython("_web_interval()");
+        if(interval!==frameInterval || nextFrame===0 || timestamp-nextFrame>interval){nextFrame=timestamp+interval}
+        else{nextFrame+=interval}
+        frameInterval=interval;
         frames++;
         document.body.dataset.frames=String(frames);
         if(active===false){void terminate();return}
@@ -142,6 +148,9 @@ _web_namespace=runpy.run_path(_web_project.entry,run_name="__tre_web_game__")
 _web_callback=_web_namespace.get("frame")
 if not callable(_web_callback):
     raise RuntimeError("Web entry must define non-blocking frame()")
+def _web_interval():
+    module=sys.modules.get("tre")
+    return module._webFrameInterval() if module is not None else 0.0
 def _web_frame():
     result=_web_callback()
     return result is not False

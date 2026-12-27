@@ -3189,9 +3189,6 @@ void engineSetFPS(const py::object& fps){
         using Clock=std::chrono::steady_clock;
         if (value>0 && 1.0/value>=std::chrono::duration<double>(Clock::duration::max()/2).count())
             throw py::value_error("Frame interval exceeds the clock range");
-#ifdef TRE_WEB_EXPERIMENT
-        if(value>0)throw py::value_error("TRE WebGL uses browser requestAnimationFrame scheduling; explicit native FPS caps are unavailable.");
-#endif
         g_targetFps=value;
     }
     applyFrameSettings();
@@ -3883,6 +3880,10 @@ NB_MODULE(tre,m){
     m.def("_flip",&engineFlip);
     m.def("setFPS",&engineSetFPS,py::arg("fps").none()=py::none(),
           "setFPS(fps): limit in frames per second; 0 = no limit; no value = the default (vsync, the monitor refresh rate)");
+#ifdef TRE_WEB_EXPERIMENT
+    // The exported RAF scheduler implements caps without blocking the browser.
+    m.def("_webFrameInterval",[](){return g_targetFps>0?1000.0/g_targetFps:0.0;});
+#endif
     m.def("gpuName",&engineGpuName,"Name of the GPU that is really drawing (after start)");
     m.def("_versions",&engineVersions); //raw data for ver()
 

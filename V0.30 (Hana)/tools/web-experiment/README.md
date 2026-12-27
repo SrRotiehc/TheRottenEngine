@@ -13,9 +13,12 @@ Assimp, WebP and TurboJPEG static libraries with
 Set PYODIDE_XBUILDENV_PATH, then execute `pyodide build --exports pyinit .` here.
 See [local exporter and validation evidence](../web-export/README.md) for the matching demo and browser results.
 
-GPU timers, GPU texture-buffer skinning, wireframe, custom texture formats,
-native headless and multiwindow, microphone, volume rendering and native FPS
-caps are not implemented in this browser build. Primitives, OBJ, PNG, HUD,
+GPU timers, GPU texture-buffer skinning, wireframe, native headless and
+multiwindow, microphone, volume rendering, compressed/float raw texture formats
+and native OS-thread loading are not implemented in this browser build. Browser
+GPU selection cannot override the browser/OS policy. The WebGL2 core raw formats
+r8, rg8, rgb8 and rgba8 are supported, and positive setFPS caps are cooperative
+RAF scheduling (never faster than browser refresh; no blocking sleeps). Primitives, OBJ, PNG, HUD,
 cooperative callbacks and SDL keyboard movement have real browser coverage.
 
 The default native asset build reuses production Assimp scene import, WebP
