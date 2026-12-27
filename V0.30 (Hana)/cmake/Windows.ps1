@@ -1,8 +1,8 @@
 # Build the pinned release libraries once. The cache contains no Python files.
-param([Parameter(Mandatory)][string]$Prefix)
+param([Parameter(Mandatory)][string]$Prefix,[ValidateSet("x64","ARM64")][string]$Arch="x64")
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$work = Join-Path (Split-Path $Prefix) 'tre-deps'
+$work = Join-Path (Split-Path $Prefix) "tre-deps-$Arch"
 New-Item -ItemType Directory -Force "$Prefix/include","$Prefix/lib","$Prefix/bin",$work | Out-Null
 function Invoke-Checked {
     $exe = $args[0]
@@ -21,11 +21,11 @@ function Get-Source([string]$Name, [string]$Repo, [string]$Revision) {
         Invoke-Checked git -C $src remote add upstream "https://github.com/$Repo.git"
     }
     Invoke-Checked git -C $src fetch -q --depth=1 --filter=blob:none upstream $Revision
-    Invoke-Checked git -C $src checkout -q --detach $Revision
+    Invoke-Checked git -C $src checkout -q --detach FETCH_HEAD
 }
 function Build-Library([string]$Name, [string]$Target) {
     $build = "$work/build-$Name"
-    Invoke-Checked cmake -S "$work/$Name" -B $build -A x64 -DBUILD_SHARED_LIBS=OFF @args
+    Invoke-Checked cmake -S "$work/$Name" -B $build -A $Arch -DBUILD_SHARED_LIBS=OFF @args
     Invoke-Checked cmake --build $build --target $Target --config Release --parallel 4
 }
 function Copy-Archive([string]$Name, [string]$Mask, [string]$Dest) {
@@ -41,8 +41,16 @@ if ((Get-FileHash "$work/sdl.zip").Hash -ne 'af347939395a58b365846aaea27391e69f9
 Expand-Archive "$work/sdl.zip" -DestinationPath $work -Force
 $sdl = "$work/SDL2-$version"
 Copy-Item "$sdl/include" "$Prefix/include/SDL2" -Recurse -Force
-Copy-Item "$sdl/lib/x64/SDL2.lib" "$Prefix/lib"
-Copy-Item "$sdl/lib/x64/SDL2.dll" "$Prefix/bin"
+if ($Arch -eq "ARM64" -and !(Test-Path "$sdl/lib/ARM64/SDL2.lib")) {
+    Get-Source sdl-native libsdl-org/SDL "refs/tags/release-$version"
+    Build-Library sdl-native SDL2 -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_TESTS=OFF
+    Copy-Archive sdl-native SDL2.lib SDL2
+    $dll=Get-ChildItem "$work/build-sdl-native" -Recurse -File -Filter SDL2.dll | Select-Object -First 1
+    Copy-Item $dll.FullName "$Prefix/bin"
+} else {
+    Copy-Item "$sdl/lib/$Arch/SDL2.lib" "$Prefix/lib"
+    Copy-Item "$sdl/lib/$Arch/SDL2.dll" "$Prefix/bin"
+}
 $license = Get-ChildItem $sdl -Recurse -Filter 'LICENSE.txt' | Select-Object -First 1
 if ($license) { Copy-Item $license.FullName "$Prefix/bin/SDL2-LICENSE.txt" }
 else { Invoke-WebRequest "https://raw.githubusercontent.com/libsdl-org/SDL/release-$version/LICENSE.txt" -OutFile "$Prefix/bin/SDL2-LICENSE.txt" }

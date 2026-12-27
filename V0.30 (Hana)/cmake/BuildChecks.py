@@ -35,7 +35,7 @@ def manifest(directory):
     # A checkout can contain both platforms. Never drop the other platform
     # from the published manifest when rebuilding just one of them.
     files = [directory / "tre.abi3.so", *sorted(directory.glob("tre.cpython-311-*.so")),
-             directory / "tre.cp311-win_amd64.pyd", directory / "tre.pyd", directory / "SDL2.dll"]
+             *sorted(directory.glob("tre.cp311-win_*.pyd")), directory / "tre.pyd", directory / "SDL2.dll"]
     lines = []
     for path in files:
         if path.is_file():

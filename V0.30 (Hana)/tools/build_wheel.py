@@ -53,15 +53,15 @@ def hashes(root):
     return result
 
 
-def verify_elf(data):
+def verify_elf(data, arch="x64"):
     # ELF64 little-endian x86-64 shared object. Trusted CI also checks that
     # PyInit_tre is the exported entry and no libpython is linked.
     if (len(data)<64 or data[:7]!=b"\x7fELF\x02\x01\x01" or
-        struct.unpack_from("<2H",data,16)!=(3,62)):
+        struct.unpack_from("<2H",data,16)!=(3,183 if arch=="arm64" else 62)):
         raise ValueError("Expected Linux x86-64 ELF shared object")
 
 
-def pe_imports(data):
+def pe_imports(data, arch="x64"):
     """Check AMD64 PE32+ DLL and read its imported DLL names, not execute it."""
     if len(data)<64 or data[:2]!=b"MZ":
         raise ValueError("Expected Windows x64 DLL")
@@ -71,7 +71,7 @@ def pe_imports(data):
     machine, count, _, _, _, opt_size, flags=struct.unpack_from("<HHIIIHH",data,pe+4)
     opt=pe+24
     section=opt+opt_size
-    if (machine!=0x8664 or not flags&0x2000 or not 1<=count<=96 or opt_size<128 or
+    if (machine!=(0xaa64 if arch=="arm64" else 0x8664) or not flags&0x2000 or not 1<=count<=96 or opt_size<128 or
         section+40*count>len(data) or struct.unpack_from("<H",data,opt)[0]!=0x20b):
         raise ValueError("Expected AMD64 PE32+ DLL")
     if struct.unpack_from("<I",data,opt+108)[0]<2:
@@ -99,12 +99,17 @@ def pe_imports(data):
     raise ValueError("Unterminated PE import table")
 
 
-def make_wheel(compilations, output, platform, python_version, version, revision):
+def make_wheel(compilations, output, platform, python_version, version, revision, arch="x64"):
     if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){1,2}(?:\.dev(?:0|[1-9][0-9]*))?",version):
         raise ValueError("Version must be normalized numeric PEP 440 (e.g. 0.30.dev3)")
     if not re.fullmatch("[0-9a-f]{40}",revision):
         raise ValueError("Provide the actual trusted build's full Git revision")
     source_name,installed_name,tag=TARGETS[(platform,python_version)]
+    if arch=="arm64":
+        def arm(s):
+            return s.replace("x86_64","aarch64").replace("win_amd64","win_arm64")
+        source_name,installed_name,tag=map(arm,(source_name,installed_name,tag))
+    elif arch!="x64": raise ValueError("Invalid target architecture")
     compilations=Path(compilations).resolve(strict=True)
     output=Path(output)
     if not output.is_dir():
@@ -123,20 +128,20 @@ def make_wheel(compilations, output, platform, python_version, version, revision
     payload={"tre/"+installed_name:extension}
     dependencies=None
     if platform=="linux":
-        verify_elf(extension)
+        verify_elf(extension,arch)
     else:
-        dependencies=sorted(pe_imports(extension))
+        dependencies=sorted(pe_imports(extension,arch))
         python_dll="python311.dll" if python_version=="3.11" else "python3.dll"
         linked_python={name for name in dependencies if re.fullmatch(r"python[0-9]+\.dll",name)}
         if linked_python!={python_dll} or "sdl2.dll" not in dependencies:
             raise ValueError("PE Python/SDL dependencies do not match the selected ABI")
         sdl=binary("SDL2.dll")
-        pe_imports(sdl) # architecture/type validation
+        pe_imports(sdl,arch) # architecture/type validation
         payload["tre/SDL2.dll"]=sdl
 
     info=f"{DISTRIBUTION}-{version}.dist-info"
     licenses=["LICENSE.txt","THIRD_PARTY_NOTICES.txt"]
-    if platform=="windows":
+    if platform=="windows" or (compilations/"SDL2-LICENSE.txt").is_file():
         licenses.append("SDL2-LICENSE.txt")
     for name in licenses:
         payload[info+"/licenses/"+name]=checked_file(compilations,name)
@@ -203,13 +208,14 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compilations",required=True,type=Path)
     parser.add_argument("--output",required=True,type=Path)
+    parser.add_argument("--arch",choices=("x64","arm64"),default="x64")
     parser.add_argument("--platform",required=True,choices=("linux","windows"))
     parser.add_argument("--python-version",required=True,choices=("3.11","3.12"),help="3.12 selects the trusted abi3 build")
     parser.add_argument("--version",required=True,help="Distribution version; use a distinct .devN for prototypes")
     parser.add_argument("--revision",required=True,help="Exact source commit of the provided compiled binaries")
     args=parser.parse_args()
     try:
-        print(make_wheel(args.compilations,args.output,args.platform,args.python_version,args.version,args.revision))
+        print(make_wheel(args.compilations,args.output,args.platform,args.python_version,args.version,args.revision,args.arch))
     except (OSError,ValueError,struct.error) as error:
         parser.exit(1,f"TRE wheel: {error}\n")
 

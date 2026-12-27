@@ -1,0 +1,66 @@
+name: Hana portable builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/v0.30]
+    paths:
+      - '.github/workflows/hana-portable.yml'
+      - 'V0.30 (Hana)/tools/manylinux.sh'
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, host: ubuntu-24.04 }
+          - { arch: aarch64, host: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build both Python ABIs and audit distribution wheels
+        working-directory: V0.30 (Hana)
+        run: |
+          docker run --rm -e GITHUB_SHA -v "$PWD:/src" -w /src \
+            quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash tools/manylinux.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: portable-linux-${{ matrix.arch }}
+          path: V0.30 (Hana)/portable/
+          if-no-files-found: error
+  windows-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        id: py311
+        with:
+          architecture: arm64
+          python-version: '3.11'
+      - uses: actions/setup-python@v6
+        id: py312
+        with:
+          architecture: arm64
+          python-version: '3.12'
+      - name: Build and import ARM64 modules
+        working-directory: V0.30 (Hana)
+        run: |
+          python -m pip install nanobind==3.1.0
+          ./Build.ps1 -Arch ARM64 -Python311 '${{ steps.py311.outputs.python-path }}' -Python312 '${{ steps.py312.outputs.python-path }}'
+          Copy-Item Compilations/THIRD_PARTY_NOTICES.txt Compilations/arm64
+          foreach ($v in '3.11','3.12') {
+            python tools/build_wheel.py --arch arm64 --platform windows --python-version $v --compilations Compilations/arm64 --output Compilations/arm64 --version 0.30.dev6 --revision $env:GITHUB_SHA
+            if ($LASTEXITCODE) { throw 'ARM64 wheel validation failed' }
+          }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: portable-windows-arm64
+          path: V0.30 (Hana)/Compilations/arm64/
+          if-no-files-found: error
