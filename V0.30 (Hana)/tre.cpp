@@ -151,6 +151,7 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(BlendFunc) \
     X(Clear) \
     X(ClearColor) \
+    X(ColorMask) \
     X(CopyTexSubImage2D) \
     X(DeleteTextures) \
     X(DepthFunc) \
@@ -164,9 +165,11 @@ using ActiveTextureFn=void (APIENTRY *)(GLenum);
     X(Flush) \
     X(GenTextures) \
     X(GetError) \
+    X(GetBooleanv) \
     X(GetIntegerv) \
     X(GetString) \
     X(GetTexLevelParameteriv) \
+    X(IsEnabled) \
     X(PixelStorei) \
     X(PolygonMode) \
     X(ReadBuffer) \
@@ -227,6 +230,7 @@ void loadGLFunctions(){
 #define glBlendFunc ::gl.CoreBlendFunc
 #define glClear ::gl.CoreClear
 #define glClearColor ::gl.CoreClearColor
+#define glColorMask ::gl.CoreColorMask
 #define glCopyTexSubImage2D ::gl.CoreCopyTexSubImage2D
 #define glDeleteTextures ::gl.CoreDeleteTextures
 #define glDepthFunc ::gl.CoreDepthFunc
@@ -240,9 +244,11 @@ void loadGLFunctions(){
 #define glFlush ::gl.CoreFlush
 #define glGenTextures ::gl.CoreGenTextures
 #define glGetError ::gl.CoreGetError
+#define glGetBooleanv ::gl.CoreGetBooleanv
 #define glGetIntegerv ::gl.CoreGetIntegerv
 #define glGetString ::gl.CoreGetString
 #define glGetTexLevelParameteriv ::gl.CoreGetTexLevelParameteriv
+#define glIsEnabled ::gl.CoreIsEnabled
 #define glPixelStorei ::gl.CorePixelStorei
 #define glPolygonMode ::gl.CorePolygonMode
 #define glReadBuffer ::gl.CoreReadBuffer
@@ -2540,6 +2546,7 @@ void requireGL(){
 
 #include "src/CameraPass.h"
 #include "src/Offscreen.h"
+#include "src/Upscaling.h"
 #include "src/Volume.h"
 
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
@@ -2885,6 +2892,7 @@ void engineQuit(){
     g_camera.zoom=1;
     effects::shutdown();
     releaseAlphaCaptureProgram();
+    reconstruction::shutdown();
     volume::shutdown();
     scene.clear();
     for(auto& layer:layers)layer.clear();
@@ -3634,6 +3642,7 @@ NB_MODULE(tre,m){
     bindTextures(m);
     textureFormats::bind(m);
     bindOffscreen(m);
+    reconstruction::bind(m);
     imageExport::bind(m);
     bindFonts(m);
     m.def("clearCache",&clearResourceCache);

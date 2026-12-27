@@ -1597,3 +1597,27 @@ The audio test opens a small window and captures SDL output to a temporary file.
 Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v030.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 
 This software is based in part on the work of the Independent JPEG Group. See [third-party notices](Compilations/THIRD_PARTY_NOTICES.txt).
+
+### Optional reconstruction (development)
+
+```python
+import tre as be
+be.start(1280,720)
+be.setResolution(640,360)  # render at lower internal resolution
+be.setUpscaling("adaptive", sharpness=0.25)
+# normal running/render/flip loop remains unchanged
+```
+
+This is an original GPU spatial edge reconstruction filter, not DLSS/FSR or
+AI upscaling. Final HUD is reconstructed too; captureFrame still returns the
+internal resolution. Reset with setUpscaling(). The standalone
+upscaleTexture works on image/render-target TextureSources.
+
+For explicit intermediate textures, interpolateFrames(previous, current,
+t=.5, motion=(dx,dy)) warps the two app-supplied completed frames according to
+a single global motion estimate, then interpolates premultiplied colors.
+It cannot infer independently moving objects or disocclusions, and does not
+change simulation, display pacing, or reported FPS. Use cut=True when the
+camera cuts or resolution changes; this copies current and discards previous.
+A game can present the returned texture itself; this is bounded interpolation
+for controlled transitions/offline output, not automatic runtime Framegen.

@@ -250,6 +250,9 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | <a name="rendertexture-capture"></a>`RenderTexture.capture(draw, background=(0,0,0), transparent=False)` | Synchronously render a callback into the target with its own persistent camera/effects. Switches be.camera to the target during the callback; restores main view afterwards. Does not flip or advance simulation. Sampling the same target uses previous completed image; nested capture/window operations are rejected. Transparent=True returns straight-alpha HUD-only output; 3D and camera effects are rejected in this mode. |
 | <a name="rendertexture-resize"></a>`RenderTexture.resize(width, height)` | Reallocate target outside capture; clears completed texture. Inherited size/unload work as on other texture sources. |
 | <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
+| <a name="tre-setupscaling"></a>`tre.setUpscaling(mode="bilinear", sharpness=0.25)` | Opt-in GPU adaptive edge reconstruction at final presentation of a lower internal `setResolution()` to a larger window. Sharpness finite 0–1. Default bilinear mode restores existing presentation/smoothing behavior. Engine-wide, resets on quit. No effect on equal-size/downsampled or direct window rendering. |
+| <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode="adaptive", sharpness=0.25)` | Create an independent GPU RGBA8 texture by alpha-aware bilinear or bounded adaptive edge filtering and sharpening. Full RGBA8 TextureSource only, not atlas regions. No downsampling. Equal size copies. |
+| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=(0,0), cut=False)` | Explicit GPU intermediate RGBA8 frame from two matching full RGBA8 texture sources and app-supplied global displacement in pixels (right/down positive). Premultiplied interpolation; t=0/1 endpoints. cut=True copies current including after resolution changes, ignoring previous. Independent output, no automatic history, FPS multiplier or per-pixel occlusion inference. |
 | <a name="tre-captureframe"></a>`tre.captureFrame()` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
 | <a name="tre-saveimage"></a>`tre.saveImage(path, width, height, rgba, *, quality=90)` | Atomically write top-down RGBA bytes to PNG or JPEG. PNG retains alpha; JPEG discards it and uses quality 1–100. No graphics context required. |
 | <a name="tre-screenshot"></a>`tre.screenshot(path, *, quality=90)` | Capture the current TRE frame and write PNG/JPEG. Call before flip after drawing. |
@@ -537,6 +540,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.getWind](#tre-getwind)
 - [tre.gpuCapabilities](#tre-gpucapabilities)
 - [tre.hudGroup](#tre-hudgroup)
+- [tre.interpolateFrames](#tre-interpolateframes)
 - [tre.isOffscreen](#tre-isoffscreen)
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
@@ -576,6 +580,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.setSensor](#tre-setsensor)
 - [tre.setSoundDistortion](#tre-setsounddistortion)
 - [tre.setSoundPitch](#tre-setsoundpitch)
+- [tre.setUpscaling](#tre-setupscaling)
 - [tre.setWind2D](#tre-setwind2d)
 - [tre.setWind](#tre-setwind)
 - [tre.smoothstep](#tre-smoothstep)
@@ -586,6 +591,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 - [tre.timeScale](#tre-timescale)
 - [tre.touchGestures](#tre-touchgestures)
 - [tre.touchPoints](#tre-touchpoints)
+- [tre.upscaleTexture](#tre-upscaletexture)
 - [tre.vectorCross](#tre-vectorcross)
 - [tre.vectorDistance](#tre-vectordistance)
 - [tre.vectorDot](#tre-vectordot)
