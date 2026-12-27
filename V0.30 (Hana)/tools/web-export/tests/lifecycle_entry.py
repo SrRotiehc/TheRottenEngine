@@ -13,6 +13,13 @@ assert (extracted/"assets/marker.png").is_file()
 try:be.extractProject("/tmp/web-project.tre",str(extracted))
 except FileExistsError:pass
 else:raise AssertionError("existing extraction destination overwritten")
+backup=root/"backup.tre"
+if not backup.exists():
+    be.packProject(str(extracted),str(backup),entry="main.py")
+assert be.projectInfo(str(backup))["entry"]=="main.py"
+try:be.packProject(str(extracted),str(backup),entry="main.py")
+except FileExistsError:pass
+else:raise AssertionError("existing archive overwritten")
 be.saveGame(str(save),{"visits":visits+1})
 document.body.dataset.visits=str(visits+1)
 be.start(320,240,"TRE Web persistence test")

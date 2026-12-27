@@ -1,5 +1,5 @@
 const canvas=document.querySelector("#canvas"),status=document.querySelector("#status");
-const storage=document.querySelector("#storage"),start=document.querySelector("#start"),stop=document.querySelector("#stop");
+const storage=document.querySelector("#storage"),start=document.querySelector("#start"),stop=document.querySelector("#stop"),retrySave=document.querySelector("#retry-save");
 let py,stopped=false,frames=0,raf=0,persistent=false,savePath="",syncInFlight=null,syncTimer=0;
 
 async function verified(path,expected){
@@ -45,10 +45,12 @@ function flushSaves(){
     if(!persistent || !py)return Promise.resolve(false);
     if(syncInFlight)return syncInFlight;
     syncInFlight=syncFS(false).then(()=>{
+        retrySave.hidden=true;
         storage.textContent="Browser saves synchronized.";
         document.body.dataset.storage="synchronized";
         return true;
     }).catch(err=>{
+        retrySave.hidden=false;
         storage.textContent="Save synchronization failed: "+String(err);
         document.body.dataset.storage="error";
         return false;
@@ -66,9 +68,9 @@ async function terminate(error){
         catch(err){error??=err;console.error(err)}
     }
     if(syncInFlight)await syncInFlight;
-    if(persistent)await flushSaves();
-    document.body.dataset.result=error?"fail":"stopped";
-    status.textContent=error?String(error):"Game ended. Reload to play again.";
+    const saved=!persistent || await flushSaves();
+    document.body.dataset.result=error?"fail":(saved?"stopped":"stopped-unsaved");
+    status.textContent=error?String(error):(saved?"Game ended. Reload to play again.":"Game stopped, but persistent saves were not synchronized. Retry before reloading.");
 }
 function draw(){
     if(stopped)return;
@@ -81,6 +83,12 @@ function draw(){
     }catch(err){void terminate(err)}
 }
 stop.addEventListener("click",()=>void terminate());
+retrySave.addEventListener("click",async()=>{
+    if(await flushSaves() && stopped && document.body.dataset.result==="stopped-unsaved"){
+        document.body.dataset.result="stopped";
+        status.textContent="Game ended. Browser saves synchronized. Reload to play again.";
+    }
+});
 canvas.addEventListener("pointerdown",()=>canvas.focus());
 document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="hidden")void flushSaves();

@@ -1538,6 +1538,7 @@ def packProject(source, destination, entry="main.py", *, overwrite=False):
     import hashlib
     import json
     import os
+    import sys
     import tempfile
     import zipfile
     source = _project_path(source)
@@ -1606,6 +1607,14 @@ def packProject(source, destination, entry="main.py", *, overwrite=False):
             os.fsync(stream.fileno())
         if overwrite:
             os.replace(temporary,destination)
+            temporary = None
+        elif sys.platform == "emscripten":
+            # Pyodide's single-threaded virtual FS can check and publish
+            # synchronously; unlike a native hardlink it is not a cross-tab
+            # or persistent-storage transaction. The web runner syncs IDBFS.
+            if os.path.lexists(destination):
+                raise FileExistsError(str(destination))
+            os.rename(temporary,destination)
             temporary = None
         elif os.name == "nt":
             # Windows rename refuses to replace an existing destination.

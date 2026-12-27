@@ -91,3 +91,23 @@ tests/browser_lifecycle.cjs with TRE_WEB_TEST_RUNTIME set to a directory
 containing playwright and @sparticuz/chromium in node_modules. It tests
 keyboard, native SDL touch coordinates, verified extraction no-overwrite, save
 reload and Stop using a fresh browser context.
+
+Browser packProject() also supports validated no-clobber output in this
+single-threaded virtual filesystem. Output written under TRE_WEB_SAVE_DIR
+requires synchronization for durability. A denied IndexedDB mount visibly
+falls back to temporary storage. A quota/write error during final synchronization
+shows stopped-unsaved, retains in-memory changes, and offers Retry save; do not
+reload while unsaved. Chromium tests exercise both denied storage and an actual
+128 KiB quota, including successful retry at 16 MiB.
+
+Native asset regression: generate a project with
+
+    python tests/generate_asset_project.py /tmp/tre-web-assets
+
+(host Pillow is required only to create original tiny fixtures), export it,
+then run tests/browser_assets.cjs with TRE_WEB_TEST_RUNTIME and TRE_WEB_TEST_URL
+set. It verifies rendered GLB geometry, JPEG/WebP colors, JPEG capture, and actual
+WAV playback through the WebAudio graph. GLTF is loaded separately. For storage
+policy tests, export tests/storage_entry.py as main.py in an otherwise empty
+project and use tests/browser_storage.cjs denied, then tests/browser_storage.cjs
+quota, with a new browser profile for each.

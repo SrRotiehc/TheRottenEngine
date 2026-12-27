@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 namespace blue {
+#ifndef TRE_WEB_NATIVE_ASSETS
 MeshData loadMesh(const std::string& path,bool materials){
     auto ext=std::filesystem::u8path(path).extension().u8string();
     std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
@@ -16,6 +17,7 @@ Bytes encodeJpeg(const Image&,int){throw std::runtime_error("TRE WebGL experimen
 namespace audio {
 Sound loadSound(const std::string&){throw std::runtime_error("TRE WebGL experiment has no audio decoder");}
 }
+#endif
 bool fallbackGpu(){return false;}
 void openGpuLibrary(){}
 void closeGpuLibrary(){}

@@ -294,7 +294,7 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 
 | Call | Behavior |
 | --- | --- |
-| <a name="tre-packproject"></a>`tre.packProject(source, destination, entry="main.py", *, overwrite=False)` | Pack regular files from a selected project directory into one deterministic .tre ZIP-based archive with versioned manifest and per-file SHA-256, atomic output; returns absolute path. Reject links, invalid paths, excessive sizes and name collisions. |
+| <a name="tre-packproject"></a>`tre.packProject(source, destination, entry="main.py", *, overwrite=False)` | Pack regular files from a selected project directory into one deterministic .tre ZIP-based archive with versioned manifest and per-file SHA-256, atomic output; returns absolute path. Reject links, invalid paths, excessive sizes and name collisions. Browser no-overwrite output uses synchronous single-thread virtual FS publication; synchronize the save mount for durability. |
 | <a name="tre-projectinfo"></a>`tre.projectInfo(path)` | Verify archive structure, manifest and all file digests and return manifest dict. Does not execute project code. |
 | <a name="tre-openproject"></a>`tre.openProject(path)` | Validate and extract an archive into a private temporary directory; return Project context-manager handle. No script execution or chdir. Keep alive while assets/media are used. |
 | <a name="project-asset"></a>`Project.asset(relative_path)` | Resolve a declared archive member into its absolute temporary path for existing loaders. Reject unknown and invalid paths. |

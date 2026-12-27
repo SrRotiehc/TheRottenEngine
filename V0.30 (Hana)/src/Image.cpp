@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <cmath>
 #include <sstream>
-#ifndef TRE_WEB_EXPERIMENT
+#if !defined(TRE_WEB_EXPERIMENT) || defined(TRE_WEB_NATIVE_ASSETS)
 #include <webp/decode.h>
 #endif
 #include <stdexcept>
@@ -213,8 +213,8 @@ Image decodeImage(const Bytes& bytes, unsigned limit) {
         image = decodeContainer(bytes, limit);
     } else if (bytes.size() >= 12 && !std::memcmp(bytes.data(),"RIFF",4) &&
         !std::memcmp(bytes.data()+8,"WEBP",4)) {
-#ifdef TRE_WEB_EXPERIMENT
-        throw std::runtime_error("TRE WebGL experiment has no WebP decoder");
+#if defined(TRE_WEB_EXPERIMENT) && !defined(TRE_WEB_NATIVE_ASSETS)
+        throw std::runtime_error("TRE WebGL minimal build has no WebP decoder");
 #else
         WebPBitstreamFeatures info{};
         if (WebPGetFeatures(bytes.data(),bytes.size(),&info) != VP8_STATUS_OK || info.has_animation)
