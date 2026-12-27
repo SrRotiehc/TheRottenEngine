@@ -31,7 +31,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 
 | Call | Behavior |
 | --- | --- |
-| <a name="tre-loadasync"></a>`tre.loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None)` | Queue CPU decoding for image, model, font or sound. Start the window first. Supply extra loader arguments in the options dictionary. |
+| <a name="tre-loadasync"></a>`tre.loadAsync(kind, path, *, size=None, pos=None, texture=None, options=None)` | Queue CPU decoding for image, model, font or sound on supported native builds. Start the window first. Supply extra loader arguments in the options dictionary. Browser build rejects OS-thread loading; load synchronously between frames. |
 | <a name="assettask-ready"></a>`AssetTask.ready()` | Check completion without waiting. Failed tasks are also ready. |
 | <a name="assettask-result"></a>`AssetTask.result()` | Wait if needed and finalize loading on the window thread. Images produce a Hud. Repeated calls return the same object. Decoder errors surface here. |
 | <a name="tre-cachestats"></a>`tre.cacheStats()` | Read CPU cache hits and misses. Keys include path, modification time and variant. |
@@ -284,8 +284,8 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 | <a name="surfacetransition-toworld"></a>`SurfaceTransition.toWorld(depth)` | Align 3D plane to current HUD screen rectangle at positive axial depth; returns plane. |
 | <a name="surfacetransition-tohud"></a>`SurfaceTransition.toHud()` | Project a front-facing positive-scale camera-parallel plane to rectangular HUD; return HUD. Reject tilted/back-facing planes. |
 | <a name="surfacetransition-render"></a>`SurfaceTransition.render(progress=0)` | Draw HUD at 0, real world plane at 1, alpha-over blend between; preserve original opacity. |
-| <a name="tre-textureformats"></a>`tre.textureFormats()` | List supported explicit sized texture formats for active GL context. |
-| <a name="tre-createtexture"></a>`tre.createTexture(width, height, pixels, format="rgba8")` | Create GPU texture from exact top-down raw interleaved bytes: r8, rg8, rgb8, rgba8, rgba16 UNORM, rgba16f IEEE half, rgba32f IEEE single (little-endian). Optional BC1/BC3 pre-encoded 4x4 blocks. Verifies GL storage; no fallback/decoding. |
+| <a name="tre-textureformats"></a>`tre.textureFormats()` | List supported explicit sized texture formats for active GL context. WebGL2 currently exposes r8, rg8, rgb8 and rgba8. |
+| <a name="tre-createtexture"></a>`tre.createTexture(width, height, pixels, format="rgba8")` | Create GPU texture from exact top-down raw interleaved bytes: r8, rg8, rgb8, rgba8, rgba16 UNORM, rgba16f IEEE half, rgba32f IEEE single (little-endian). Optional BC1/BC3 pre-encoded 4x4 blocks. Verifies GL storage; no fallback/decoding. WebGL2 accepts the core sized eight-bit formats only, using successful exact sized upload rather than unsupported desktop storage introspection. |
 | <a name="source-textureformat"></a>`TextureSource.textureFormat()` | Return sized storage format (e.g. rgba8, rgba16f or bc3). Existing image/canvas/render targets retain RGBA8. |
 | <a name="tre-gpucapabilities"></a>`tre.gpuCapabilities()` | Return independent dict of actual GL version/profile, vendor, renderer, shader version, limits, timer/occlusion query bits and compression advertised; None without context. Advertised compression is not a promise of decoder support. |
 
@@ -294,7 +294,7 @@ RenderTexture capture requires a TRE graphics context. A target is not a window 
 
 | Call | Behavior |
 | --- | --- |
-| <a name="tre-packproject"></a>`tre.packProject(source, destination, entry="main.py", *, overwrite=False)` | Pack regular files from a selected project directory into one deterministic .tre ZIP-based archive with versioned manifest and per-file SHA-256, atomic output; returns absolute path. Reject links, invalid paths, excessive sizes and name collisions. |
+| <a name="tre-packproject"></a>`tre.packProject(source, destination, entry="main.py", *, overwrite=False)` | Pack regular files from a selected project directory into one deterministic .tre ZIP-based archive with versioned manifest and per-file SHA-256, atomic output; returns absolute path. Reject links, invalid paths, excessive sizes and name collisions. Android requires kernel/filesystem RENAME_NOREPLACE for no-overwrite output; explicit error on older kernels. Browser uses synchronous single-thread virtual FS publication; synchronize the save mount for durability. |
 | <a name="tre-projectinfo"></a>`tre.projectInfo(path)` | Verify archive structure, manifest and all file digests and return manifest dict. Does not execute project code. |
 | <a name="tre-openproject"></a>`tre.openProject(path)` | Validate and extract an archive into a private temporary directory; return Project context-manager handle. No script execution or chdir. Keep alive while assets/media are used. |
 | <a name="project-asset"></a>`Project.asset(relative_path)` | Resolve a declared archive member into its absolute temporary path for existing loaders. Reject unknown and invalid paths. |
@@ -350,7 +350,7 @@ See [project archive format and limits](tools/PROJECT_FORMAT.md).
 | <a name="tre-windowvisible"></a>`tre.windowVisible()` | Return SDL logical shown/hidden flag for current window. |
 | <a name="tre-muxmedia"></a>`tre.muxMedia(video, audio, destination, *, fit="video", overwrite=False, timeout=120)` | Combine first visual stream and first audio stream of explicitly supplied local files. Align starts, fit video duration by padding/trimming audio or fit="shortest", output MP4/MOV/MKV/WebM reencoded, optional local FFmpeg/FFprobe, atomic and no overwrite by default. |
 | <a name="tre-raycastbatch"></a>`tre.raycastBatch(rays, mask=0xffffffff)` | Up to 65,536 ordered ray specs (origin,direction,distance) or (origin,direction,distance,mask), validate whole input before querying. One world/BVH refresh, identical nearest-hit Model/distance/position or None per ray. Per-ray mask overrides default. |
-| <a name="tre-extractproject"></a>`tre.extractProject(path, destination)` | Verify every member/digest of a local .tre v1 and persist to a new destination directory atomically without overwriting. Returns absolute path. Existing target or unsupported atomic no-clobber filesystem rejects; never runs project code. Linux/Windows implementation. |
+| <a name="tre-extractproject"></a>`tre.extractProject(path, destination)` | Verify every member/digest of a local .tre v1 and persist to a new destination directory atomically without overwriting. Returns absolute path. Existing target or unsupported atomic no-clobber filesystem rejects; never runs project code. Linux/Windows native implementation; Android requires kernel/filesystem RENAME_NOREPLACE, otherwise explicit error. Single-threaded browser virtual filesystem also supports no-overwrite publication. Browser persistence needs the exported save mount and synchronization. |
 
 ## Alphabetical index
 

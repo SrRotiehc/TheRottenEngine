@@ -158,8 +158,18 @@ def real_smoke(root,args):
         "be.setGPU('mesa',path=str(driver))\n"
         "be.start(64,64,'Bundled Mesa test')\n"
         "assert 'Mesa' in be._versions()['opengl']\n"
+        "renderer=be.gpuName()\n"
+        "if os.environ.get('GALLIUM_DRIVER')=='llvmpipe': assert 'llvmpipe' in renderer.lower(),renderer\n"
+        "import ctypes\n"
+        "kernel=ctypes.WinDLL('kernel32',use_last_error=True)\n"
+        "kernel.GetModuleHandleW.argtypes=[ctypes.c_wchar_p]; kernel.GetModuleHandleW.restype=ctypes.c_void_p\n"
+        "handle=kernel.GetModuleHandleW(str(driver)); assert handle,ctypes.get_last_error()\n"
+        "buffer=ctypes.create_unicode_buffer(32768)\n"
+        "kernel.GetModuleFileNameW.argtypes=[ctypes.c_void_p,ctypes.c_wchar_p,ctypes.c_uint32]; kernel.GetModuleFileNameW.restype=ctypes.c_uint32\n"
+        "assert kernel.GetModuleFileNameW(handle,buffer,len(buffer))>0\n"
+        "assert Path(buffer.value).samefile(driver),(buffer.value,driver)\n"
         "be.loadModel('cube',pos=(0,0,-2)).render()\n"
-        "be.flip()\nbe.quit()\nprint('PACKAGED_MESA_RENDER_OK')\n"
+        "be.flip()\nbe.quit()\nprint('PACKAGED_MESA_RENDER_OK',renderer,ascii(str(driver)))\n"
         "raise SystemExit(17)\n",encoding="utf-8")
     version=f"{sys.version_info.major}.{sys.version_info.minor}"
     archive=root/"game.zip"
@@ -177,6 +187,7 @@ def real_smoke(root,args):
     child=subprocess.run([str(extracted/"runtime/python.exe"),"-I",str(extracted/"launch.py")],
                          cwd=root,env=env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=90)
     assert child.returncode==17 and "PACKAGED_MESA_RENDER_OK" in child.stdout,(child.returncode,child.stdout,child.stderr)
+    print(child.stdout.strip())
     print("MESA_BUNDLE_RENDER_OK")
 
 

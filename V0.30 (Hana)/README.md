@@ -279,7 +279,7 @@ be.exportMedia("source.mp4", "clip.mp4", start=2, end=8, size=(640,360))
 
 ## Package desktop games locally
 
-Use the [desktop packaging guide](tools/PACKAGING.md). The Linux .run requires a compatible local 64-bit CPython/SDL/OpenGL runtime and launches only the explicitly selected game/asset files. The Windows staging archive uses a caller-supplied trusted embeddable Python runtime. Android/APK/XAPK, native Windows launcher creation and Web remain separate milestones.
+Use the [desktop packaging guide](tools/PACKAGING.md). The Linux .run requires a compatible local 64-bit CPython/SDL/OpenGL runtime and launches only the explicitly selected game/asset files. The Windows staging archive uses a caller-supplied trusted embeddable Python runtime. The Windows package can include a native Game.exe launcher; Android APK/XAPK and browser exporting have separate local toolchains and platform-specific constraints.
 
 ## Editable text
 
@@ -1485,34 +1485,39 @@ finally:
 
 Use driver=None for a hidden native context on Windows/Linux. Offscreen flip does not swap or display. The graphics driver must support a usable context; the SDL offscreen backend on Linux can operate without DISPLAY where available. Window presentation and pointer capture operations are rejected. See [wheel packaging](tools/WHEELS.md) for optional development installs and [Android cross-smoke](tools/android/CROSS_SMOKE.md) for separately verified platform milestones.
 
-## Experimental browser export
+## Browser export (WebGL2 target)
 
-The separate [WebGL2 build](tools/web-experiment/README.md) compiles the real
-TRE renderer as a CPython/WebAssembly extension. The local
-[export tool](tools/web-export/README.md) generates a ready-to-serve directory
-from a trusted project folder or verified .tre archive, using a separately
-provided pinned Pyodide runtime and matching wheel. It never executes a project
-during packaging. Browser code initializes models then exposes a cooperative
-`frame()` callback instead of a blocking desktop while loop. Actual Chromium
-tests rendered 3D/HUD/PNG assets and accepted SDL keyboard movement. It is an
-experimental subset, not full desktop feature parity: unsupported importers,
-native media/audio, GPU texture buffers and other platform-specific operations
-are gated. No public website is deployed automatically.
+The [WebGL2 native build](tools/web-experiment/README.md) compiles TRE as a
+CPython/WebAssembly extension. The [local exporter](tools/web-export/README.md)
+produces a ready-to-serve directory from a trusted project folder or verified
+.tre with a pinned Pyodide runtime and matching wheel. It never executes a
+project while packaging. Games expose a nonblocking `frame()` callback.
+Real Chromium tests cover 3D/HUD, keyboard/touch, GLTF/GLB, JPEG/WebP/PNG,
+JPEG capture, WAV WebAudio, r8/rg8/rgb8/rgba8 raw texture pixels, cooperative
+FPS caps, project pack/extract and IndexedDB persistence/reload with explicit
+quota and denial recovery. This is a verified browser target subset, not
+desktop parity. Native threads, FFmpeg/device capture, advanced formats
+and OS-only operations are unsupported where documented. Browser save
+durability requires successful sync; concurrent tabs are not supported.
+No site is deployed automatically.
 
-## Experimental Android APK export
+## Android APK and XAPK export
 
-The guarded [Android backend and local APK exporter](tools/android/RENDERER_PROBE.md)
-are separate from desktop compilation. The x86_64 Android API24 emulator
-ran the real TRE Python module/SDL Activity, validated exact cube/HUD pixel
-colors and keyboard/touch/mouse-source input; the ARM64 module and debug APK
-also build, but physical ARM64 device execution has not been tested. GLES3.0 is
-an explicitly limited proof variant, while the main experimental target is
-GLES3.2. The local APK tool consumes the caller's trusted project folder or
-verified .tre and local target toolchain/runtimes, and does not publish an app
-or distribute private signing keys. Native Android media codecs and context
-loss, advanced graphics, ARM64 device tests and release signing remain separate
-compatibility work. Do not treat a debug proof APK as a complete production
-release.
+The [Android local exporter](tools/android/PORTABILITY.md) uses the supplied
+toolchain and runtimes, native SDL Activity and verified .tre project. It
+supports debug, unsigned and explicit release signing; no private keys are
+bundled. x86_64 Android API24 was tested on the emulator; ARM64 is cross-built,
+signed and 16 KiB aligned, not certified on a physical device. GLES3.0 is a
+limited opt-in profile; GLES3.2 requires a compatible runtime. Older kernels may
+not provide atomic no-overwrite rename for project files/directories; errors
+are explicit and do not weaken the guarantee. Native FFmpeg/device operations
+are platform-limited; a lost EGL context requires a fresh Activity restart.
+
+The separate [XAPK v2 tool](tools/android/XAPK.md) packs a signed, self-contained
+APK, validates metadata/signatures and extracts the original byte-for-byte.
+Tested with independently parsed TRE x86_64 and ARM64 APKs and Android package
+manager installation of the extracted x86 APK. Multi-split and commercial
+installer acceptance are not claimed. No public store upload is performed.
 
 ## Optional future-version proofs
 
@@ -1532,7 +1537,12 @@ explicitly select it with setGPU("mesa", path=...). It never installs a driver
 globally, downloads a runtime, or changes the normal GPU if the option is not
 used. Verify the specific redistribution rights; no universal hardware
 compatibility is promised. Linux may use the system Mesa driver/offscreen
-backend if available.
+backend if available. The [portable Mesa staging helper](tools/mesa-portable/README.md)
+verifies frozen official MSYS2 UCRT64 package signatures/hashes, stages the
+required PE dependency closure with notices and source provenance, and was
+validated with a real packaged Windows game selecting bundle-local llvmpipe.
+Follow the documented corresponding-source and redistribution obligations;
+no driver package is published automatically.
 
 ## Build
 

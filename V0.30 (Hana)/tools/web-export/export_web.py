@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -72,7 +73,9 @@ def verify_wheel(wheel):
                 raise ValueError("TRE binary is not WebAssembly")
 
 
-def export(source,destination,*,entry=None,runtime,wheel,notices,hana_source=ROOT/"src/Hana.py"):
+def export(source,destination,*,entry=None,runtime,wheel,notices,save_id=None,hana_source=ROOT/"src/Hana.py"):
+    if save_id is not None and (not isinstance(save_id,str) or re.fullmatch(r"[A-Za-z0-9_-]{1,64}",save_id) is None):
+        raise ValueError("save_id must contain 1..64 ASCII letters, digits, underscores or hyphens")
     source=Path(source).absolute()
     if source.is_symlink():
         raise ValueError("Project source must not be a symbolic link")
@@ -129,7 +132,7 @@ def export(source,destination,*,entry=None,runtime,wheel,notices,hana_source=ROO
                  for p in [project,destwheel,stage/"project_api.py",*(rt/n for n in RUNTIME_FILES)]}
         config={"format":"TRE-web-export","version":1,"experimental":True,
                 "runtime":RUNTIME_VERSION,"abi":ABI,"entry":manifest["entry"],
-                "project":manifest,"files":records}
+                "project":manifest,"files":records,"save_id":save_id or records["project.tre"]["sha256"]}
         (stage/"export.json").write_text(json.dumps(config,ensure_ascii=False,indent=2)+"\n","utf-8")
         (stage/"README.txt").write_text(
             "Experimental TRE WebGL2 export. Serve directory via HTTP localhost or HTTPS.\n"
@@ -151,6 +154,7 @@ def main():
     p.add_argument("source")
     p.add_argument("destination")
     p.add_argument("--entry")
+    p.add_argument("--save-id",help="Stable browser save namespace across project revisions (1..64 ASCII letters/digits/_/-)")
     p.add_argument("--runtime",required=True)
     p.add_argument("--wheel",required=True)
     p.add_argument("--notices",required=True)
@@ -158,7 +162,7 @@ def main():
     a=p.parse_args()
     try:
         print(export(a.source,a.destination,entry=a.entry,runtime=a.runtime,wheel=a.wheel,
-                     notices=a.notices,hana_source=a.hana_source))
+                     notices=a.notices,save_id=a.save_id,hana_source=a.hana_source))
     except (ValueError,RuntimeError,OSError,zipfile.BadZipFile) as e:
         p.exit(2,f"TRE web export: {e}\n")
 

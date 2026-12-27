@@ -31,7 +31,11 @@ with be.openProject("my_game.tre") as project:
 - `packProject(source, destination, entry="main.py", *, overwrite=False)` returns
   the absolute path to the archive. Writes through a sibling temporary file and
   commits atomically; existing destinations are not replaced unless explicitly
-  requested. On POSIX, atomic no-overwrite requires filesystem hardlink support.
+  requested. On desktop POSIX, atomic no-overwrite requires filesystem hardlink support.
+  Android uses kernel RENAME_NOREPLACE (explicit TRE-E011 if unavailable).
+  Web uses a synchronous checked rename in the single-thread virtual filesystem;
+  use the exported IndexedDB save mount and sync for durability, not cross-tab
+  atomic persistence.
 - `projectInfo(path)` streams and verifies **all** files and returns the
   manifest, without extracting anything.
 - `openProject(path)` returns a `Project` context manager after verification and
@@ -70,10 +74,15 @@ as `openProject` and verifies every file into a private sibling staging
 directory before publishing the complete directory. It never replaces an
 existing destination, extracts symlinks, executes code or changes the
 working directory. Linux uses atomic `renameat2(RENAME_NOREPLACE)`; Windows
-uses its no-replace rename. If the selected filesystem does not support
+uses its no-replace rename; Android uses kernel RENAME_NOREPLACE, which may
+fail explicitly on older kernels or restricted filesystems. The single-threaded
+Web virtual filesystem uses a synchronous checked rename; persistence requires
+successful IndexedDB synchronization, not a native cross-tab transaction.
+If the selected native filesystem does not support
 atomic no-overwrite directory rename, extraction fails explicitly instead
 of falling back to an unsafe replacement. Failed validation removes the
-staging directory. Successful extraction is persistent; the original archive
+staging directory. Successful native extraction is persistent; web extraction persists only after
+successful synchronization to the save mount. The original archive
 and its manifest stay unchanged. The metadata manifest can be read using
 `projectInfo`. The extracted folder contains all project files, not the
 reserved archive metadata member.
