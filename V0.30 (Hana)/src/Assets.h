@@ -56,6 +56,7 @@ Image decodeImage(const Bytes& bytes, unsigned limit);
 Image decodePng(const Bytes& bytes, unsigned limit);
 Image decodeJpeg(const Bytes& bytes, unsigned limit);
 Bytes encodeJpeg(const Image& image, int quality);
+Image decodeBlocks(const std::uint8_t* data, std::size_t length, unsigned w, unsigned h, bool bc3, unsigned limit);
 Image decodeContainer(const Bytes& bytes, unsigned limit);
 
 } // namespace blue

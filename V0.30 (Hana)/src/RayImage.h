@@ -192,6 +192,15 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
     settings.light=lightDirection;settings.ambient=ambient;settings.background=rgb(background);settings.shadows=shadows;
     rt::validate(settings);
     if(backend!="cpu"&&backend!="gpu")throw py::value_error("TRE ray tracing backend must be cpu or gpu.");
+    if(backend=="gpu" && allowCompatibility){
+        auto data=capture(input,reflection,false);
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(TRE_GLES_BACKEND)
+        try{return pixels(*data,settings,true);}
+        catch(const std::invalid_argument&){}
+        catch(const std::runtime_error&){}
+#endif
+        return pixels(*data,settings,false);
+    }
     if(backend=="gpu")rayGpu::validate(settings,0);
     auto snapshot=capture(input,reflection,backend=="gpu");
     return pixels(*snapshot,settings,backend=="gpu");

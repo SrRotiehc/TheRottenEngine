@@ -511,5 +511,17 @@ from system_helpers import verify as verify_system_helpers
 verify_system_helpers(e,call)
 from performance_api import verify as verify_performance
 verify_performance(e,call)
+assert call(e.androidMedia)=="unavailable"
+call(e.setCompatibility,"legacy")
+e.start(160,120)
+try:
+    assert call(e.capabilities)["effective"]=="legacy"
+    assert call(e.safeArea)==(0,0,*e.resolution())
+    assert e.capabilities()["shadowSize"]<=1024
+    assert not e.capabilities()["gpuSkinning"]
+    e.flip()
+finally:
+    e.quit()
+    e.setCompatibility(None)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

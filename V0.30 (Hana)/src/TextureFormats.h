@@ -102,11 +102,25 @@ void validateFloats(const Format& format,const py::bytes& pixels){
 std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::string& name){
     checkTextureThread();
 #ifdef TRE_EXPERIMENTAL_GLES30
-    throw py::value_error("TRE explicit GPU texture storage is not available in experimental GLES 3.0.");
+    if(!allowCompatibility || (name!="bc1" && name!="bc3" && name!="rgba8"))
+        throw py::value_error("TRE explicit GPU texture storage is not available in experimental GLES 3.0.");
 #endif
     const Format* format=nullptr;
     for(auto& item:formats)if(name==item.name){format=&item;break;}
     if(!format)throw py::value_error("TRE unknown explicit texture format; see textureFormats().");
+#ifndef TRE_WEB_EXPERIMENT
+    if(allowCompatibility && format->compressed &&
+#ifdef TRE_EXPERIMENTAL_GLES30
+       true
+#else
+       !supported(*format,compressedFormats())
+#endif
+    ){
+        if(pixels.size()!=payload(*format,w,h))throw py::value_error("Invalid BC payload size");
+        auto raw=blue::decodeBlocks(reinterpret_cast<const std::uint8_t*>(pixels.c_str()),pixels.size(),w,h,name=="bc3",textureLimit());
+        return create(w,h,py::bytes(reinterpret_cast<const char*>(raw.rgba.data()),raw.rgba.size()),"rgba8");
+    }
+#endif
 #ifdef TRE_WEB_EXPERIMENT
     if(format->compressed || format->scalar!=1)
         throw py::value_error("TRE WebGL raw texture format unavailable; see textureFormats().");
@@ -180,7 +194,7 @@ std::shared_ptr<Canvas> create(int w,int h,const py::bytes& pixels,const std::st
     gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER,GLuint(oldBuffer));
     glBindTexture(GL_TEXTURE_2D,GLuint(oldTexture));
     if(!storage->id || error!=GL_NO_ERROR
-#ifndef TRE_WEB_EXPERIMENT
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(TRE_EXPERIMENTAL_GLES30)
        || GLenum(actual)!=format->internal || bool(compressed)!=format->compressed
 #endif
     )

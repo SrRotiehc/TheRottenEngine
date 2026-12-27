@@ -3001,3 +3001,144 @@ def systemInfo():
             "python":platform.python_version(),"bits":64 if sys.maxsize>2**32 else 32,
             "logicalCPU":logical,"availableCPU":usable,"ramTotal":total,"ramAvailable":available,
             "displayCount":displays,"graphics":graphics}
+
+# Compatibility is opt-in. Existing applications keep the original native
+# validation, explicit GPU selection and quality settings.
+_compat = {"profile":None,"mesa":None,"silent":False,"attempts":[],"effective":None}
+_start_native = start
+_gpu_native = setGPU
+_gpu_explicit = False
+
+def setGPU(*args, **kwargs):
+    global _gpu_explicit
+    result = _gpu_native(*args, **kwargs)
+    if not _compatState()[0]:
+        _gpu_explicit = bool(args and args[0] is not None or kwargs.get("index") is not None)
+    return result
+
+def setCompatibility(profile="auto", *, mesa=None, silent=True):
+    """Choose an optional start policy before opening the main window."""
+    import os, sys
+    if _compatState()[0]:
+        raise RuntimeError("Call setCompatibility before start().")
+    if profile not in (None,"auto","legacy","mobile","modern") or type(silent) is not bool:
+        raise ValueError("Select auto, legacy, mobile, modern or None and a boolean silent option.")
+    if mesa is not None and mesa is not False:
+        if sys.platform == "win32":
+            from pathlib import Path
+            dll = Path(os.fspath(mesa))
+            if not dll.is_absolute() or dll.name.lower()!="opengl32.dll" or not dll.is_file():
+                raise ValueError("Select the absolute path to a trusted Mesa opengl32.dll.")
+            mesa=str(dll.resolve())
+        elif not (sys.platform.startswith("linux") and mesa is True):
+            raise ValueError("Use mesa=True on Linux or a trusted DLL path on Windows.")
+    _compat.update(profile=profile, mesa=mesa, silent=bool(profile and silent), attempts=[], effective=None)
+    _compatPolicy(profile is not None,_compat["silent"],0)
+
+def _start_compatible(args,kwargs):
+    import os, sys
+    from contextlib import contextmanager
+    linux=sys.platform.startswith("linux") and not hasattr(sys,"getandroidapilevel")
+    desktop=linux or sys.platform=="win32"
+    # Never override the player's explicit display or graphics selection.
+    drivers=[None]
+    if linux and not os.environ.get("SDL_VIDEODRIVER"):
+        if os.environ.get("WAYLAND_DISPLAY"): drivers.append("wayland")
+        if os.environ.get("DISPLAY"): drivers.append("x11")
+    attempts=_compat["attempts"]=[]
+    choices=[None]
+    if desktop and not _gpu_explicit:
+        choices=["discrete"] # The native selector also retries the default adapter.
+        if _compat["mesa"]: choices.append("mesa")
+    @contextmanager
+    def select_driver(name):
+        before=os.environ.get("SDL_VIDEODRIVER")
+        if name: os.environ["SDL_VIDEODRIVER"]=name
+        try: yield
+        finally:
+            if name:
+                if before is None:os.environ.pop("SDL_VIDEODRIVER",None)
+                else:os.environ["SDL_VIDEODRIVER"]=before
+    for adapter in choices:
+        for driver in drivers:
+            try:
+                if adapter=="discrete": _gpu_native("discrete")
+                elif adapter=="mesa":
+                    if linux:_gpu_native("mesa")
+                    else:_gpu_native("mesa",path=_compat["mesa"])
+                with select_driver(driver): _start_native(*args,**kwargs)
+                return
+            except RuntimeError as exc:
+                if _compatState()[0]:raise
+                attempts.append((driver or "default",adapter or "configured",str(exc)))
+                if adapter==choices[-1] and driver==drivers[-1]:
+                    if desktop and not _gpu_explicit:_gpu_native()
+                    exc.add_note("TRE initialization attempts: "+repr(attempts))
+                    raise
+
+def start(*args,**kwargs):
+    if not _compat["profile"] or _compatState()[0]:
+        return _start_native(*args,**kwargs)
+    _start_compatible(args,kwargs)
+    try:
+        gl=gpuCapabilities()
+        profile=_compat["profile"]
+        if profile=="auto":
+            software=any(x in gl["renderer"].lower() for x in ("llvmpipe","softpipe","swiftshader","basic render"))
+            profile="mobile" if gl["profile"]!="core" else (
+                "legacy" if software or gl["limits"]["max_texture_size"]<4096 else "modern")
+        _compat["effective"]=profile
+        if profile in ("mobile","legacy"):
+            budget=32 if profile=="mobile" else 48
+            _compatPolicy(True,_compat["silent"],512 if profile=="mobile" else 1024)
+            setTextureCache(budget)
+            setMeshCache(budget)
+            setLightLimit(8)
+            if not gl["limits"]["max_texture_buffer_texels"] or profile=="legacy":
+                setGpuSkinning(False)
+            setDynamicResolution(True,targetFPS=60,minScale=.5,maxScale=.8 if profile=="mobile" else 1.)
+        elif gl["limits"]["max_texture_size"]<2048:
+            _compatPolicy(True,_compat["silent"],1024)
+    except Exception:
+        quit()
+        raise
+
+def capabilities():
+    """Return actual context data and the selected compatibility policy."""
+    import sys
+    alive,driver,skin,shadow,silent=_compatState()
+    gl=gpuCapabilities() if alive else None
+    return {"profile":_compat["profile"],"effective":_compat["effective"] if alive else None,
+            "videoDriver":driver,"graphics":gl,"gpuSkinning":bool(alive and skin),
+            "gpuRayTracing":bool(gl and gl["profile"]=="core"),"silentOutput":silent,
+            "shadowSize":shadow if alive else None,"attempts":list(_compat["attempts"]),
+            "androidMedia":sys.platform=="android" and "_androidRequest" in globals()}
+
+def safeArea():
+    """Return the visible content rectangle in top-left render coordinates."""
+    w,h=resolution()
+    if "_androidRequest" not in globals():return (0,0,w,h)
+    ww,hh,l,t,r,b=map(int,_androidRequest("insets",b"").decode().split())
+    if ww<=0 or hh<=0:return (0,0,w,h)
+    scale=min(ww/w,hh/h)
+    def edges(size,screen,first,last):
+        bar=(screen-size*scale)*.5
+        a=min(size,max(0,_math.ceil((first-bar)/scale-1e-6)))
+        z=max(a,min(size,_math.floor((screen-last-bar)/scale+1e-6)))
+        return a,z-a
+    x,width=edges(w,ww,l,r)
+    y,height=edges(h,hh,t,b)
+    return x,y,width,height
+
+def androidMedia(action="status",path=None):
+    """Start full-screen native video or request a photo. Poll status on the game thread."""
+    import os
+    if action not in ("status","video","photo","stop"): raise ValueError("Unknown Android media action")
+    if "_androidRequest" not in globals():
+        if action=="status":return "unavailable"
+        raise RuntimeError("Android Activity required")
+    if action=="video":
+        path=os.path.realpath(os.fspath(path))
+        if not os.path.isfile(path): raise FileNotFoundError(path)
+    elif path is not None:raise ValueError("Only video accepts a path")
+    return _androidRequest(action,(path or "").encode("utf-8")).decode("utf-8")

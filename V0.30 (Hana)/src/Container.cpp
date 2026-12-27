@@ -209,7 +209,27 @@ void expandBlock(Format format, const Byte* data, Byte* rgba) {
         default: throw std::runtime_error("Invalid compressed format");
     }
 }
+Image decodeBlocksImpl(const Byte* data,std::size_t length,std::size_t w,std::size_t h,Format fmt,unsigned limit){
+    Image image;
+    unsigned size=fmt==Format::BC1 || fmt==Format::BC4 ? 8 : 16;
+    check(((w+3)/4)*((h+3)/4)*size<=length, "Truncated compressed image");
+    image.allocate(w,h,limit);
+    for (std::size_t y=0; y<h; y+=4) for (std::size_t x=0; x<w; x+=4) {
+        alignas(8) Byte block[64]{}, source[16]{};
+        std::memcpy(source,data,size);
+        expandBlock(fmt,source,block);
+        data+=size;
+        for (unsigned j=0; j<4 && y+j<h; ++j)
+            std::memcpy(image.rgba.data()+4*((y+j)*w+x),block+16*j,4*std::min<std::size_t>(4,w-x));
+    }
+    return image;
+}
 } // namespace
+
+Image decodeBlocks(const std::uint8_t* data,std::size_t length,unsigned w,unsigned h,bool bc3,unsigned limit){
+    check(w && h && w<=limit && h<=limit && w<=67108864u/h,"Invalid block texture dimensions");
+    return decodeBlocksImpl(data,length,w,h,bc3?Format::BC3:Format::BC1,limit);
+}
 
 Image decodeContainer(const Bytes& bytes, unsigned limit) {
     bool isDDS = u32(bytes,0)==code("DDS ");
@@ -221,17 +241,7 @@ Image decodeContainer(const Bytes& bytes, unsigned limit) {
     auto fmt=level.format;
     Image image;
     if (fmt>=Format::BC1) {
-        unsigned size=fmt==Format::BC1 || fmt==Format::BC4 ? 8 : 16;
-        check(((w+3)/4)*((h+3)/4)*size<=level.length, "Truncated compressed image");
-        image.allocate(w,h,limit);
-        for (std::size_t y=0; y<h; y+=4) for (std::size_t x=0; x<w; x+=4) {
-            alignas(8) Byte block[64]{}, source[16]{};
-            std::memcpy(source,data,size);
-            expandBlock(fmt,source,block);
-            data+=size;
-            for (unsigned j=0; j<4 && y+j<h; ++j)
-                std::memcpy(image.rgba.data()+4*((y+j)*w+x),block+16*j,4*std::min<std::size_t>(4,w-x));
-        }
+        image=decodeBlocksImpl(data,level.length,w,h,fmt,limit);
     } else {
         int channels=fmt==Format::R ? 1 : fmt==Format::RG ? 2 : fmt==Format::RGB || fmt==Format::BGR ? 3 : 4;
         bool blueFirst=fmt==Format::BGR || fmt==Format::BGRA || fmt==Format::BGRX;

@@ -37,6 +37,9 @@ namespace py = nanobind;
 #include <cerrno>
 #endif
 #include <SDL2/SDL.h>
+#if defined(__linux__) && !defined(__ANDROID__) && SDL_VERSION_ATLEAST(2,24,0)
+#pragma weak SDL_ResetHint
+#endif
 #ifdef TRE_WEB_EXPERIMENT
 #include "src/WebGLBridge.h"
 #else
@@ -44,6 +47,7 @@ namespace py = nanobind;
 #endif
 #include <cstring>
 #include "src/InputDevices.h"
+#include "src/AndroidBridge.h"
 #ifdef TRE_WEB_EXPERIMENT
 namespace blue::audioInput {
 inline void shutdown(){}
@@ -428,6 +432,9 @@ void requireWindowView(const char* operation){
     if(offscreenCaptureActive)
         throw std::runtime_error(std::string("TRE ")+operation+" is not available during offscreen capture.");
 }
+// Disabled by default. Only an explicit project policy relaxes GPU requests.
+bool allowCompatibility=false;
+int compatShadowLimit=0;
 bool g_glAlive=false;                  //true while the OpenGL context exists
 float g_shade[3]={1.0f,1.0f,1.0f};     //global shade color
 bool g_wireframe=false;
@@ -2661,7 +2668,8 @@ void setRenderDepth(py::handle value) {
     g_camera.renderDepth=depth;
     g_camera.dirty=true;
 }
-void configureLighting(const blue::Lighting& config) {
+void configureLighting(blue::Lighting config) {
+    if(compatShadowLimit)config.size=std::min(config.size,compatShadowLimit);
     requireGL();
     flushScene();
     if(config.direction!=lighting.direction || config.size!=lighting.size ||
@@ -2740,6 +2748,11 @@ void initVideo(const std::optional<std::string>& driver){
     int result=0;
     std::string error;
     if(driver && !SDL_WasInit(SDL_INIT_VIDEO)){
+#if SDL_VERSION_ATLEAST(2,24,0)
+#if defined(__linux__) && !defined(__ANDROID__)
+        if(!SDL_ResetHint)
+            throw std::runtime_error("TRE explicit offscreen selection needs SDL 2.24+. Use driver=None for a hidden window.");
+#endif
         // An explicit caller choice, scoped to initialization only; never
         // change the process environment or the default visible-start path.
         const char* old=SDL_GetHint("SDL_VIDEODRIVER");
@@ -2752,6 +2765,9 @@ void initVideo(const std::optional<std::string>& driver){
         SDL_ResetHint("SDL_VIDEODRIVER");
         if(saved && (!SDL_GetHint("SDL_VIDEODRIVER") || *saved!=SDL_GetHint("SDL_VIDEODRIVER")))
             SDL_SetHintWithPriority("SDL_VIDEODRIVER",saved->c_str(),SDL_HINT_OVERRIDE);
+#else
+        throw std::runtime_error("TRE explicit offscreen selection needs SDL 2.24+ headers. Use driver=None for a hidden window.");
+#endif
     }else{
         result=SDL_Init(SDL_INIT_VIDEO);
         if(result!=0)error=SDL_GetError();
@@ -2779,6 +2795,7 @@ void openVideo(int width,int height,const std::string& title,bool resizable,
         throw py::value_error("TRE Android uses the Activity's primary surface; desktop window modes/drivers are unavailable.");
 #endif
     lighting=blue::Lighting::read("lighting.txt",true);
+    compatShadowLimit=0;
     w_x=width; w_y=height;
     if (mode!="exclusive" || width || height) blue::Window::validate({width,height});
     if (maximized && mode!="windowed") throw py::value_error("Maximize requires windowed mode");
@@ -2962,6 +2979,7 @@ void engineQuit(){
     g_hudPipeline.destroy(); g_hudBatch.destroy(); g_hudMasked.destroy();
     g_pipeline.destroy(); g_opaque.destroy(); g_extended.destroy(); g_extendedOpaque.destroy();
     g_glAlive=false;
+    compatShadowLimit=0;
 #ifdef __ANDROID__
     androidBackground=androidResumeFrame=androidContextLost=false;
 #endif
@@ -3008,6 +3026,7 @@ void pollEvents(FrameInput* input, py::list* raw) {
             // refer to the old generation; fail explicitly rather than draw
             // corrupted resources. The Activity launcher supports fresh restart.
             androidContextLost=true;
+            try{androidRequest("restart",py::bytes("",0));}catch(const std::exception& e){SDL_LogError(SDL_LOG_CATEGORY_RENDER,"%s",e.what());}
             frame.stopped=true;
             if(SDL_GL_GetCurrentContext())g_context=SDL_GL_GetCurrentContext();
             SDL_LogError(SDL_LOG_CATEGORY_RENDER,"TRE Android EGL context lost; restart Activity.");
@@ -3609,6 +3628,7 @@ NB_MODULE(tre,m){
     m.doc()="TheRottenEngine (TRE) for Python. Native 3D graphics, audio, animation and physics.";
     m.attr("__version__")="0.30";
 #ifdef __ANDROID__
+    m.def("_androidRequest",&androidRequest);
     // Bionic API24 does not export renameat2(), and app-private SELinux can
     // deny hardlinks. RENAME_NOREPLACE is a kernel operation for both files
     // and directories. Never fall back to racy check-then-replace.
@@ -3784,6 +3804,19 @@ NB_MODULE(tre,m){
     },py::arg("dt"));
     m.def("deltaTime", []() { return frame.delta; });
     m.def("ver", &printVersions);
+    m.def("_compatPolicy",[](bool enabled,bool silent,int limit){
+        if(limit!=0 && limit!=512 && limit!=1024 && limit!=2048)
+            throw py::value_error("Invalid compatibility shadow limit");
+        if(limit)requireGL();
+        allowCompatibility=enabled;
+        blue::audio::permitSilent=silent;
+        compatShadowLimit=limit;
+        if(limit && lighting.size>limit)configureLighting(lighting);
+    });
+    m.def("_compatState",[](){
+        const auto* driver=SDL_GetCurrentVideoDriver();
+        return py::make_tuple(g_glAlive,driver?driver:"",gpuSkinning,lighting.size,blue::audio::silentOutput);
+    });
     m.def("gpuCapabilities", []()->py::object {
         return g_glAlive?py::object(glCaps.report()):py::object(py::none());
     }, "Actual OpenGL context capabilities, or None before start() and after quit().");

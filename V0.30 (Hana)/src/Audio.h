@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace blue::audio {
+inline bool permitSilent=false, silentOutput=false;
 
 // A second of interleaved stereo PCM. Only the decoder writes samples,
 // only the SDL callback consumes them, and neither waits on the other.

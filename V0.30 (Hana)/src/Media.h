@@ -199,6 +199,7 @@ struct Video:Canvas {
         try {
             sound.open(command(true,base),0,0,false,feed.get());
             blue::audio::connect(feed.get());
+            if(blue::audio::silentOutput)silence(); // Use the video clock.
         } catch (...) { silence(); throw; }
     }
     void loadFrame(double time) {

@@ -181,7 +181,7 @@ void SDLCALL mix(void*, Uint8* stream, int bytes) noexcept {
     for (std::size_t i = 0; i < count; ++i) out[i] = std::clamp(out[i], -1.0f, 1.0f);
 }
 
-void openDevice() {
+void openOutput() {
     if (device) return;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
         throw std::runtime_error(std::string("Audio initialization failed: ") + SDL_GetError());
@@ -200,6 +200,15 @@ void openDevice() {
     SDL_PauseAudioDevice(device, 0);
 }
 
+void openDevice(){
+    if(silentOutput)return;
+    try { openOutput(); }
+    catch(const std::runtime_error&){
+        if(!permitSilent)throw;
+        silentOutput=true;
+    }
+}
+
 template<class F>
 void forEach(Target target, F action) {
     Lock lock;
@@ -209,6 +218,7 @@ void forEach(Target target, F action) {
 
 void connect(Feed* stream) {
     openDevice();
+    if(silentOutput)return;
     Lock lock;
     for (auto& entry:feeds) if (!entry) { entry=stream; return; }
     throw std::runtime_error("TRE already has 16 active movie soundtracks.");
@@ -253,6 +263,10 @@ Playback playSound(const Sound& sound, double volume, bool loop, Balance initial
     const float gain = static_cast<float>(checked(volume));
     if (!sound.clip) throw std::runtime_error("Cannot play an unloaded sound");
     openDevice();
+    if(silentOutput){
+        if(++serial==0)++serial;
+        return {serial,0}; // Inert, unique handle. Never hold an active voice.
+    }
     Samples retired;
     Lock lock;
     for (auto& v : voices) {
@@ -320,6 +334,7 @@ void stopAllSounds() {
     collectFinished();
 }
 void shutdown() {
+    silentOutput=false;
     if (device) {
         SDL_CloseAudioDevice(device);
         device = 0;
