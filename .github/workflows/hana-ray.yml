@@ -2,7 +2,7 @@ name: Hana Vulkan queries
 on:
   workflow_dispatch:
   push:
-    branches: [main, dev/v0.30, dev/v0.30-realtime]
+    branches: [dev/v0.30-global-rt, main, dev/v0.30, dev/v0.30-realtime]
     paths:
       - 'V0.30 (Hana)/src/Ray*'
       - 'V0.30 (Hana)/tests/ray_vulkan.cpp'

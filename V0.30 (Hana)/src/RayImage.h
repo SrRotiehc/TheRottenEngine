@@ -11,12 +11,24 @@ inline rt::Vec rgb(Color c){
     for(auto& v:c)v/=255;
     return c;
 }
-inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
-                        std::vector<rt::Triangle>& triangles,std::size_t& vertices,std::size_t& submittedTriangles,std::size_t triangleLimit=rt::maxTriangles){
-    model.follow();
-    const auto& m=model.data;
+inline const blue::MeshData& sourceGeometry(Mesh& mesh){
+    if(!mesh.raySource || mesh.rayRevision!=mesh.revision){
+        struct ReadBinding {
+            GLint old=0;
+            ReadBinding(){glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);}
+            ~ReadBinding(){gl.BindBuffer(GL_COPY_READ_BUFFER,GLuint(old));}
+        } guard;
+        mesh.raySource=std::make_shared<blue::MeshData>(readGeometry(mesh));
+        mesh.rayRevision=mesh.revision;
+    }
+    return *mesh.raySource;
+}
+inline void appendModel(const Model_set& m,const rt::Vec& eye,double reflectivity,
+                        std::vector<rt::Triangle>& triangles,std::size_t& vertices,
+                        std::size_t& submittedTriangles,Model* original=nullptr){
+    const auto firstTriangle=submittedTriangles;
     if(!m.mesh)throw std::runtime_error("TRE raytraceImage() cannot use an unloaded model.");
-    if(m.source() || m.normalOverride || !(m.opacity>=0 && m.opacity<=1) || m.cutoff>=0 || m.additive || m.blend ||
+    if(m.source() || m.normalOverride || !(m.opacity>=0 && m.opacity<=1) || m.cutoff>=0 || m.additive || (m.blend && (original || m.opacity>=1)) ||
        m.facingMode || m.lods || m.emission!=0 || m.specular>=0 || m.shininess>=0)
         throw py::value_error("TRE raytraceImage() supports untextured static meshes with diffuse colors and opacity; cutouts, maps, explicit emission/specular, billboards and LOD are unsupported.");
     const auto& batches=m.material->batches;
@@ -27,21 +39,15 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
     }
     auto ensureCounts=[&](std::size_t numVertices,std::size_t numIndices){
         if(numIndices%3!=0 || numVertices>rt::maxVertices-vertices ||
-           numIndices/3>triangleLimit-submittedTriangles)
+           numIndices/3>rt::maxTriangles-submittedTriangles)
             throw py::value_error("TRE raytraceImage() scene exceeds backend triangle or vertex limit.");
     };
     if(m.mesh->indexCount<0)throw py::value_error("TRE invalid ray tracing mesh index count.");
     ensureCounts(m.mesh->vertexCount,static_cast<std::size_t>(m.mesh->indexCount));
-    // staticGeometry rejects rigged/animated meshes, but sees pending
-    // deterministic static vertex edits. Restore a caller's GL read binding.
-    GLint previous=0;
-    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&previous);
-    blue::MeshData buffer;
-    const blue::MeshData* geometry=nullptr;
-    try{geometry=&staticGeometry(model,buffer);}
-    catch(...){gl.BindBuffer(GL_COPY_READ_BUFFER,GLuint(previous));throw;}
-    gl.BindBuffer(GL_COPY_READ_BUFFER,GLuint(previous));
-    const auto& mesh=*geometry;
+    // Explicit snapshots must also see edits not yet uploaded to the mesh.
+    if(original && (!original->skeleton().joints.empty() || !original->skeleton().clips.empty() || m.skin))
+        throw py::value_error("TRE ray tracing requires static, non-animated geometry.");
+    const auto& mesh=original && original->player?original->player->source():sourceGeometry(*m.mesh);
     if(mesh.vertices.size()%blue::MeshData::stride)
         throw py::value_error("TRE ray tracing mesh has incomplete vertices.");
     const auto count=mesh.vertices.size()/blue::MeshData::stride;
@@ -92,11 +98,12 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
             assigned[i]=true;materials[i]=material;
         }
     }
+    if(triangles.size()<firstTriangle+n)triangles.resize(firstTriangle+n);
     for(std::size_t i=0;i<n;++i){
         if(!assigned[i])throw py::value_error("TRE ray tracing material ranges leave uncovered triangles.");
         const auto a=mesh.indices[3*i],b=mesh.indices[3*i+1],c=mesh.indices[3*i+2];
         if(a>=count||b>=count||c>=count)throw py::value_error("TRE ray tracing mesh index is outside vertex data.");
-        triangles.push_back({world[a].pos,world[b].pos,world[c].pos,world[a].normal,world[b].normal,world[c].normal,materials[i]});
+        triangles[firstTriangle+i]={world[a].pos,world[b].pos,world[c].pos,world[a].normal,world[b].normal,world[c].normal,materials[i]};
     }
 }
 inline unsigned threadCount=1;
@@ -162,8 +169,12 @@ inline std::shared_ptr<Snapshot> capture(py::handle input,py::handle reflection)
     out->origin=eye;
     auto& triangles=out->triangles;
     std::size_t vertices=0,submittedTriangles=0;
-    for(std::size_t i=0;i<count;++i)
-        appendModel(*models[i],eye,reflectivities[i],triangles,vertices,submittedTriangles);
+    for(std::size_t i=0;i<count;++i){
+        auto& model=*models[i];
+        model.follow();
+        auto mirror=reflection.is_none() && model.data.reflectivity>=0?model.data.reflectivity:reflectivities[i];
+        appendModel(model.data,eye,mirror,triangles,vertices,submittedTriangles,&model);
+    }
     return out;
 }
 inline void checkBackend(const std::string& backend){
@@ -249,6 +260,16 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
     }
     return pixels(*snapshot,settings,backend);
 }
+inline std::pair<int,int> dimensions(std::optional<int> width,std::optional<int> height){
+    // w_x/w_y are drawable pixels or the active render target size.
+    // Resolve on every frame, including after changing windows.
+    int w=width.value_or(w_x),h=height.value_or(w_y);
+    if((width && (w<1 || w>rt::maxGpuSide)) || (height && (h<1 || h>rt::maxGpuSide)))
+        throw py::value_error("TRE renderTexture dimensions must be in 1..8192.");
+    if(width && !height)h=std::max(1,int(std::round(double(w)*w_y/w_x)));
+    if(height && !width)w=std::max(1,int(std::round(double(h)*w_x/w_y)));
+    return {w,h};
+}
 inline void bind(py::module_& m){
     m.def("setRayTracingThreads",[](int n){
         if(n<0 || n>32)throw py::value_error("TRE expected 0..32 workers.");
@@ -268,13 +289,7 @@ inline void bind(py::module_& m){
             checkBackend(backend);
             if(backend=="cpu")throw py::value_error("TRE renderTexture needs a GPU backend. Use render() for CPU pixels.");
             auto camera=scene.camera();
-            // w_x/w_y are drawable pixels or the active render target size.
-            // Resolve on every frame, including after changing windows.
-            int w=width.value_or(w_x),h=height.value_or(w_y);
-            if((width && (w<1 || w>rt::maxGpuSide)) || (height && (h<1 || h>rt::maxGpuSide)))
-                throw py::value_error("TRE renderTexture dimensions must be in 1..8192.");
-            if(width && !height)h=std::max(1,int(std::round(double(w)*w_y/w_x)));
-            if(height && !width)w=std::max(1,int(std::round(double(h)*w_x/w_y)));
+            auto [w,h]=dimensions(width,height);
             auto settings=options(w,h,1,bounces,light,ambient,background,shadows,true);
             gatherLamps(settings,present);
             // Both shaders apply the texture aspect. Compensate for non-square
@@ -308,3 +323,5 @@ inline void bind(py::module_& m){
           "Trace static untextured models including alpha surfaces. Returns top-down RGBA bytes. For live camera updates reuse a RayScene.");
 }
 } // namespace rayImage
+
+#include "RayGlobal.h"

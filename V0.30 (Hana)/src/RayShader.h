@@ -47,7 +47,12 @@ Hit closest(vec3 o,vec3 d,float lo,float hi,bool shadow){
     if(lo>=hi)return best;
 #ifdef TRE_VK
     rayQueryEXT q;
-    rayQueryInitializeEXT(q,world,gl_RayFlagsNoOpaqueEXT,255u,o,lo,d,hi);
+    // Every triangle in this fast path is opaque and casts shadows.
+    // Hardware can accept hits without returning each candidate to GLSL.
+    uint mode=gl_RayFlagsNoOpaqueEXT;
+    if(forwardAxis.w>0.5)
+        mode=shadow?(gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT):gl_RayFlagsOpaqueEXT;
+    rayQueryInitializeEXT(q,world,mode,255u,o,lo,d,hi);
     while(rayQueryProceedEXT(q)){
         if(rayQueryGetIntersectionTypeEXT(q,false)==gl_RayQueryCandidateIntersectionTriangleEXT){
             int id=rayQueryGetIntersectionPrimitiveIndexEXT(q,false);
@@ -89,6 +94,7 @@ Hit closest(vec3 o,vec3 d,float lo,float hi,bool shadow){
             vec4 flags=field(i,7);
             if(flags.w<=0.0 || (shadow && flags.y<0.5))continue;
             best=Hit(i,dist,vec2(u,w));
+            if(shadow && flags.w>=1.0)return best;
         }
     }
 #endif
@@ -118,7 +124,7 @@ vec3 illuminate(vec3 p,vec3 n,vec3 viewDir,vec3 color,float sunlight){
     float gamma=lampRows[3].z;
     vec3 albedo=gamma==1.0?color:pow(color,vec3(gamma));
     vec3 rgb=albedo*mix(lampRows[2].rgb,lampRows[1].rgb,n.y*0.5+0.5);
-    rgb+=(albedo+vec3(highlight(n,viewDir,light)))*lampRows[0].rgb*sunlight;
+    if(sunlight>0.0)rgb+=(albedo+vec3(highlight(n,viewDir,light)))*lampRows[0].rgb*sunlight;
     for(int i=0;i<int(lampRows[3].y);++i){
         vec4 pos=lampRows[4+3*i],power=lampRows[5+3*i],axis=lampRows[6+3*i];
         vec3 delta=pos.xyz-(p-origin);
@@ -161,7 +167,7 @@ vec3 trace(vec3 o,vec3 d,float lo,float hi){
             vec3 direct=mat.rgb;
             if(flags.x>0.5 && lampRows[3].w>0.5){
                 float diffuse=dot(g,light)>0.0?max(0.0,dot(n,light)):0.0;
-                if(shadows && flags.z>0.5 && diffuse>0.0)
+                if(shadows && lampRows[0].w>0.0 && flags.z>0.5 && diffuse>0.0 && any(greaterThan(lampRows[0].rgb,vec3(0))))
                     diffuse*=mix(1.0,visibility(p+g*bias,bias),lampRows[0].w);
                 direct=illuminate(p,n,-d,mat.rgb,diffuse);
             }

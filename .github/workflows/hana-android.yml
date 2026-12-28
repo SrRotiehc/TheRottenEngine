@@ -2,7 +2,7 @@ name: Hana Android compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [dev/v0.30, main]
+    branches: [dev/v0.30-global-rt, dev/v0.30, main]
     paths:
       - 'V0.30 (Hana)/tools/android/**'
       - 'V0.30 (Hana)/tre.cpp'

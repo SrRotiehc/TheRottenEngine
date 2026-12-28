@@ -15,12 +15,13 @@ struct Tree {
     const std::vector<rt::Triangle>& triangles;
     std::vector<std::size_t> order;
     std::vector<hw::Row> rows;
+    // Separate large enclosing surfaces before splitting dense small meshes.
     explicit Tree(const std::vector<rt::Triangle>& input):triangles(input),order(input.size()),rows(8*input.size()){
         std::iota(order.begin(),order.end(),0);
         if(!input.empty())build(0,input.size());
         for(size_t i=0;i<order.size();++i)hw::pack(input[order[i]],rows.data()+i*8);
     }
-    void build(size_t first,size_t end){
+    void build(size_t first,size_t end,int depth=0){
         const auto& seed=triangles[order[first]];
         auto lo=seed.a,hi=seed.a;
         for(size_t i=first;i<end;++i){
@@ -44,9 +45,22 @@ struct Tree {
         }
         auto mid=(first+end)/2;
         auto center=[&](size_t i){const auto& t=triangles[i];return t.a[axis]+t.b[axis]+t.c[axis];};
-        std::nth_element(order.begin()+first,order.begin()+mid,order.begin()+end,
+        // A floor that spans the scene can otherwise expand both children
+        // all the way to a leaf. Peel these outliers only near the root.
+        bool split=false;
+        if(depth<4 && end-first>=16){
+            double limit=(hi[axis]-lo[axis])*.5;
+            auto at=std::partition(order.begin()+first,order.begin()+end,[&](size_t i){
+                const auto& t=triangles[i];
+                return std::max({t.a[axis],t.b[axis],t.c[axis]})-
+                       std::min({t.a[axis],t.b[axis],t.c[axis]})<limit;
+            });
+            auto cut=size_t(at-order.begin());
+            if(cut>first && cut<end && end-cut<=(end-first)/8){mid=cut;split=true;}
+        }
+        if(!split)std::nth_element(order.begin()+first,order.begin()+mid,order.begin()+end,
             [&](size_t x,size_t y){return center(x)<center(y);});
-        build(first,mid);build(mid,end);
+        build(first,mid,depth+1);build(mid,end,depth+1);
         rows[node+1][3]=float(rows.size());
     }
 };

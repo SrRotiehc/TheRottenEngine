@@ -59,7 +59,7 @@ struct Context {
     VkPipeline pipeline{};
     VkShaderModule shader{};
     std::string name,backend;
-    bool software=false;
+    bool software=false,opaque=false,recording=false;
 
     struct Buffer {
         VkBuffer handle{};
@@ -70,7 +70,7 @@ struct Context {
     };
     struct Acceleration { VkAccelerationStructureKHR handle{}; Buffer data; };
     Acceleration blas,tlas;
-    Buffer vertices,instances,materials,scratch,output,lamps;
+    Buffer vertices,instances,materials,blasScratch,tlasScratch,output,lamps;
     void release(Buffer& b){
         if(b.mapped)UnmapMemory(device,b.allocation);
         if(b.handle)DestroyBuffer(device,b.handle,nullptr);
@@ -84,7 +84,7 @@ struct Context {
             a->handle={};
             release(a->data);
         }
-        release(scratch);release(instances);release(vertices);release(materials);
+        release(blasScratch);release(tlasScratch);release(instances);release(vertices);release(materials);
     }
     ~Context(){
         if(device){
@@ -250,7 +250,7 @@ struct Context {
         bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check(BeginCommandBuffer(cmd,&bi),"begin commands");
     }
-    void finish(bool build){
+    void barrier(bool build){
         VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         auto stage=VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
         barrier.srcAccessMask=build?VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR:VK_ACCESS_SHADER_WRITE_BIT;
@@ -258,6 +258,9 @@ struct Context {
         CmdPipelineBarrier(cmd,build?stage:VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                            build?(stage|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT):VK_PIPELINE_STAGE_HOST_BIT,
                            0,1,&barrier,0,nullptr,0,nullptr);
+    }
+    void finish(){
+        barrier(false);
         check(EndCommandBuffer(cmd),"end commands");
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount=1;si.pCommandBuffers=&cmd;
@@ -272,26 +275,36 @@ struct Context {
         bi.mode=VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;bi.geometryCount=1;bi.pGeometries=&geometry;
         VkAccelerationStructureBuildSizesInfoKHR sizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
         GetAccelerationStructureBuildSizesKHR(device,VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,&bi,&count,&sizes);
-        allocate(a.data,sizes.accelerationStructureSize,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
-        VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
-        ci.buffer=a.data.handle;ci.size=sizes.accelerationStructureSize;ci.type=bi.type;
-        check(CreateAccelerationStructureKHR(device,&ci,nullptr,&a.handle),"acceleration structure");
+        if(!a.handle || a.data.size<sizes.accelerationStructureSize){
+            if(a.handle)DestroyAccelerationStructureKHR(device,a.handle,nullptr);
+            a.handle={};
+            allocate(a.data,sizes.accelerationStructureSize,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
+            VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+            ci.buffer=a.data.handle;ci.size=a.data.size;ci.type=bi.type;
+            check(CreateAccelerationStructureKHR(device,&ci,nullptr,&a.handle),"acceleration structure");
+        }
+        auto& scratch=top?tlasScratch:blasScratch;
         allocate(scratch,sizes.buildScratchSize+alignment,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
         bi.scratchData.deviceAddress=(scratch.address+alignment-1)&~(VkDeviceAddress(alignment)-1);
         bi.dstAccelerationStructure=a.handle;
         VkAccelerationStructureBuildRangeInfoKHR range{count,0,0,0};
         const auto* ranges=&range;
-        begin();CmdBuildAccelerationStructuresKHR(cmd,1,&bi,&ranges);finish(true);
+        CmdBuildAccelerationStructuresKHR(cmd,1,&bi,&ranges);
+        barrier(true);
     }
     void upload(const std::vector<rt::Triangle>& scene,uint64_t id){
         if(id && id==revision)return;
-        clear();
+        // Previous dispatch completed at its fence. Keep capacity, record
+        // BLAS, TLAS and trace in one submission with separate scratch ranges.
+        revision=0;
+        opaque=true;
         if(scene.size()>primitiveLimit)throw std::runtime_error("TRE scene exceeds adapter primitive limit.");
         const auto input=VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
         allocate(vertices,scene.size()*3*sizeof(Row),input,true);
         allocate(materials,scene.size()*8*sizeof(Row),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true);
         for(size_t i=0;i<scene.size();++i){
             Row face[8];pack(scene[i],face);
+            opaque&=scene[i].material.casts && scene[i].material.opacity==1;
             std::memcpy(static_cast<char*>(vertices.mapped)+i*3*sizeof(Row),face,3*sizeof(Row));
             std::memcpy(static_cast<char*>(materials.mapped)+i*sizeof(face),face,sizeof(face));
         }
@@ -302,6 +315,7 @@ struct Context {
         tris.vertexFormat=VK_FORMAT_R32G32B32_SFLOAT;tris.vertexStride=sizeof(Row);
         tris.vertexData.deviceAddress=vertices.address;tris.indexType=VK_INDEX_TYPE_NONE_KHR;
         tris.maxVertex=scene.empty()?0:uint32_t(scene.size()*3-1);
+        begin();recording=true;
         build(blas,g,uint32_t(scene.size()),false);
         VkAccelerationStructureDeviceAddressInfoKHR ai{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
         ai.accelerationStructure=blas.handle;
@@ -317,7 +331,6 @@ struct Context {
         group.geometry.instances.sType=VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
         group.geometry.instances.data.deviceAddress=instances.address;
         build(tlas,group,1,true);
-        release(scratch);release(vertices);release(instances);
         revision=id;
     }
     const void* render(const rt::Camera& c,const rt::Settings& s){
@@ -337,14 +350,15 @@ struct Context {
             if(i)w.pBufferInfo=&buffers[i-1];else w.pNext=&structure;
         }
         UpdateDescriptorSets(device,4,writes,0,nullptr);
-        Row params[]={row(c.origin,c.halfHeight),row(c.right,c.nearDepth),row(c.up,c.farDepth),row(c.forward),
+        Row params[]={row(c.origin,c.halfHeight),row(c.right,c.nearDepth),row(c.up,c.farDepth),row(c.forward,opaque?1:0),
                       row(rt::unit(s.light)),row(s.background),{float(s.width),float(s.height),float(s.shadows),float(s.bounces)}};
-        begin();
+        if(!recording)begin();
+        recording=false;
         CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
         CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);
         CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
         CmdDispatch(cmd,(s.width+7)/8,(s.height+7)/8,1);
-        finish(false);
+        finish();
         return output.mapped;
     }
 };
