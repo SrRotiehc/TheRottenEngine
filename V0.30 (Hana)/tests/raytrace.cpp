@@ -58,6 +58,14 @@ int main(){
     try{scene.render(camera,s);}catch(const std::invalid_argument&){invalid=true;}
     assert(invalid);s.samples=1;
 
+    for(auto size: {std::pair{2560,1440},std::pair{3440,1440},std::pair{3840,2160}}){
+        s.width=size.first;s.height=size.second;
+        validate(s,true);
+        invalid=false;
+        try{validate(s);}catch(const std::invalid_argument&){invalid=true;}
+        assert(invalid);
+    }
+
     std::vector<Triangle> grid;
     for(int y=0;y<32;++y)for(int x=0;x<32;++x){
         const double u=(x-16)*.22,v=(y-16)*.22;
