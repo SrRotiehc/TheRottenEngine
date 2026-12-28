@@ -41,13 +41,42 @@ def verify(b):
         hud=b.loadHud("square",pos=(0,0),size=(65,65),color=(1,2,3),transparent=False)
         hud.render()
         assert pixel(b.captureFrame())==(1,2,3,255)
+        glass=b.loadModel("plane",pos=(0,0,-2),scale=3,color=(255,0,0),transparent=True,lit=False)
+        glass.opacity(.5)
+        blue=b.loadModel("plane",pos=(0,0,-4),scale=6,color=(0,0,255),lit=False)
+        assert compare([glass,blue]) in ((128,0,128,255),(127,0,127,255))
+        glass.opacity(0)
+        assert compare([glass,blue])==(0,0,255,255)
+        glass.opacity(.5)
+        scene=b.createRayScene([blue,glass])
+        glass.pos(12,0,-2)
+        img=scene.render(65,65,backend="gpu")
+        assert 127<=pixel(img)[0]<=128 and scene.backend=="gpu" and scene.device
+        assert scene.renderTexture(640,360).size()==(640,360)
+        assert scene.backend in ("rtx","gpu","vulkan")
+        sphere=b.loadSphere(pos=(0,0,-4),radius=1,segments=32,rings=16,lit=False,color=(55,155,99))
+        large=b.createRayScene([sphere])
+        assert pixel(large.render(97,65,backend="gpu"),48,32)==(55,155,99,255)
+        b.camera.pos(10,0,0)
+        assert pixel(large.render(97,65,backend="gpu"),48,32)==(0,0,0,255)
+        b.camera.pos(0,0,0)
+        blocker.castShadow(True)
+        blocker.opacity(.5)
+        assert compare([red,blocker],**kw)[0] in (123,124)
+        try:
+            scene.renderTexture(16,16,backend="rtx")
+        except RuntimeError:
+            pass
+        else:
+            assert scene.backend=="rtx" and "RTX" in scene.device
         cube=b.loadModel("cube",lit=False)
         image=b.createImage(*trace([mirror]))
         textured=b.loadModel("cube",texture=image,transparent=False)
-        invalid=[lambda:trace([cube]*11),lambda:trace([mirror],samples=4),
+        assert trace([cube]*11)[:2]==(65,65)
+        invalid=[lambda:trace([mirror],samples=4),
                  lambda:trace([mirror],bounces=3),lambda:trace([textured]),
-                 lambda:b.raytraceImage([mirror],513,65,backend="gpu"),
-                 lambda:b.raytraceImage([cube]*10,512,512,backend="gpu"),
+                 lambda:b.raytraceImage([mirror],2049,65,backend="gpu"),
+                 lambda:b.raytraceImage([cube]*513,16,16,backend="gpu"),
                  lambda:b.raytraceImage([mirror],65,65,backend="bad")]
         for fn in invalid:
             try:fn()

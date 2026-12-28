@@ -1,7 +1,7 @@
 name: Test TheRottenEngine V0.30
 on:
   push:
-    branches: [dev/v0.30, main]
+    branches: [dev/v0.30, main, dev/v0.30-realtime]
     paths:
       - 'API.md'
       - 'V0.30 (Hana)/**'
