@@ -1,13 +1,14 @@
 # TheRottenEngine V0.30 · Hana API
 
-[Complete reference · 508 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
+[Complete reference · 511 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
 
-Hana preserves the 241 [base entries](../API.md). This page covers the other 267 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
+Hana preserves the 241 [base entries](../API.md). This page covers the other 270 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
 
 - Use `model.addPhysics("dynamic", "capsule")` for an upright character. The local Y dimension includes both hemispheres.
 - `a.hits(b)` returns each touched member of group `b` once. `a.hits(model)` still returns indices in `a`. `group.remove()` accepts a member or index.
 - `tre.defaults.smooth(False)`, `tre.defaults.castShadow(False)` and `tre.defaults.transparent(True)` set defaults. Pass `None` to `transparent` to recover automatic live-source alpha. Per-object settings take precedence.
 - `tre.lighting.direction(x, y, z)`, `.intensity(value)`, `.ambient(value)`, `.indirect(value)` and `.specular(value)` edit current lighting. `tre.lighting.fromModel(source, target=(0,0,0))` samples the direction from target to source. Call it again when their relative direction changes.
+- `tre.lighting.sunColor(rgb)`, `skyColor(rgb)` and `groundColor(rgb)` take an RGB tuple in 0–255. `exposure(0..16)`, `shadows(on)`, `shadowStrength(0..1)` and `shininess(1..512)` update both renderers. [Lighting settings and limitations](docs/REALTIME.md#shared-lighting).
 - `tre.renderStats()` adds `cpuMs`, `gpuMs`, `physicsMs`, `visibleModels`, `culledModels`, `staticUploads`, `drawCalls`, `triangles`, `collisionChecks` and `textureMemoryMB`. Read it after `flip()`. GPU timing reports the latest completed asynchronous query and may initially be zero. CPU time includes reconstruction and any intermediate presentation, ending before the final swap and FPS limiter. Texture storage estimates include framebuffers and exclude driver overhead. Static instance counts reflect whole cells.
 
 
@@ -168,6 +169,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="model-light"></a>`Model.light(color=None, intensity=None, radius=None, offset=None, angle=None)` | Create/update a point light (180°) or spotlight (half-angle below 180°) linked to the model; local offset in world units. Call light(True/False) to turn it on/off. Raster and ray views both track the source transform each frame. |
 | <a name="model-material"></a>`Model.material(*, texture=None, normalMap=None, color=None, opacity=None, lit=None, castShadow=None, receiveShadow=None, smooth=None, transparent=None, specular=None, shininess=None, emission=None)` | Change supplied material properties together, without reloading geometry; omitted arguments keep current values. Use texture(None) and normalMap(None) to restore original maps. |
 | <a name="model-normalmap"></a>`Model.normalMap(source)` | Override the model's normal texture, or pass None to restore imported/original materials. |
+| <a name="model-reflectivity"></a>`Model.reflectivity(value)` | Read the mirror weight with no argument. Set 0–1 for this model or -1 to inherit the global RT default. An explicit list in `createRayScene` takes priority. |
 | <a name="model-opacity"></a>`Model.opacity(value)` | Set opacity to 0–1; omit the value to read it. Alpha settings determine blending. |
 | <a name="model-removelight"></a>`Model.removeLight()` | Remove the attached light. |
 | <a name="model-reshapesphere"></a>`Model.reshapeSphere(radius=None, segments=None, rings=None, latitude=None, longitude=None, smoothNormals=None, inside=None)` | Replace sphere geometry while preserving transform and body. An automatic collider follows the new geometry, using a sphere for full coverage and a box for partial coverage. Explicit collider choices stay fixed. |
@@ -428,6 +430,8 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-setlightculling"></a>`tre.setLightCulling(on=True)` | Reject light volumes outside the camera view, prioritize intensity and projected influence, and restrict the shader to relevant cells of an 8×8 grid. Disable to compare with nearest-light selection. |
 | <a name="tre-settexturecache"></a>`tre.setTextureCache(ramMB, gpuMB=None, entries=1024)` | Limit the decoded image and shared GPU upload caches independently in MiB. If omitted, the GPU budget matches RAM. Each cache initially retains up to 64 MiB. Adjust on the graphics thread. |
 | <a name="tre-setmeshcache"></a>`tre.setMeshCache(ramMB, gpuMB=None, entries=1024)` | Limit imported CPU mesh data and generated modular sphere GPU geometry. Identically configured spheres share a mesh. The initial budget is 64 MiB for each cache. |
+| <a name="tre-setraytracing"></a>`tre.setRayTracing(enabled=True, *, backend="auto", width=None, height=None, bounces=1, reflectivity=.2)` | Enable or disable [global ray tracing](docs/REALTIME.md#global-ray-tracing) after startup and before drawing. Ordinary model draws form a scene. Choose auto, gpu, vulkan or rtx, 0–2 bounces and 0–1 default mirror weight. The grid follows the view unless overridden. Incompatible batches use raster together. |
+| <a name="tre-raytracinginfo"></a>`tre.rayTracingInfo()` | Return enabled, backend, device, fallback reason, ray width and height for the last global batch, plus cumulative geometryUpdates (model spans), dispatches and cacheHits. Read after flip or renderScene. Disabling resets the counters. |
 | <a name="tre-setraytracingthreads"></a>`tre.setRayTracingThreads(count=0)` | Use 1–32 CPU workers, including the calling thread. Zero selects up to 16 using the available hardware. Starts with one. Tiny frames limit parallelism and the web build uses one worker. |
 | <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | Snapshot up to 512 static models, 600,000 vertices and 200,000 triangles. Set opacity before capture. Optional mirror weights are in [0,1], one per model. Acceleration is built on first use. Move the camera freely and recreate the scene after modifying a model. Expires at quit(). |
 | <a name="rayscene-render"></a>`RayScene.render(width, height, *, samples=1, bounces=1, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="cpu")` | Return (width, height, RGBA bytes) from the current camera. Use the current [scene lights](docs/REALTIME.md#shared-lighting) and the same backends as `raytraceImage`. Read `scene.backend` and `scene.device` after rendering. |
@@ -532,6 +536,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [Model.remove](#model-remove)
 - [Model.removeLight](#model-removelight)
 - [Model.renderDistance](#model-renderdistance)
+- [Model.reflectivity](#model-reflectivity)
 - [Model.replaceMesh](#model-replacemesh)
 - [Model.resetDeformation](#model-resetdeformation)
 - [Model.reshapeSphere](#model-reshapesphere)
@@ -664,6 +669,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.raycast](#tre-raycast)
 - [tre.raycastBatch](#tre-raycastbatch)
 - [tre.raytraceImage](#tre-raytraceimage)
+- [tre.rayTracingInfo](#tre-raytracinginfo)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
 - [tre.recordVideo](#tre-recordvideo)
 - [tre.remap](#tre-remap)
@@ -683,6 +689,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.setLightLimit](#tre-setlightlimit)
 - [tre.setMaterialSorting](#tre-setmaterialsorting)
 - [tre.setMeshCache](#tre-setmeshcache)
+- [tre.setRayTracing](#tre-setraytracing)
 - [tre.setRayTracingThreads](#tre-setraytracingthreads)
 - [tre.setScene](#tre-setscene)
 - [tre.setSensor](#tre-setsensor)

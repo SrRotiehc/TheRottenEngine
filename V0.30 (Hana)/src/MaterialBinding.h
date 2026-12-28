@@ -20,7 +20,13 @@ float modelOpacity(float value){
 }
 
 void bindMaterials(py::class_<Model>& cls){
-    cls.def("texture",[](Model& m,py::handle value){setMap(m.data,value,false);},py::arg("source").none())
+    cls.def("reflectivity",[](Model& m,float value){
+            if(!(value==-1 || (value>=0 && value<=1)))
+                throw py::value_error("TRE reflectivity must be in [0,1], or -1 for the scene default.");
+            m.data.reflectivity=value;
+        },py::arg("value"))
+       .def("reflectivity",[](Model& m){return m.data.reflectivity;})
+       .def("texture",[](Model& m,py::handle value){setMap(m.data,value,false);},py::arg("source").none())
        .def("normalMap",[](Model& m,py::handle value){setMap(m.data,value,true);},py::arg("source").none())
        .def("opacity",[](Model& m){return m.data.opacity;})
        .def("opacity",[](Model& m,float value){m.data.opacity=modelOpacity(value);},py::arg("value"))

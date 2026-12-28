@@ -18,7 +18,7 @@ A model attached with `rotation="copy"` or `rotation="face"` stores `lookAt(targ
 
 ## Input and timing
 
-Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 508 public calls](REFERENCE.md) for parameter defaults and return types.
+Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 511 public calls](REFERENCE.md) for parameter defaults and return types.
 
 ### Gradual addition
 
@@ -76,6 +76,10 @@ be.setDynamicResolution(True, targetFPS=144, minScale=.65)
 Light selection considers the visible volume, intensity, range and distance. Each screen tile skips lights whose projected bounds miss it. Setting sharpness to zero skips extra neighborhood taps. Dynamic resolution changes the coordinate space of the HUD. Read `be.resolution()` when laying out your UI. A manual `be.setResolution(...)` takes priority over compatibility presets and disables automatic scaling for the current window until you re-enable it. FPS targets guide the internal resolution and cannot guarantee a specific frame rate.
 
 `be.setFrameInterpolation(True)` enables an additional presentation between frames. It uses global motion or a crossfade. Independently moving objects can leave trails. A synchronized swap can reduce simulation throughput. Use `be.setFrameInterpolation(True, cut=True)` at a camera cut. Disable it to minimize input latency. The manual `interpolateFrames` function still works independently.
+
+### Global ray tracing
+
+Call `be.setRayTracing(True)` before drawing. Continue using `model.render()` for each visible game object and `be.flip()` once at the end of the frame. Obtain the actual backend, resolution, cache hits and fallback reason with `be.rayTracingInfo()`. The [global RT guide](docs/REALTIME.md#global-ray-tracing) covers compatible materials, live lighting, optional resolution overrides and a moving ball example. Use `be.setRayTracing(False)` to restore raster.
 
 ### Reuse static ray geometry
 
@@ -1584,7 +1588,7 @@ The [TRE multiplayer guide](tools/networking/README.md) covers self-hosting,
 matchmaking by mode, region and skill, per-room controls, mutual TLS, compressed
 snapshots and automatic 2D and 3D physics synchronization. Run the
 [host and client demo](tools/networking/physics_demo.py) in two processes.
-Network code stays separate from the 508 native and embedded Python entry points.
+Network code stays separate from the 511 native and embedded Python entry points.
 
 [Application storage and diagnostics](tools/SYSTEM_HELPERS.md) are desktop
 APIs for app-scoped safe relative file operations and non-identifying CPU,

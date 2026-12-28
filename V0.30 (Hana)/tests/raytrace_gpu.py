@@ -123,11 +123,25 @@ def window(b):
         b.windowColor((0,0,0))
         scene=b.createRayScene([])
         sizes=[]
+        wall=b.loadModel("cube", pos=(0,0,-5), scale=1, lit=False)
+        b.camera.pos(0,0,0)
+        b.camera.pitch(0)
+        b.camera.yaw(0)
         for switch in (lambda:None,lambda:b.windowSize(460,300),b.toggleFullscreen,b.toggleFullscreen,
                        lambda:b.windowMode("borderless"),lambda:b.windowMode("windowed")):
             switch()
             b.flip()  # allow the window system to complete the mode change
             sizes.append(b.resolution())
+            b.windowColor((0,0,200))
+            b.setRayTracing(True,backend="gpu",reflectivity=0)
+            wall.render()
+            frame=b.captureFrame()
+            state=b.rayTracingInfo()
+            assert not state["fallback"] and (state["width"],state["height"])==sizes[-1]
+            corners(frame)
+            assert pixel(frame)[:3]==(255,255,255)
+            b.flip()
+            b.setRayTracing(False)
             for size in ((),(85,51)):
                 image=scene.renderTexture(*size,backend="gpu",present=True,background=(0,0,200))
                 assert image.size()==(size or b.resolution())
@@ -147,4 +161,6 @@ if __name__=="__main__":
     verify(tre)
     import ray_lighting
     ray_lighting.verify(tre,"gpu")
+    import ray_global
+    ray_global.verify(tre)
     print("RAYTRACE_GPU_NATIVE_OK")

@@ -111,6 +111,14 @@ struct StaticInstances {
             meshRevision=model.mesh->revision;
         }
         if(!prepareView(model))return;
+        if(rayImage::active() && entries.size()<=blue::raytrace::maxModels){
+            for(const auto& entry:entries){
+                static_cast<phys::Transform&>(model)=entry;
+                model.color=entry.tint;
+                DrawBasis(model).submit(model,nullptr);
+            }
+            return;
+        }
         model.rot={};model.scale={1,1,1};model.color={255,255,255};
         for(auto& pair:cells){
             auto& cell=pair.second;
@@ -122,7 +130,7 @@ struct StaticInstances {
             }
             DrawBasis(model).submit(model,nullptr,cell.stream);
         }
-        if(!lighting.enabled && !model.ordered)flushScene();
+        if(!lighting.enabled && !model.ordered && !rayImage::active())flushScene();
     }
 };
 std::vector<std::weak_ptr<StaticInstances>> staticSets;

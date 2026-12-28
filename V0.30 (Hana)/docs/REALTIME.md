@@ -2,7 +2,55 @@
 
 [API](../API.md#performance-controls) · [Runnable scene](../tools/graphics-feasibility/realtime.py) · [Português](GUIA.pt-BR.md#ray-tracing-e-multiplayer)
 
-Use `createRayScene` for a camera that moves through a static environment. This pass follows actual rays through triangles, including objects outside the raster camera's field of view. It is optional. Regular `render()` calls still use the rasterizer. Use the updated desktop module from [Compilations](../Compilations/) for your Python version and architecture.
+Global ray tracing uses the normal draw loop. For a separate immutable snapshot, use `createRayScene`. Both paths trace triangles outside the camera frustum so a mirror can show objects behind the viewer. Raster is the startup default. Use the updated desktop module from [Compilations](../Compilations/) for your Python version and architecture.
+
+## Global ray tracing
+
+Try [Ball](../tools/graphics-feasibility/ball.py) with `python tools/graphics-feasibility/ball.py` and the module on `PYTHONPATH` as described below. Press R to switch renderer, L to move and recolor the sun, WASD to move, Space to jump and F11 for fullscreen.
+
+```python
+import tre as be
+
+be.start(960, 540, "Global rays", True)
+try:
+    be.camera.pos(0, 3, 6)
+    be.camera.pitch(23)
+    floor = be.loadModel("plane", scale=7, rotation=(90, 0, 0))
+    ball = be.loadModel("sphere", pos=(0, 0.5, 0), color=(255, 110, 55))
+    floor.reflectivity(.3)
+    rt = True
+    be.setRayTracing(rt)
+    while be.running() and not be.keyPressed("Escape"):
+        if be.keyPressed("R"):
+            rt = not rt
+            be.setRayTracing(rt)
+        floor.render()
+        ball.render()
+        be.flip()
+finally:
+    be.quit()
+```
+
+- Call `setRayTracing` after startup, before the first 3D submission of the frame. It affects desktop game windows until disabled or quit. An independent render target capture retains its own raster pass. Draw world objects together, then ordinary HUD and text. An immediate HUD, `renderScene()` or a window switch ends the batch. Each ray batch replaces scene color. Set `windowColor` for the background. Draw HUD overlays after the scene.
+- The defaults are `backend="auto"`, native view resolution, `bounces=1` and `reflectivity=.2`. Use `backend="rtx"` to require an NVIDIA RTX device for compatible scenes. Use `width=1280` alone for a proportionate grid or both dimensions for a fixed grid. The result fills the view. Set `reflectivity=0` for diffuse materials. A model can override the default with `model.reflectivity(.3)` and restore it with `model.reflectivity(-1)`. No model registration is needed.
+- The queued transforms, tints, opacity, lighting flags and mirror weights are sampled at draw time. Rigid physics objects, groups and ordinary instance lists work within the scene limits below. A mixed batch with an unsupported texture, shader material, skin, LOD, billboard, distance-only shadow caster, large instance stream, wireframe or excess geometry uses raster for the whole batch to preserve depth and visibility. Check `tre.rayTracingInfo()["fallback"]` after `flip()` or `renderScene()`. This reports the last batch. Shader or device errors for an explicitly requested backend are raised.
+- The engine retains a CPU copy of each traced mesh until it is replaced or released. It updates changed world-space triangle ranges and rebuilds GPU acceleration when geometry or material data changes. Camera motion and light edits reuse the structure. An identical scene, projection, camera and lighting can reuse the previous color image. A single cache serves active windows. The optional manual snapshot API still returns independent textures.
+- `rayTracingInfo()` counts changed model ranges in `geometryUpdates`, new ray launches in `dispatches` and reused color images in `cacheHits`. Disabling resets these counters. Use [the benchmark](../tools/graphics-feasibility/bench_global.py) with and without `--manual` on the same machine. It measures a moving ball, a moving camera and a fixed scene using synchronized readback. It includes the cost of that readback.
+
+### Ball measurements
+
+These are software OpenGL results on Mesa llvmpipe (LLVM 19.1.7, four worker threads). They measure the cost of this example on one test host. An RTX laptop needs its own measurements. Both versions used one bounce, a mirror weight of 0.2 for each model, the same scene lighting, a native ray grid and synchronous RGBA readback. The baseline recreated the snapshot every frame, including when the camera alone moved. The new version used the global switch. Each number is the median of three run medians in milliseconds, after eight warm-up frames per case.
+
+| Resolution | Measured frames per run | Motion | [Previous snapshot loop](https://github.com/SrRotiehc/TheRottenEngine/commit/b506dc9c5cee2bbd3d66542e6b1fe2c2e79cbd93) | [Global RT](https://github.com/SrRotiehc/TheRottenEngine/commit/bd77e05e2060c6e0ddfd16ef4225fdb998d41b3e) |
+| --- | ---: | --- | ---: | ---: |
+| 1280 × 720 | 45 | Ball and tracking camera | 22.95 | 14.56 |
+| 1280 × 720 | 45 | Camera only | 26.14 | 14.45 |
+| 1280 × 720 | 45 | Still | 27.27 | 3.54 |
+| 1920 × 1080 | 30 | Ball and tracking camera | 59.74 | 32.68 |
+| 1920 × 1080 | 30 | Camera only | 62.37 | 33.17 |
+| 1920 × 1080 | 30 | Still | 52.54 | 8.62 |
+
+Run `python tools/graphics-feasibility/bench_global.py --width 1920 --frames 30 --backend gpu`. To compare versions, use the same script with the previous build on `PYTHONPATH` and add `--manual`. With the same build on both sides this measures just the change in API usage. The still case benefits from image reuse. Moving objects still require GPU acceleration updates.
 
 ## Try the demo
 
@@ -49,6 +97,17 @@ finally:
 The first call prepares the acceleration structures. Each later call refreshes the camera, including roll, zoom and shake, plus the chosen light and background. The static snapshot keeps its own geometry. Recreate it after a mesh or material edit, object motion or world-origin change. A previous scene expires on `quit()`. Rendering several large scenes in alternation can rebuild the single cached GPU geometry. Release old frame references to allow render target reuse.
 
 ## Shared lighting
+
+Both renderers read the same settings. Set them before the first model in a batch. Color filters and ordinary camera grading run after the global ray pass. The ray image only contains color, so depth-dependent focus, fog or depth compositing do not have a ray depth buffer. Raster shadow-map size, filtering and indirect bounce settings remain specific to the raster implementation.
+
+| Call | Effect |
+| --- | --- |
+| `tre.lighting.sunColor((255, 180, 90))` | Directional light RGB, 0–255 per channel |
+| `tre.lighting.skyColor((100, 160, 255))` and `tre.lighting.groundColor((120, 90, 80))` | Upper and lower ambient RGB |
+| `tre.lighting.intensity(1.4)` and `tre.lighting.ambient(.4)` | Sun intensity 0–32 and ambient multiplier 0–8 |
+| `tre.lighting.shadows(True)` and `tre.lighting.shadowStrength(.85)` | Directional shadow enable and strength 0–1 |
+| `tre.lighting.specular(.2)` and `tre.lighting.shininess(48)` | Highlight strength 0–8 and exponent 1–512 |
+| `tre.lighting.exposure(1)` | Lighting multiplier 0–16 before display conversion |
 
 Set the sun once with `tre.lighting.direction(x, y, z)`, `tre.lighting.fromModel(source, target)` or `sun_direction` in `lighting.txt`. The direction points from the surface toward the sun in world space. The CPU, OpenGL and Vulkan renderers read the current settings on each call, even for an existing `RayScene`. They share sun color, intensity, sky and ground ambient, exposure, specular settings, shadow strength and the global lighting switch.
 

@@ -71,7 +71,15 @@ void bindRenderControls(py::module_& mod,py::class_<Model>& cls,py::class_<Camer
             value=unitVector(value,1);
             for(int i=0;i<3;i++)cfg.direction[i]=float(value[i]);
             if(cfg.direction==lighting.direction)return;
+        }else if(key=="sun" || key=="sky" || key=="ground"){
+            checkColor(value);
+            auto& rgb=key=="sun"?cfg.sun:(key=="sky"?cfg.sky:cfg.ground);
+            for(int i=0;i<3;++i)rgb[i]=float(value[i]);
         }else if(x<0)throw py::value_error("Expected a nonnegative light value.");
+        else if(key=="exposure" && x<=16)cfg.exposure=float(x);
+        else if(key=="strength" && x<=1)cfg.strength=float(x);
+        else if(key=="shadows" && x<=1)cfg.shadows=x!=0;
+        else if(key=="shininess" && x>=1 && x<=512)cfg.shininess=float(x);
         else if(key=="intensity" && x<=32)cfg.intensity=float(x);
         else if(key=="ambient" && x<=8)cfg.ambient=float(x);
         else if(key=="specular" && x<=8)cfg.specular=float(x);

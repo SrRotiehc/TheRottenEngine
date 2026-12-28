@@ -278,6 +278,9 @@ namespace anim = blue::anim;
 // retaining textures or buffers in the shadow cache.
 std::uint64_t nextRevision=0;
 struct Mesh{
+    // Only meshes actually traced retain a local-space CPU copy.
+    std::shared_ptr<const blue::MeshData> raySource;
+    std::uint64_t rayRevision=0;
     std::uint64_t revision=0;
     phys::Bounds bounds;
     GLuint vao=0, vbo=0, ebo=0, normals=0, skinStream=0;
@@ -394,7 +397,7 @@ struct Model_set : phys::Transform {
     double distanceLimit=INFINITY,shadowLimit=INFINITY;
     int shadowQuality=-1, facingMode=0;
     float cutoff=-1,opacity=1;
-    float specular=-1,shininess=-1,emission=0;
+    float specular=-1,shininess=-1,emission=0,reflectivity=-1;
     bool overrideDiffuse=false,overrideNormal=false;
     std::uint64_t mapRevision=0;
     std::shared_ptr<Canvas> diffuseOverride,normalOverride;
@@ -1574,12 +1577,31 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
     if (sampler) gl.BindSampler(0,0);
 }
 
+namespace rayImage {
+    inline bool globalEnabled=false;
+    inline bool active(){return globalEnabled && !offscreenCaptureActive;}
+    bool drawGlobal();
+}
 void flushBackground();
 void flushScene() {
     flushBackground();
     view.active=false;
     if (scene.empty()) return;
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Scene);
+    if(rayImage::active()){
+        try{
+            if(rayImage::drawGlobal()){
+                scene.clear();
+                shadows.current.clear();
+                return;
+            }
+        }catch(...){
+            // An explicit backend error must not poison the next frame.
+            scene.clear();
+            shadows.current.clear();
+            throw;
+        }
+    }
     auto& standard=view.opaque?g_opaque:g_pipeline;
     const double farPlane=view.camera.renderDepth;
     const bool extended=farPlane>Camera::defaultRenderDepth;
@@ -1670,7 +1692,7 @@ bool prepareView(const Model_set& m) {
     // Keep a caster and its receiver in the same light pass, even if game
     // logic edits the camera between their render() calls. renderScene()
     // explicitly starts a new view. An empty (fully culled) batch can change.
-    if (view.active && !scene.empty() && lighting.needsMap()) return true;
+    if (view.active && !scene.empty() && (lighting.needsMap() || rayImage::active())) return true;
     g_camera.follow();
     if (g_camera.dirty) applyProjection();
     const auto& c=view.camera;
@@ -1758,7 +1780,8 @@ struct DrawBasis {
         blue::ShadowRegion region;
         if (cast) projectPosition(light,view.lightVP,pos);
         const bool caster=cast && d<=m.shadowLimit && inVolume(light,bounds,&region);
-        if (!visible && !caster) return;
+        // An off-camera object can still be reflected or block a ray.
+        if (!visible && !caster && !(rayImage::active() && d<=m.distanceLimit)) return;
         if (m.skin && m.skin->pending) m.skin->upload(*layout);
         for (int i=0;i<3;++i) model[12+i]=float(pos[i]);
         const std::array<float,3> shade={g_shade[0],g_shade[1],g_shade[2]};
@@ -1771,6 +1794,10 @@ struct DrawBasis {
         scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image,stream,normalImage});
         auto& snapshot=scene.back().model;
         if(src)snapshot.uv=composeUV(m.uv,src->rect);
+        if(rayImage::active()){
+            if(d>m.shadowLimit)snapshot.castShadow=false;
+            if(d>m.distanceLimit)snapshot.distanceLimit=-1;
+        }
         if(m.opacity<1){
             snapshot.transparent=snapshot.blend=true;
             snapshot.cutoff=-1;
@@ -1784,7 +1811,7 @@ struct DrawBasis {
 void drawModel(Model_set& m,const anim::SkinBinding* layout) {
     if (!prepareView(m)) return;
     DrawBasis(m).submit(m,layout);
-    if (!lighting.enabled && !m.ordered) flushScene();
+    if (!lighting.enabled && !m.ordered && !rayImage::active()) flushScene();
 }
 
 //---------------- HUD: 2D images over the screen ----------------
@@ -2152,7 +2179,7 @@ public:
     }
     float autoAspect=0;
     void refresh() {
-        follow(0,view.active && !scene.empty() && lighting.needsMap()?&view.camera:nullptr);
+        follow(0,view.active && !scene.empty() && (lighting.needsMap() || rayImage::active())?&view.camera:nullptr);
         if (data.material && data.source()) {
             auto& src=*data.source();
             src.check();
@@ -3485,7 +3512,7 @@ std::shared_ptr<Model> engineLoadText3D(const std::string& text,std::shared_ptr<
 #include "src/GeometrySwap.h"
 #include "src/MeshEditBinding.h"
 #include "src/RayImage.h"
-void clearRayCache(){rayGpu::cache.reset();rayImage::threadCount=1;}
+void clearRayCache(){rayImage::resetGlobal();rayGpu::cache.reset();rayImage::threadCount=1;}
 #include "src/MeshDeformBinding.h"
 
 // Independent transforms and animation clocks. Static geometry and textures
@@ -3720,6 +3747,7 @@ NB_MODULE(tre,m){
     reconstruction::bind(m);
     imageExport::bind(m);
     rayImage::bind(m);
+    rayImage::bindGlobal(m);
     bindFonts(m);
     m.def("clearCache",[](){
         if(g_glAlive)checkTextureThread();
@@ -4480,7 +4508,7 @@ NB_MODULE(tre,m){
                 if (!basis || rotations || scales) basis.emplace(copy);
                 basis->submit(copy,m.binding.get());
             }
-            if (!lighting.enabled && !copy.ordered) flushScene();
+            if (!lighting.enabled && !copy.ordered && !rayImage::active()) flushScene();
             return py::none();
         },py::arg("positions"),py::arg("rotations")=py::none(),
            py::arg("scales")=py::none(),py::arg("colors")=py::none(),py::kw_only(),py::arg("collision")=false)

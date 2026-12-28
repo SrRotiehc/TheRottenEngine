@@ -256,6 +256,27 @@ class _Lighting:
     def direction(self,x,y,z):
         _light("direction",(x,y,z))
 
+    def sunColor(self, rgb):
+        _light("sun", rgb)
+
+    def skyColor(self, rgb):
+        _light("sky", rgb)
+
+    def groundColor(self, rgb):
+        _light("ground", rgb)
+
+    def exposure(self, value):
+        _light("exposure", (value,0,0))
+
+    def shadows(self, on):
+        _light("shadows", (int(bool(on)),0,0))
+
+    def shadowStrength(self, value):
+        _light("strength", (value,0,0))
+
+    def shininess(self, value):
+        _light("shininess", (value,0,0))
+
     def intensity(self,value):
         _light("intensity",(value,0,0))
 

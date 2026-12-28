@@ -2,6 +2,12 @@
 
 Released on 27 December 2026. Hana follows [V0.25](../V0.25%20%28Black%20Rainbows%29/README.md). See the [guide](README.md), [new API](API.md) and [base reference](../API.md).
 
+## Global ray tracing
+
+- `setRayTracing(True)` routes normal model submissions through the desktop ray renderer, including rigid physics motion. `rayTracingInfo()` reports the last 3D batch. See [supported materials](docs/REALTIME.md#global-ray-tracing).
+- Cache mesh reads, changed model ranges and the last matching ray image. Separate large surfaces in the OpenGL tree and stop shadow traversal on opaque hits. Reuse Vulkan buffers and submit both acceleration structure builds with the trace.
+- Adjust sun, sky and ground colors, shadows, exposure and shininess through `lighting` in either renderer. Use `model.reflectivity()` for optional mirror weights.
+
 ## Lighting and gradual addition
 
 - Raster and ray views now share the sun and live point lights and spotlights. Single-tap raster shadows keep their weight at texel boundaries. See [shared lighting](docs/REALTIME.md#shared-lighting).
@@ -15,7 +21,7 @@ Released on 27 December 2026. Hana follows [V0.25](../V0.25%20%28Black%20Rainbow
 
 ## V0.30 reference
 
-- Browse all 508 public functions and methods in [one reference](REFERENCE.md), including return values, overloads and links to topic guides.
+- Browse all 511 public functions and methods in [one reference](REFERENCE.md), including return values, overloads and links to topic guides.
 - Look up [keyboard names, mouse buttons, gamepad controls and touch gestures](docs/INPUT.md). Try the [Portuguese examples](docs/GUIA.pt-BR.md).
 - Desktop packages include both x64 and ARM64 Windows and Linux modules. See [compatibility](tools/COMPATIBILITY.md) for hardware limits and Android deployment.
 

@@ -255,13 +255,50 @@ Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recu
 
 Use a compilação atualizada da Hana. Abra o terminal na pasta `V0.30 (Hana)` e deixe o módulo acessível ao Python. Em Linux x86_64, use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64, use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, troque a pasta por `Compilations/arm64`.
 
-### Renderização em tempo real
+### Ativar o ray tracing no jogo inteiro
+
+Após `be.start(...)`, chame `be.setRayTracing(True)` uma vez. Mantenha as chamadas de `render()` e `flip()` do seu jogo. Com a câmera já posicionada, você pode alternar com **R** e mudar a luz com **L**.
+
+```python
+import tre as be
+
+be.start(960, 540, "Bola", True)
+try:
+    be.camera.pos(0, 5.5, 8)
+    be.camera.pitch(30)
+    piso = be.loadModel("plane", scale=5, rotation=(90, 45, 0))
+    bola = be.loadModel("sphere", pos=(0, .5, 0), color=(255, 110, 55))
+    rt = True
+    be.setRayTracing(rt)
+    while be.running() and not be.keyPressed("Escape"):
+        if be.keyPressed("R"):
+            rt = not rt
+            be.setRayTracing(rt)
+        if be.keyPressed("L"):
+            be.lighting.sunColor((255, 140, 75))
+            be.lighting.intensity(1.6)
+        piso.render()
+        bola.render()
+        be.flip()
+finally:
+    be.quit()
+```
+
+Você pode testar o [exemplo da bola com física](../tools/graphics-feasibility/ball.py) com `python tools/graphics-feasibility/ball.py`. Mova a bola com WASD e pule com espaço.
+
+O modo global acompanha a física, a câmera e a resolução ao usar F11. Os raios usam a resolução da área de desenho por padrão. Para reduzir só o custo dos raios, use `be.setRayTracing(True, width=1280)`. O HUD continua na resolução da área de desenho. Remova a antiga chamada manual de `scene.renderTexture` e o HUD que mostrava essa imagem.
+
+Use `be.lighting.direction(-1, 1, .5)`, `be.lighting.ambient(.4)`, `be.lighting.exposure(1)` e `be.lighting.shadows(True)` antes do primeiro desenho do quadro. As cores de `sunColor`, `skyColor` e `groundColor` são tuplas RGB de 0 a 255. Uma luz de objeto criada com `modelo.light(...)` continua ativa nos dois modos. Para ajustar os reflexos sem alterar a iluminação, use `piso.reflectivity(.3)`.
+
+Consulte `be.rayTracingInfo()` depois de `be.flip()`. O campo `backend` mostra o caminho usado. Se houver uma textura ou outro material incompatível, a engine desenha o lote inteiro em raster e informa o motivo em `fallback`. [Limites e desempenho](REALTIME.md#global-ray-tracing).
+
+### Renderização manual em tempo real
 
 Execute `python tools/graphics-feasibility/realtime.py`. Pressione **F11** para alternar a tela cheia. A tecla **1** usa a resolução da janela, **2** usa 640 pixels de largura e **3** usa 1280. A altura acompanha a proporção da janela. O título mostra o dispositivo, a resolução dos raios e o tamanho da área de desenho.
 
 Para exigir uma GPU NVIDIA RTX e abrir em tela cheia, use `python tools/graphics-feasibility/realtime.py --backend rtx --fullscreen`. Para fixar a resolução dos raios, adicione `--width 1280 --height 720`. A opção `--backend gpu` usa OpenGL e mantém a imagem na GPU. O Vulkan usa memória visível pelo processador para transferir o resultado ao OpenGL.
 
-No seu jogo, coloque `scene.renderTexture(present=True)` dentro do laço, depois de posicionar a câmera. Desenhe o texto e os menus em seguida e chame `be.flip()` uma vez. Se o código antigo usava um HUD para exibir a cena, retire esse HUD para que a imagem antiga não cubra a nova.
+Para controlar uma cena manualmente, coloque `scene.renderTexture(present=True)` dentro do laço, depois de posicionar a câmera. Desenhe o texto e os menus em seguida e chame `be.flip()` uma vez. Se o código antigo usava um HUD para exibir a cena, retire esse HUD para que a imagem antiga não cubra a nova.
 
 | Objetivo | Chamada no laço |
 | --- | --- |
@@ -276,7 +313,7 @@ A resolução automática acompanha `be.resolution()` a cada quadro. Se você j�
 
 ### Manter as luzes ao alternar o renderizador
 
-Ajuste o sol com `be.lighting.direction(-1, 1, 0.5)` ou com `sun_direction` em `lighting.txt`. A direção aponta da superfície para o sol no espaço do mundo. No modo RT, use `scene.renderTexture(present=True)`. Se o seu código antigo passa `lightDirection=...`, remova esse argumento para seguir o sol da cena. Um valor explícito continua valendo só naquela chamada.
+Ajuste o sol com `be.lighting.direction(-1, 1, 0.5)` ou com `sun_direction` em `lighting.txt`. A direção aponta da superfície para o sol no espaço do mundo. No modo global, as mudanças entram no próximo desenho. Em uma cena manual, use `scene.renderTexture(present=True)`. Se o seu código antigo passa `lightDirection=...`, remova esse argumento para seguir o sol da cena. Um valor explícito continua valendo só naquela chamada.
 
 As luzes de `modelo.light(...)` acompanham a posição, a rotação e o deslocamento local do emissor nos dois modos. Mantenha uma referência ao emissor. A luz pode se mover sem recriar a cena de RT. Se você também incluiu a malha desse emissor na cena, recrie a cena para mover a malha visível. O sol projeta sombras. As luzes pontuais e os refletores seguem a mesma atenuação do raster, sem sombras próprias.
 
@@ -301,4 +338,4 @@ Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.p
 | Colisão não ocorre | Confira `hasPhysics()`, as camadas e as máscaras dos dois corpos. Um modelo visual sem corpo não entra no raycast. |
 | O jogo abre localmente e falha ao distribuir | Na pasta da Hana, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
 
-[Referência das 508 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
+[Referência das 511 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
