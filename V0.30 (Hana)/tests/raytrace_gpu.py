@@ -123,7 +123,8 @@ def window(b):
         b.windowColor((0,0,0))
         scene=b.createRayScene([])
         sizes=[]
-        for switch in (lambda:None,lambda:b.windowSize(460,300),b.toggleFullscreen,b.toggleFullscreen):
+        for switch in (lambda:None,lambda:b.windowSize(460,300),b.toggleFullscreen,b.toggleFullscreen,
+                       lambda:b.windowMode("borderless"),lambda:b.windowMode("windowed")):
             switch()
             b.flip()  # allow the window system to complete the mode change
             sizes.append(b.resolution())
@@ -135,6 +136,7 @@ def window(b):
                 corners(frame)
                 b.flip()
         assert sizes[0]!=sizes[1] and b.windowMode()=="windowed",sizes
+        assert sizes[1]==sizes[3]==sizes[5],sizes
         print("RAYTRACE_WINDOW_OK",sizes)
     finally:b.quit()
 

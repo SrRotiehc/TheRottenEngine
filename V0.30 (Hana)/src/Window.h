@@ -155,6 +155,14 @@ public:
                 SDL_SetWindowSize(handle,rect.w,rect.h);
                 SDL_SetWindowPosition(handle,rect.x,rect.y);
             } else {
+                // X11 can report the desktop drawable size while the real GL
+                // window stays small if no WM handles _NET_WM_STATE_FULLSCREEN.
+                // Size it while windowed. restore() uses the saved bounds above.
+                const char* driver=SDL_GetCurrentVideoDriver();
+                if(target=="fullscreen" && driver && SDL_strcmp(driver,"x11")==0){
+                    SDL_SetWindowSize(handle,rect.w,rect.h);
+                    SDL_SetWindowPosition(handle,rect.x,rect.y);
+                }
                 check(SDL_SetWindowDisplayMode(handle,target=="exclusive" ? &display : nullptr));
                 check(SDL_SetWindowFullscreen(handle,target=="exclusive" ? SDL_WINDOW_FULLSCREEN : SDL_WINDOW_FULLSCREEN_DESKTOP));
             }
