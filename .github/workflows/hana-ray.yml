@@ -10,6 +10,7 @@ on:
       - 'V0.30 (Hana)/Compilations/tre.abi3.so'
       - 'V0.30 (Hana)/tools/ray_shader.py'
       - '.github/workflows/hana-ray.yml'
+      - '.github/workflows/hana-window.yml'
 permissions:
   contents: read
 jobs:

@@ -20,7 +20,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends x11-utils xvfb openbox libsdl2-2.0-0 libgl1-mesa-dri
+          sudo apt-get install -y -qq --no-install-recommends x11-utils xvfb openbox libsdl2-2.0-0 libgl1-mesa-dri libegl1 libegl-mesa0 libglx-mesa0
           cat > /tmp/window.py <<'PY'
           import tre as b, subprocess,time
           b.start(320,180,"Ray probe",True)
