@@ -6,6 +6,8 @@ on:
     paths:
       - 'V0.30 (Hana)/src/Ray*'
       - 'V0.30 (Hana)/tests/ray_vulkan.cpp'
+      - 'V0.30 (Hana)/tests/ray_vulkan_image.py'
+      - 'V0.30 (Hana)/Compilations/tre.abi3.so'
       - 'V0.30 (Hana)/tools/ray_shader.py'
       - '.github/workflows/hana-ray.yml'
 permissions:
@@ -46,3 +48,7 @@ jobs:
             /tmp/check 2>&1 | tee /tmp/result
             if grep -Eq 'Validation Error|VUID-' /tmp/result; then exit 1; fi
           done
+          apt-get install -y --no-install-recommends libsdl2-2.0-0 libgl1 libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0 zlib1g
+          LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless SDL_AUDIODRIVER=dummy \
+            python3 -ISBu tests/ray_vulkan_image.py 2>&1 | tee /tmp/image
+          if grep -Eq 'Validation Error|VUID-' /tmp/image; then exit 1; fi

@@ -372,6 +372,8 @@ class _Peer:
     ack: int = 0
     delta: bool = False
     compression: bool = False
+    request: dict | None = None
+    room_id: int | None = None
 
 
 class Server:
@@ -422,11 +424,18 @@ class Server:
         self._tick = 0
         self._snapshot = {"type": "state", "tick": 0, "players": [], "acks": {},
                           "state": self._state}
+        self._previous = None
+        self._phase = self._keyframe = 0
+        self._accepting = True
+        self._paused = False
+        self._physics = None
+        self._physics_owner = None
+        self._host = None
         self.port = None
         self.host = None
 
     def start(self, port=0, *, host="127.0.0.1", tls=None, allow_remote=False):
-        if self._listener is not None or self._stop.is_set():
+        if self._host is not None or self._listener is not None or self._stop.is_set():
             raise RuntimeError("server already started or closed")
         if not _int(port, 0, 65535):
             raise ValueError("invalid port")
@@ -453,7 +462,52 @@ class Server:
 
     @property
     def running(self):
-        return self._listener is not None and not self._stop.is_set()
+        return not self._stop.is_set() and (
+            self._host.running if self._host is not None else self._listener is not None)
+
+    def set_accepting(self, enabled):
+        """Local only. Close admission while preserving existing players."""
+        if type(enabled) is not bool:
+            raise TypeError("enabled must be bool")
+        with self._lock:
+            self._accepting = enabled
+
+    def pause(self, enabled=True):
+        """Keep sending snapshots and heartbeats but reject commands and skip ticks."""
+        if type(enabled) is not bool:
+            raise TypeError("enabled must be bool")
+        self._paused = enabled
+
+    def kick(self, player_id):
+        if not _int(player_id, 1, MAX_SEQUENCE):
+            raise ValueError("invalid player id")
+        with self._lock:
+            peer = self._peers.get(player_id)
+            if peer is None or peer.stop.is_set():
+                return False
+            peer.reason = "kicked"
+            peer.stop.set()
+            return True
+
+    def status(self):
+        with self._lock:
+            peers = tuple(self._peers.values())
+            accepting = self._accepting
+        players = sorted(p.id for p in peers if p.admitted.is_set() and not p.stop.is_set())
+        return {"running": self.running, "accepting": accepting, "paused": self._paused,
+                "capacity": self.max_clients, "players": players, "reserved": len(peers),
+                "tick": self._tick, "sent": self.sent_snapshots, "deltas": self.delta_snapshots,
+                "compressed": self.compressed_snapshots, "network_ms": self.network_ms}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def _request(self, hello):
+        # Plain servers keep the exact original handshake.
+        return None
 
     def poll(self):
         return self._events.poll()
@@ -475,7 +529,7 @@ class Server:
                     self._stop.set()
                 break
             with self._lock:
-                if (self._stop.is_set() or len(self._peers) >= self.max_clients or
+                if (self._stop.is_set() or not self._accepting or len(self._peers) >= self.max_clients or
                         self._next_id > MAX_SEQUENCE or not _rate(attempts, MAX_ACCEPT_RATE, time.monotonic())):
                     conn.close()
                     continue
@@ -516,6 +570,7 @@ class Server:
                 raise ProtocolError("unknown snapshot features")
             peer.delta = self.deltas and "delta" in requested
             peer.compression = self.compression and "zlib" in requested
+            peer.request = self._request(hello)
             if hello != {"type": "hello", "version": VERSION} or type(hello.get("version")) is not int:
                 raise ProtocolError("protocol version/handshake mismatch")
             peer.ready.set()
@@ -623,78 +678,98 @@ class Server:
                 self.delta_snapshots += int(is_delta)
                 self.compressed_snapshots += int(packet[4] == 0)
 
+    def _step(self, dt):
+        """Advance one isolated room, including its own delta baseline and clock."""
+        paused = self._paused or (self._host is not None and self._host._paused)
+        commands = []
+        active = []
+        joined = False
+        with self._lock:
+            peers = tuple(self._peers.values())
+        # Handshakes can finish out of ID order when rooms share a listener.
+        for peer in sorted(peers, key=lambda p: p.id):
+            if peer.done.is_set():
+                if peer.admitted.is_set():
+                    self._callback(2, peer.id)
+                    self._events.add({"type": "leave", "id": peer.id, "reason": peer.reason})
+                with self._lock:
+                    self._peers.pop(peer.id, None)
+                continue
+            if peer.ready.is_set() and not peer.admitted.is_set() and not peer.stop.is_set():
+                if not self._accepting or not self._callback(1, peer.id):
+                    peer.reason = "join_rejected"
+                    peer.stop.set()
+                    continue
+                peer.admitted.set()
+                joined = True
+                welcome = {"type": "welcome", "version": VERSION, "id": peer.id,
+                           "heartbeat": max(.25, self.idle_timeout / 3)}
+                if peer.room_id is not None:
+                    welcome["room"] = peer.room_id
+                self._enqueue(peer, _frame(welcome, MAX_OUTPUT))
+                self._events.add({"type": "join", "id": peer.id, "certificate_sha256": peer.fingerprint})
+            # Freeze membership when processing the join/leave callbacks.
+            # A worker finishing mid-tick leaves at the next boundary.
+            if peer.admitted.is_set():
+                active.append(peer)
+            if peer.admitted.is_set() and not peer.stop.is_set():
+                for _ in range(8):  # fair, bounded work per peer each tick
+                    try:
+                        seq, payload = peer.inputs.get_nowait()
+                    except queue.Empty:
+                        break
+                    if paused:
+                        self._events.add({"type": "input_rejected", "id": peer.id, "seq": seq})
+                    elif self.batched:
+                        commands.append((peer.id, seq, payload))
+                    elif not self._callback(0, peer.id, payload):
+                        self._events.add({"type": "input_rejected", "id": peer.id, "seq": seq})
+                    peer.ack = seq  # processed (accepted or rejected), not guaranteed applied
+        if commands:
+            keys = [(pid, seq) for pid, seq, _ in commands]
+            if not self._callback(0, commands):
+                for pid, seq in keys:
+                    self._events.add({"type":"input_rejected","id":pid,"seq":seq})
+        if not paused and not self._callback(3, dt):
+            self._stop.set()
+            return
+        self._tick += 1
+        # A callback always receives a private copy. Replacements
+        # are detached by _state_copy, and snapshot() copies on read.
+        state = self._state
+        with self._state_lock:
+            physics = self._physics
+        if physics is not None:
+            try:
+                if "__tre_physics" in state:
+                    raise ProtocolError("reserved physics field")
+                state = _state_copy({**state, "__tre_physics": physics})
+            except ProtocolError:
+                self._events.add({"type": "physics_rejected", "tick": self._tick})
+        snapshot = {"type": "state", "tick": self._tick, "players": [p.id for p in active],
+                    "acks": {str(p.id): p.ack for p in active}, "state": state}
+        with self._state_lock:
+            self._snapshot = snapshot
+        self._phase += self.send_rate
+        due = self._phase >= self.tick_rate
+        if due:
+            self._phase -= self.tick_rate
+        if active and (due or joined):
+            if joined or self._tick >= self._keyframe:
+                self._previous = None
+                self._keyframe = self._tick + 2*self.tick_rate
+            self._broadcast(active, snapshot, self._previous)
+            self._previous = snapshot
+        if not active:
+            self._previous = None
+
     def _simulate(self):
         dt = 1.0 / self.tick_rate
         deadline = time.monotonic()
-        previous, phase, keyframe = None, 0, 0
         try:
             while not self._stop.is_set():
                 started = time.perf_counter()
-                commands = []
-                active = []
-                joined = False
-                with self._lock:
-                    peers = tuple(self._peers.values())
-                for peer in peers:
-                    if peer.done.is_set():
-                        if peer.admitted.is_set():
-                            self._callback(2, peer.id)
-                            self._events.add({"type": "leave", "id": peer.id, "reason": peer.reason})
-                        with self._lock:
-                            self._peers.pop(peer.id, None)
-                        continue
-                    if peer.ready.is_set() and not peer.admitted.is_set() and not peer.stop.is_set():
-                        if not self._callback(1, peer.id):
-                            peer.reason = "join_rejected"
-                            peer.stop.set()
-                            continue
-                        peer.admitted.set()
-                        joined = True
-                        self._enqueue(peer, _frame({"type": "welcome", "version": VERSION, "id": peer.id,
-                                                   "heartbeat": max(.25, self.idle_timeout / 3)}, MAX_OUTPUT))
-                        self._events.add({"type": "join", "id": peer.id, "certificate_sha256": peer.fingerprint})
-                    # Freeze membership when processing the join/leave callbacks.
-                    # A worker finishing mid-tick leaves at the next boundary.
-                    if peer.admitted.is_set():
-                        active.append(peer)
-                    if peer.admitted.is_set() and not peer.stop.is_set():
-                        for _ in range(8):  # fair, bounded work per peer each tick
-                            try:
-                                seq, payload = peer.inputs.get_nowait()
-                            except queue.Empty:
-                                break
-                            if self.batched:
-                                commands.append((peer.id, seq, payload))
-                            elif not self._callback(0, peer.id, payload):
-                                self._events.add({"type": "input_rejected", "id": peer.id, "seq": seq})
-                            peer.ack = seq  # processed (accepted or rejected), not guaranteed applied
-                if commands:
-                    keys = [(pid, seq) for pid, seq, _ in commands]
-                    if not self._callback(0, commands):
-                        for pid, seq in keys:
-                            self._events.add({"type":"input_rejected","id":pid,"seq":seq})
-                if not self._callback(3, dt):
-                    self._stop.set()
-                    break
-                self._tick += 1
-                # A callback always receives a private copy. Replacements
-                # are detached by _state_copy, and snapshot() copies on read.
-                snapshot = {"type": "state", "tick": self._tick, "players": [p.id for p in active],
-                            "acks": {str(p.id): p.ack for p in active}, "state": self._state}
-                with self._state_lock:
-                    self._snapshot = snapshot
-                phase += self.send_rate
-                due = phase >= self.tick_rate
-                if due:
-                    phase -= self.tick_rate
-                if active and (due or joined):
-                    if joined or self._tick >= keyframe:
-                        previous = None
-                        keyframe = self._tick + 2*self.tick_rate
-                    self._broadcast(active, snapshot, previous)
-                    previous = snapshot
-                if not active:
-                    previous = None
+                self._step(dt)
                 self.network_ms = (time.perf_counter()-started)*1000
                 _report_ms(self.network_ms)
                 deadline = max(deadline + dt, time.monotonic())
@@ -708,6 +783,9 @@ class Server:
             self._events.add({"type": "stopped"})
 
     def close(self):
+        if self._host is not None:
+            self._host.close_room(self.room_id)
+            return
         self._stop.set()
         if self._listener is not None:
             self._listener.close()
@@ -735,6 +813,8 @@ class Client:
     """Connect once outside render loop; nonblocking send_input()/poll()."""
     def __init__(self, sock, welcome, options):
         self.id = welcome["id"]
+        self.room_id = welcome.get("room")
+        self._physics_history = deque(maxlen=2)
         self._heartbeat = welcome["heartbeat"]
         self._options = options
         self._history = deque(maxlen=2)
@@ -756,7 +836,7 @@ class Client:
 
     @classmethod
     def connect(cls, port, *, host="127.0.0.1", tls=None, server_hostname=None, allow_remote=False,
-                deltas=False, compression=False, interpolation=None):
+                deltas=False, compression=False, interpolation=None, match=None):
         if type(deltas) is not bool or type(compression) is not bool:
             raise TypeError("deltas and compression must be bool")
         if interpolation is not None and (type(interpolation) is not str or not interpolation):
@@ -774,18 +854,28 @@ class Client:
                 sock = tls.wrap_socket(sock, server_hostname=server_hostname or host)
             sock.settimeout(IO_TIMEOUT)
             hello = {"type": "hello", "version": VERSION}
+            if match is not None:
+                if type(match) is not dict:
+                    raise ValueError("match must be a dict")
+                match = copy.deepcopy(match)
+                hello["match"] = match
             if deltas or compression:
                 hello["features"] = [name for name, on in (("delta",deltas),("zlib",compression)) if on]
             sock.sendall(_frame(hello, MAX_INPUT))
             welcome = _read_handshake(sock, MAX_OUTPUT)
-            if (set(welcome) != {"type", "version", "id", "heartbeat"} or welcome["type"] != "welcome" or
+            keys = {"type", "version", "id", "heartbeat"}
+            if match is not None:
+                keys.add("room")
+                if not _int(welcome.get("room"), 1, MAX_SEQUENCE):
+                    raise ProtocolError("invalid room")
+            if (set(welcome) != keys or welcome["type"] != "welcome" or
                     type(welcome["version"]) is not int or welcome["version"] != VERSION or
                     not _int(welcome["id"], 1, MAX_SEQUENCE) or
                     type(welcome["heartbeat"]) not in (int, float) or not .25 <= welcome["heartbeat"] <= 40):
                 raise ProtocolError("invalid server welcome")
             return cls(sock, welcome, dict(port=port, host=host, tls=tls, server_hostname=server_hostname,
                                            allow_remote=allow_remote, deltas=deltas,
-                                           compression=compression, interpolation=interpolation))
+                                           compression=compression, interpolation=interpolation, match=match))
         except BaseException:
             _close_socket(sock)
             raise
@@ -842,6 +932,12 @@ class Client:
             if self._options["interpolation"]:
                 with self._history_lock:
                     self._history.append((time.monotonic(),self._baseline))
+        if "__tre_physics" in msg["state"]:
+            with self._history_lock:
+                self._physics_history.append((time.monotonic(), copy.deepcopy(msg["state"]["__tre_physics"])))
+        else:
+            with self._history_lock:
+                self._physics_history.clear()
         self._events.add(msg)
 
     def sample(self):

@@ -10,6 +10,12 @@ A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a
 
 [Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [All 507 functions and methods](V0.30%20%28Hana%29/REFERENCE.md) · [Keyboard and input](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) · [API by topic](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
 
+## Live rendering and multiplayer
+
+- [GPU ray tracing and NVIDIA RTX](V0.30%20%28Hana%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits.
+- [Matchmaking, self-hosting and physics synchronization](V0.30%20%28Hana%29/tools/networking/README.md) includes room controls and a two-process demo.
+- [Exemplos em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md#ray-tracing-e-multiplayer) mostram como iniciar as duas demos.
+
 ## Versions and debugging
 
 The version directories retain the major releases. For Hana's intermediate development versions, see [Development snapshots (M1–M5C and later)](V0.30%20%28Hana%29/VERSIONS.md): exact source revisions, matching desktop compilations, checksums, CI results and regression-debugging instructions.

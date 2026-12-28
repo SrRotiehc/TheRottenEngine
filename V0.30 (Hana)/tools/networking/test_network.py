@@ -265,6 +265,12 @@ class TlsTests(unittest.TestCase):
                 (p/f"{name}.key").chmod(0o600)
             st = server_tls(p/"server.pem", p/"server.key", p/"ca.pem")
             ct = client_tls(p/"client.pem", p/"client.key", p/"ca.pem")
+            from tre_host import MatchHost, find_match
+            with MatchHost() as rooms:
+                endpoint = rooms.start(tls=st)
+                with find_match(endpoint,tls=ct,server_hostname="localhost") as matched:
+                    self.assertEqual(matched.room_id,1)
+                    self.assertEqual(wait_state(matched,lambda e:True)["players"],[matched.id])
             server = create_server()
             port = server.start(tls=st)
             try:

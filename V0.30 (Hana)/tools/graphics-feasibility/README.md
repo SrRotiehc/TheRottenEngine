@@ -1,10 +1,8 @@
-# Advanced rendering research (possible V0.35)
+# Advanced rendering experiments
 
-**Status:** a read-only Vulkan feature probe plus a verified demonstration
-of the spatial image scaling already provided by TRE. No Vulkan renderer,
-ray-traced effect, temporal upscaler, vendor SDK integration or frame
-generation is implemented. This directory does not affect TRE's native
-build or default OpenGL path.
+The original feasibility notes below record an earlier environment. For the
+current implementation, read [live ray tracing](../../docs/REALTIME.md). The
+optional Vulkan compute pass uses KHR ray queries. Presentation remains OpenGL.
 
 ## Reproduce the hardware capability check
 
@@ -236,30 +234,11 @@ timing data pass on the supported platform. No RT/upscaling performance or
 frame-generation latency results exist from the Vulkan-unavailable cloud
 probe.
 
-### Experimental desktop GLSL triangle ray tracing
+### Desktop GPU triangle ray tracing
 
-`tre.raytraceImage(models, width, height, backend="gpu", ...)` is an explicitly
-opt-in alternative to the CPU BVH renderer. The existing model snapshot is
-shared: real opaque static untextured triangle geometry is transformed to
-camera-relative coordinates, including material colors, transformed normals and
-per-model reflectivity. A desktop GLSL 3.3 fullscreen draw performs **primary
-triangle ray tests, shadow ray tests and mirror reflection rays** from the actual
-scene geometry, not the raster depth buffer. Image readback returns top-down
-RGBA bytes; no normal raster frame is rendered or advanced. This implementation
-is brute-force, not GPU BVH/hardware RT, and is not intended for real-time scenes.
-It has explicit 128-triangle, 512-pixel side, single-sample, two-reflection-bounce,
-16 million worst-case triangle-test limits and camera-relative coordinate/far
-depth ≤ 1,000,000. CPU remains the default and is preferred for larger scenes.
-Both require a started TRE graphics context. GPU is rejected on experimental
-Android GLES and WebGL. No texture/animation/alpha/PBR support or hardware RTX
-claims.
-
-Windows uses TRE's existing SDL-resolved GL dispatch for all commands, including
-the selected Mesa driver. The GPU path allocates private temporary program, VAO,
-texture data and output framebuffer and restores FBO, viewport, shader, VAO,
-active texture/sampler, blend/depth/etc., and pixel pack/unpack state. It
-deliberately makes a synchronous image and may stall; it does not install a
-persistent alternate renderer or alter global render settings.
+[The current GPU implementation](../../docs/REALTIME.md) uses a threaded BVH
+in OpenGL and hardware acceleration structures on compatible Vulkan devices.
+The following OpenGL checks exercise the shader and native BVH code independently.
 
 Two independent synthetic proofs on Linux Mesa:
 
@@ -277,5 +256,4 @@ actual C++ GPU backend header, runs a real GL target/readback, tests later GL
 state restoration, and requires no installed GL development headers. It provides
 the small dispatch table using the system GL and EGL libraries; this is not a
 full nanobind/SDL build. The desktop extension regression test
-`tests/raytrace_gpu.py` is included for native Linux/Windows CI. Full extension
-build/test and real dedicated-GPU measurement are pending.
+`tests/raytrace_gpu.py` is included for native Linux/Windows CI. Physical RTX performance requires a separate hardware run.
