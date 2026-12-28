@@ -45,6 +45,7 @@ struct Material {
     Vec color{1,1,1}; // normalized display RGB; simple Whitted shading, no HDR or color management
     double reflectivity=0;
     bool lit=true,casts=true,receives=true;
+    double opacity=1;
 };
 struct Triangle {
     Vec a,b,c; // camera-relative world coordinates
