@@ -106,9 +106,9 @@ def run_example(name, number, script):
 
 check_keys()
 count = 0
-for name in ("INPUT.md", "GUIA.pt-BR.md"):
+for name in ("INPUT.md", "GUIA.pt-BR.md", "REALTIME.md"):
     for number, script in enumerate(blocks(name, "python"), 1):
         run_example(name, number, script)
         count += 1
-assert count >= 8
+assert count >= 9
 print("DOCUMENTATION_OK", count, "examples, 226 key names")

@@ -1,5 +1,9 @@
 # TRE Hana opt-in multiplayer networking
 
+**[Host rooms, match players and synchronize physics](HOSTING.md)** · [Dedicated server](tre_host.py) · [Two-process demo](physics_demo.py)
+
+Run `python tre_host.py --console` to host locally. For matchmaking, ship `tre_host.py` beside `tre_net.py`. Add `tre_physics.py` when a game uses physics replication. The original single-server examples below only need `tre_net.py`.
+
 `tre_net.py` is an official **optional, standalone Python module** for small
 real-time games, using Python 3.11+ standard-library TCP sockets and optional
 mutually authenticated TLS. It is separate from the native renderer, physics,
@@ -18,7 +22,7 @@ From `V0.30 (Hana)/tools/networking`:
 
 ```sh
 python3 grid_demo.py
-python3 -m unittest -v test_network
+python3 -m unittest -v test_network test_host
 ```
 
 The demo starts an ephemeral localhost TCP server, connects two independent
@@ -150,9 +154,9 @@ Snapshot example (state data is game-defined, the rest is protocol-defined):
 
 `tick` increases monotonically for one connection, `players` lists admitted
 connection IDs, `acks` maps each to last processed input sequence. Every tick
-publishes a complete bounded snapshot; no automatic prediction, replication,
-interpolation, delta compression, authoritative physics or account persistence.
-The consumer can interpolate snapshots or reconcile commands in its own game.
+publishes a bounded snapshot by default. Delta compression, interpolated
+samples, matchmaking and host-authoritative physics are opt-in. The application
+owns account persistence and prediction.
 Do not put secret or player-private information in this shared state: every
 admitted client receives the same snapshot. Use only server-local storage for
 secrets. Network handlers never print payloads or keys.
@@ -227,13 +231,11 @@ connections to TLS server are rejected.
   behind, it does not try to replay an unbounded backlog of missed ticks.
   Local callback complexity is the application's responsibility. This is a
   modest reliable TCP transport, not a hardened MMO/competitive shooter stack.
-  TCP head-of-line blocking, no UDP, matchmaking, account service, reconnect
-  state resumption, delta compression, browser/WebAssembly transport, hosted
-  service, public Internet deployment or guaranteed anti-cheat.
+  TCP can delay later messages behind an earlier one. The transport does not supply UDP, accounts, reconnect state resumption, browser transport or managed hosting.
 
 ## Validation
 
-Run `python3 -m unittest -v test_network` (requires local `openssl` command for
+Run `python3 -m unittest -v test_network test_host` (requires local `openssl` command for
 TLS certificate fixture; no external network). Tests cover two simultaneous
 clients, authoritative state and per-client sequence acknowledgements,
 application-level invalid-input rollback, fresh reconnect IDs, automatic
@@ -266,6 +268,6 @@ validated by this local proof.
 The separate `.github/workflows/v030-network.yml` exercises the pure Python
 transport on Linux and Windows across Python 3.11–3.15, verifies runner-provided
 OpenSSL explicitly, and runs the actual TRE integration against the packaged
-Linux abi3 extension under Xvfb/llvmpipe. No external service or server is
+Linux abi3 extension under Xvfb/llvmpipe. It also tests matchmaking and automatic TRE physics replication. No external service or server is
 contacted by the network tests. The dedicated workflow leaves existing engine
 build/package workflows and API counts unchanged.

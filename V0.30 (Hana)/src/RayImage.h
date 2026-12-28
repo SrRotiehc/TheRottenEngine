@@ -17,14 +17,14 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
     model.follow();
     const auto& m=model.data;
     if(!m.mesh)throw std::runtime_error("TRE raytraceImage() cannot use an unloaded model.");
-    if(m.source() || m.normalOverride || m.transparent || m.opacity!=1 || m.cutoff>=0 || m.additive || m.blend ||
+    if(m.source() || m.normalOverride || !(m.opacity>=0 && m.opacity<=1) || m.cutoff>=0 || m.additive || m.blend ||
        m.facingMode || m.lods || m.emission!=0 || m.specular>=0 || m.shininess>=0)
-        throw py::value_error("TRE raytraceImage() supports opaque untextured static meshes with diffuse colors; alpha, maps, explicit emission/specular, billboards and LOD are unsupported.");
+        throw py::value_error("TRE raytraceImage() supports untextured static meshes with diffuse colors and opacity; cutouts, maps, explicit emission/specular, billboards and LOD are unsupported.");
     const auto& batches=m.material->batches;
     if(batches.empty())throw py::value_error("TRE ray tracing requires material ranges.");
     for(const auto& b:batches){
-        if((!m.overrideDiffuse && b.texture) || (!m.overrideNormal && b.normalMap) || b.color[3]!=1)
-            throw py::value_error("TRE raytraceImage() does not support textured or translucent material ranges.");
+        if((!m.overrideDiffuse && b.texture) || (!m.overrideNormal && b.normalMap) || !(b.color[3]>=0 && b.color[3]<=1))
+            throw py::value_error("TRE raytraceImage() does not support textured or invalid material ranges.");
     }
     auto ensureCounts=[&](std::size_t numVertices,std::size_t numIndices){
         if(numIndices%3!=0 || numVertices>rt::maxVertices-vertices ||
@@ -86,7 +86,7 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
                 throw py::value_error("TRE ray tracing material diffuse color is outside [0,1].");
             material.color[k]*=b.color[k];
         }
-        material.reflectivity=reflectivity;
+        material.reflectivity=reflectivity;material.opacity=m.opacity*b.color[3];
         material.lit=m.lit;material.casts=m.castShadow;material.receives=m.receiveShadow;
         for(std::size_t i=first/3;i<(first+length)/3;++i){
             if(assigned[i])throw py::value_error("TRE ray tracing material ranges overlap.");
@@ -103,7 +103,7 @@ inline void appendModel(Model& model,const rt::Vec& eye,double reflectivity,
 inline unsigned threadCount=1;
 struct Snapshot {
     phys::Vec origin;
-    bool gpuAllowed=true;
+    std::string backend,device;
     std::vector<rt::Triangle> triangles;
     std::shared_ptr<const rt::Scene> acceleration;
     std::uint64_t revision=++nextRevision;
@@ -124,7 +124,7 @@ struct Snapshot {
         return camera;
     }
 };
-inline std::shared_ptr<Snapshot> capture(py::handle input,py::handle reflection,bool gpuOnly){
+inline std::shared_ptr<Snapshot> capture(py::handle input,py::handle reflection){
     checkTextureThread();
     auto sequence=[](py::handle value,const char* error){
         if(!py::isinstance<py::sequence>(value) || py::isinstance<py::str>(value) || py::isinstance<py::bytes>(value))
@@ -164,19 +164,24 @@ inline std::shared_ptr<Snapshot> capture(py::handle input,py::handle reflection,
     auto& triangles=out->triangles;
     std::size_t vertices=0,submittedTriangles=0;
     for(std::size_t i=0;i<count;++i)
-        appendModel(*models[i],eye,reflectivities[i],triangles,vertices,submittedTriangles,gpuOnly?rayGpu::maxTriangles:rt::maxTriangles);
+        appendModel(*models[i],eye,reflectivities[i],triangles,vertices,submittedTriangles);
     return out;
 }
-inline py::tuple pixels(Snapshot& data,const rt::Settings& settings,bool gpu){
+inline void checkBackend(const std::string& backend){
+    if(backend!="cpu" && backend!="gpu" && backend!="auto" && backend!="vulkan" && backend!="rtx")
+        throw py::value_error("TRE ray backend must be cpu, gpu, auto, vulkan or rtx.");
+}
+inline py::tuple pixels(Snapshot& data,const rt::Settings& settings,const std::string& backend){
     auto camera=data.camera();
     std::vector<std::uint8_t> rgba;
-    if(gpu)rgba=rayGpu::render(data.triangles,camera,settings,nullptr,data.revision);
+    checkBackend(backend);
+    if(backend!="cpu")rgba=rayGpu::render(data.triangles,camera,settings,nullptr,data.revision,backend,data.backend,data.device);
     else {
+        data.backend="cpu";data.device="CPU";
         const auto count=threadCount;
         py::gil_scoped_release release;
         if(!data.acceleration){
-            data.acceleration=std::make_shared<rt::Scene>(std::move(data.triangles));
-            data.triangles.clear();
+            data.acceleration=std::make_shared<rt::Scene>(data.triangles);
         }
         rgba=data.acceleration->render(camera,settings,count);
     }
@@ -191,19 +196,17 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
     settings.width=width;settings.height=height;settings.samples=samples;settings.bounces=bounces;
     settings.light=lightDirection;settings.ambient=ambient;settings.background=rgb(background);settings.shadows=shadows;
     rt::validate(settings);
-    if(backend!="cpu"&&backend!="gpu")throw py::value_error("TRE ray tracing backend must be cpu or gpu.");
+    checkBackend(backend);
+    auto snapshot=capture(input,reflection);
     if(backend=="gpu" && allowCompatibility){
-        auto data=capture(input,reflection,false);
 #if !defined(TRE_WEB_EXPERIMENT) && !defined(TRE_GLES_BACKEND)
-        try{return pixels(*data,settings,true);}
+        try{return pixels(*snapshot,settings,backend);}
         catch(const std::invalid_argument&){}
         catch(const std::runtime_error&){}
 #endif
-        return pixels(*data,settings,false);
+        return pixels(*snapshot,settings,"cpu");
     }
-    if(backend=="gpu")rayGpu::validate(settings,0);
-    auto snapshot=capture(input,reflection,backend=="gpu");
-    return pixels(*snapshot,settings,backend=="gpu");
+    return pixels(*snapshot,settings,backend);
 }
 inline rt::Settings options(int width,int height,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows){
     rt::Settings s;
@@ -218,41 +221,33 @@ inline void bind(py::module_& m){
         threadCount=n?unsigned(n):std::clamp(std::thread::hardware_concurrency(),1u,16u);
     },py::arg("count")=0);
     py::class_<Snapshot>(m,"RayScene")
-        .def("render",[](Snapshot& scene,int w,int h,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows){
+        .def_ro("backend",&Snapshot::backend)
+        .def_ro("device",&Snapshot::device)
+        .def("render",[](Snapshot& scene,int w,int h,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows,const std::string& backend){
             MeasureStage timer{stats.rayTracingMs};
-            return pixels(scene,options(w,h,samples,bounces,light,ambient,background,shadows),false);
+            return pixels(scene,options(w,h,samples,bounces,light,ambient,background,shadows),backend);
         },py::arg("width"),py::arg("height"),py::kw_only(),py::arg("samples")=1,py::arg("bounces")=1,
-           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true)
-        .def("renderTexture",[](Snapshot& scene,int w,int h,int bounces,phys::Vec light,double ambient,Color background,bool shadows){
+           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="cpu")
+        .def("renderTexture",[](Snapshot& scene,int w,int h,int bounces,phys::Vec light,double ambient,Color background,bool shadows,const std::string& backend){
             MeasureStage timer{stats.rayTracingMs};
-            if(!scene.gpuAllowed)throw py::value_error("TRE GPU ray scenes support at most 128 triangles.");
+            checkBackend(backend);
+            if(backend=="cpu")throw py::value_error("TRE renderTexture needs a GPU backend. Use render() for CPU pixels.");
             auto settings=options(w,h,1,bounces,light,ambient,background,shadows);
             auto camera=scene.camera();
             std::shared_ptr<Canvas> result;
-            rayGpu::render(scene.triangles,camera,settings,&result,scene.revision);
+            rayGpu::render(scene.triangles,camera,settings,&result,scene.revision,backend,scene.backend,scene.device);
             return result;
         },py::arg("width"),py::arg("height"),py::kw_only(),py::arg("bounces")=1,
-           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true);
+           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="auto");
     m.def("createRayScene",[](py::handle models,py::handle reflect){
         MeasureStage timer{stats.rayTracingMs};
-        auto scene=capture(models,reflect,false);
-        // Store a CPU acceleration structure once. Retain the tiny triangle
-        // array for the GPU backend only for scenes within its limit.
-        {
-            py::gil_scoped_release release;
-            if(scene->triangles.size()<=rayGpu::maxTriangles)
-                scene->acceleration=std::make_shared<rt::Scene>(scene->triangles);
-            else{
-                scene->acceleration=std::make_shared<rt::Scene>(std::move(scene->triangles));
-                scene->gpuAllowed=false;
-            }
-        }
-        return scene;
+        // Retain immutable geometry. Build each backend lazily on first use.
+        return capture(models,reflect);
     },py::arg("models"),py::arg("reflectivities").none()=py::none());
     m.def("raytraceImage",&render,py::arg("models"),py::arg("width"),py::arg("height"),py::kw_only(),
           py::arg("samples")=1,py::arg("bounces")=1,py::arg("reflectivities").none()=py::none(),
           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,
           py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="cpu",
-          "Trace explicit opaque static triangle meshes from the current camera. CPU default or experimental bounded desktop GLSL GPU backend; returns top-down RGBA bytes, no realtime promise.");
+          "Trace static untextured models including alpha surfaces. Returns top-down RGBA bytes. For live camera updates reuse a RayScene.");
 }
 } // namespace rayImage

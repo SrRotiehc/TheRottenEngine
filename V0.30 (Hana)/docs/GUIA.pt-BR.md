@@ -1,6 +1,6 @@
 # TheRottenEngine V0.30 · Hana em português
 
-[Instalação](#instalação) · [Teclado](#teclado) · [Jogo 2D](#jogo-2d) · [Física 3D](#física-3d) · [Câmera e mira](#câmera-e-mira) · [Sprites e texturas](#sprites-e-texturas) · [Salvamento](#salvamento) · [Diagnóstico](#diagnóstico) · [API completa](../REFERENCE.md)
+[Instalação](#instalação) · [Teclado](#teclado) · [Jogo 2D](#jogo-2d) · [Física 3D](#física-3d) · [Câmera e mira](#câmera-e-mira) · [Sprites e texturas](#sprites-e-texturas) · [Salvamento](#salvamento) · [Ray tracing e multiplayer](#ray-tracing-e-multiplayer) · [Diagnóstico](#diagnóstico) · [API completa](../REFERENCE.md)
 
 ## Instalação
 
@@ -223,6 +223,26 @@ with TemporaryDirectory() as folder:
 ```
 
 Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recusa a colisão antes de substituir o save anterior. A pasta pai deve existir. Consulte os [códigos de erro](../API.md#error-codes) para distinguir argumentos inválidos, recursos ausentes e falhas de leitura ou escrita.
+
+## Ray tracing e multiplayer
+
+Use a compilação atualizada da Hana. Abra o terminal na pasta `V0.30 (Hana)` e deixe o módulo acessível ao Python. Em Linux x86_64, use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64, use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, troque a pasta por `Compilations/arm64`.
+
+### Renderização em tempo real
+
+Execute `python tools/graphics-feasibility/realtime.py --backend rtx --width 640` para exigir uma GPU NVIDIA RTX. Para escolher automaticamente, troque `rtx` por `auto`. O título mostra o dispositivo usado. A opção `gpu` usa OpenGL e mantém a imagem na GPU. A opção Vulkan usa memória visível pelo processador para transferir o resultado ao OpenGL. Compare as duas no seu equipamento.
+
+[O exemplo completo](REALTIME.md#a-live-view) cria a cena uma vez e atualiza a textura depois de mover a câmera. Defina `vidro.opacity(0.35)` antes de criar a cena. Nesse caso, a superfície transmite 65% da luz. Uma esfera fechada tem duas superfícies no caminho do raio. Recrie a cena depois de alterar a geometria ou os materiais. Use modelos estáticos e sem textura.
+
+### Hospedar uma partida
+
+1. No primeiro terminal rode `python tools/networking/physics_demo.py --host`.
+2. No segundo, com o mesmo caminho de importação, rode `python tools/networking/physics_demo.py`.
+3. Na janela do anfitrião aperte Espaço para impulsionar a bola e R para reposicioná-la. O cliente acompanha a simulação. Esc fecha a janela.
+
+Para administrar salas sem janela, rode `python tools/networking/tre_host.py --console`. Digite `rooms` para listar partidas, `lock 1` para fechar a sala 1 a novos jogadores, `pause 1` para pausar a lógica da sala, `resume 1` para retomar e `kick 3` para desconectar o jogador 3. O servidor inicia em localhost. Para jogar pela rede, configure os certificados de cliente e servidor descritos no [guia de hospedagem](../tools/networking/HOSTING.md).
+
+Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.py` e `tre_physics.py` ao lado do seu jogo. Use o mesmo identificador de corpo nos dois lados. Somente o anfitrião simula o movimento. A sincronização automática segue os quadros da engine e pode ser substituída por atualizações manuais.
 
 ## Diagnóstico
 

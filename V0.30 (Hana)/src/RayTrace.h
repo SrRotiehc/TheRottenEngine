@@ -45,6 +45,7 @@ struct Material {
     Vec color{1,1,1}; // normalized display RGB; simple Whitted shading, no HDR or color management
     double reflectivity=0;
     bool lit=true,casts=true,receives=true;
+    double opacity=1;
 };
 struct Triangle {
     Vec a,b,c; // camera-relative world coordinates
@@ -183,12 +184,12 @@ class Scene {
             if(n.end-n.begin<=4){
                 for(auto j=n.begin;j<n.end;++j){
                     const auto i=order[j];
-                    if(i==ignore || (shadow&&!faces[i].material.casts))continue;
+                    if(i==ignore || faces[i].material.opacity==0 || (shadow&&!faces[i].material.casts))continue;
                     checkWork(work);
                     double t,u,v;
                     if(intersect(faces[i],p,d,lo,hit.distance,t,u,v)&&(!hit.found() || t<hit.distance || (t==hit.distance && i<hit.index))){
                         hit={i,t,u,v};
-                        if(shadow)return hit;
+                        if(shadow && faces[i].material.opacity==1)return hit;
                     }
                 }
             }else{
@@ -208,7 +209,8 @@ class Scene {
         return hit;
     }
     Vec trace(const Vec& p,const Vec& d,double lo,double hi,const Settings& s,const Vec& light,int bounces,
-              std::size_t ignore,Work& work)const{
+              std::size_t ignore,Work& work,int& budget)const{
+        if(budget--<=0)return s.background;
         const auto hit=nearest(p,d,lo,hi,false,ignore,work);
         if(!hit.found())return s.background;
         const auto& f=faces[hit.index];
@@ -226,16 +228,28 @@ class Scene {
         double illumination=1;
         if(f.material.lit){
             double diffuse=dot(geom,light)>0?std::max(0.,dot(shading,light)):0;
-            if(diffuse>0 && s.shadows && f.material.receives &&
-               nearest(secondary,light,0,std::numeric_limits<double>::infinity(),true,hit.index,work).found())diffuse=0;
+            if(diffuse>0 && s.shadows && f.material.receives){
+                double start=0;
+                for(int layer=0;layer<8 && diffuse>0;layer++){
+                    const auto h=nearest(secondary,light,start,std::numeric_limits<double>::infinity(),true,hit.index,work);
+                    if(!h.found())break;
+                    diffuse*=1-faces[h.index].material.opacity;
+                    start=h.distance+bias;
+                }
+            }
             illumination=s.ambient+(1-s.ambient)*diffuse;
         }
         const auto direct=mul(f.material.color,std::clamp(illumination,0.,1.));
-        if(!bounces || f.material.reflectivity==0)return direct;
-        auto reflected=unit(sub(d,mul(shading,2*dot(d,shading))));
-        if(dot(reflected,geom)<=0)reflected=unit(sub(d,mul(geom,2*dot(d,geom))));
-        const auto indirect=trace(secondary,reflected,0,std::numeric_limits<double>::infinity(),s,light,bounces-1,hit.index,work);
-        return add(mul(direct,1-f.material.reflectivity),mul(indirect,f.material.reflectivity));
+        auto color=direct;
+        if(bounces && f.material.reflectivity>0){
+            auto reflected=unit(sub(d,mul(shading,2*dot(d,shading))));
+            if(dot(reflected,geom)<=0)reflected=unit(sub(d,mul(geom,2*dot(d,geom))));
+            const auto indirect=trace(secondary,reflected,0,std::numeric_limits<double>::infinity(),s,light,bounces-1,hit.index,work,budget);
+            color=add(mul(direct,1-f.material.reflectivity),mul(indirect,f.material.reflectivity));
+        }
+        if(f.material.opacity==1)return color;
+        const auto behind=trace(p,d,hit.distance+bias,hi,s,light,bounces,hit.index,work,budget);
+        return add(mul(color,f.material.opacity),mul(behind,1-f.material.opacity));
     }
 public:
     explicit Scene(std::vector<Triangle> triangles){
@@ -245,6 +259,7 @@ public:
             for(const auto& p:{t.a,t.b,t.c})for(auto x:p)
                 if(!std::isfinite(x)||std::abs(x)>1e9)throw std::invalid_argument("TRE ray tracing geometry must be finite and within 1e9 units of the camera.");
             if(!finite(t.na)||!finite(t.nb)||!finite(t.nc)||!validColor(t.material.color)||
+               !(t.material.opacity>=0 && t.material.opacity<=1)||
                !std::isfinite(t.material.reflectivity)||t.material.reflectivity<0||t.material.reflectivity>1)
                 throw std::invalid_argument("TRE ray tracing material/normal values are invalid.");
             auto e1=sub(t.b,t.a),e2=sub(t.c,t.a);
@@ -284,8 +299,9 @@ public:
                         const double v=(1-2*(y+(sy+.5)/side)/settings.height)*camera.halfHeight;
                         const auto dir=unit(add(add(camera.forward,mul(camera.right,u)),mul(camera.up,v)));
                         const double forward=dot(dir,camera.forward);
+                        int budget=24;
                         const auto rgb=trace(camera.origin,dir,camera.nearDepth/forward,camera.farDepth/forward,
-                                             settings,light,settings.bounces,noIgnore,work);
+                                             settings,light,settings.bounces,noIgnore,work,budget);
                         color=add(color,rgb);
                     }
                     auto i=(std::size_t(y)*settings.width+x)*4;

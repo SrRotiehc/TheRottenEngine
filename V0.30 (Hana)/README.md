@@ -1572,15 +1572,11 @@ installer acceptance are not claimed. No public store upload is performed.
 
 ## Optional multiplayer and application storage
 
-The [TRE networking module](tools/networking/README.md) is an opt-in
-standard-library game transport. It is separate from the native extension,
-defaults to explicit loopback listening, supports a server-authoritative
-tick and multiple clients, bounded JSON snapshots and inputs, reconnect,
-heartbeat and mutual TLS for non-loopback use. Copy/package the module with
-your game's assets as documented; no automatic public hosting, matchmaking
-or physics replication. The two-client demo and TRE-rendered integration
-have real Linux/Windows tests. Use trusted certificates and validate your
-own game inputs.
+The [TRE multiplayer guide](tools/networking/README.md) covers self-hosting,
+matchmaking by mode, region and skill, per-room controls, mutual TLS, compressed
+snapshots and automatic 2D and 3D physics synchronization. Run the
+[host and client demo](tools/networking/physics_demo.py) in two processes.
+Network code stays separate from the 507 native and embedded Python entry points.
 
 [Application storage and diagnostics](tools/SYSTEM_HELPERS.md) are desktop
 APIs for app-scoped safe relative file operations and non-identifying CPU,
@@ -1590,13 +1586,10 @@ Android/Web storage paths are explicitly capability-limited.
 
 ## Opt-in ray tracing
 
-[Ray-traced image rendering](tools/graphics-feasibility/CPU_RAYTRACE.md)
-uses actual static opaque untextured triangles, primary rays, directional
-shadows and mirror reflections. CPU BVH is the default; optional bounded
-desktop GL 3.3 shader backend renders rays on the GPU without dedicated
-hardware RT. Produces top-down RGBA bytes for images/screenshots; no promise
-of realtime performance, textured/skinned material parity or Vulkan/RTX.
-See the API and hardware/capability limits.
+[Render live ray-traced textures](docs/REALTIME.md) with an animated camera,
+static opaque and translucent models, shadow transmission and reflections.
+Use OpenGL 3.3, Vulkan KHR ray queries or a required RTX device. The [CPU renderer](tools/graphics-feasibility/CPU_RAYTRACE.md)
+remains the default for image export. Ordinary raster scenes are unchanged.
 
 ## Optional future-version proofs
 

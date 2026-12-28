@@ -1,0 +1,54 @@
+name: Hana Vulkan queries
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, dev/v0.30, dev/v0.30-realtime]
+    paths:
+      - 'V0.30 (Hana)/src/Ray*'
+      - 'V0.30 (Hana)/tests/ray_vulkan.cpp'
+      - 'V0.30 (Hana)/tests/ray_vulkan_image.py'
+      - 'V0.30 (Hana)/Compilations/tre.abi3.so'
+      - 'V0.30 (Hana)/tools/ray_shader.py'
+      - '.github/workflows/hana-ray.yml'
+permissions:
+  contents: read
+jobs:
+  queries:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate SPIR-V and execute KHR queries using Lavapipe
+        run: |
+          cd "V0.30 (Hana)"
+          apt-get -o Acquire::Retries=3 update -qq
+          apt-get install -y --no-install-recommends g++ libvulkan-dev mesa-vulkan-drivers python3 spirv-tools glslang-tools vulkan-validationlayers
+          python3 tools/ray_shader.py --source /tmp/tre.comp
+          glslangValidator -V --target-env vulkan1.2 /tmp/tre.comp -o /tmp/rebuilt.spv
+          python3 tools/ray_shader.py --header /tmp/TreRayQuery.h
+          g++ -std=c++17 -O2 -DTRE_VULKAN_RAYS -I/tmp tests/ray_vulkan.cpp src/RayVulkan.cpp -ldl -o /tmp/check
+          VK_DRIVER_FILES=/nonexistent /tmp/check fallback
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          for shader in src/RayQuery.spv /tmp/rebuilt.spv; do
+            spirv-val --target-env vulkan1.2 "$shader"
+            if [[ "$shader" == /tmp/* ]]; then
+              cp "$shader" src/RayQuery.spv
+              python3 tools/ray_shader.py --header /tmp/TreRayQuery.h
+              g++ -std=c++17 -O2 -DTRE_VULKAN_RAYS -I/tmp tests/ray_vulkan.cpp src/RayVulkan.cpp -ldl -o /tmp/check
+            fi
+            /tmp/check 2>&1 | tee /tmp/result
+            if grep -Eq 'Validation Error|VUID-' /tmp/result; then exit 1; fi
+          done
+          apt-get install -y --no-install-recommends libsdl2-2.0-0 libgl1 libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0 zlib1g
+          LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless SDL_AUDIODRIVER=dummy \
+            python3 -ISBu tests/ray_vulkan_image.py 2>&1 | tee /tmp/image
+          if grep -Eq 'Validation Error|VUID-' /tmp/image; then exit 1; fi

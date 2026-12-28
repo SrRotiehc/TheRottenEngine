@@ -48,7 +48,7 @@ try:
         return sh
     vs=shader(0x8B31,b"""#version 330 core
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0,1);}""")
-    fs=shader(0x8B30,b"#version 330 core"+Path(__file__).parents[2].joinpath("src/RayGpu.h").read_bytes().split(b'R"GLSL(#version 330 core',1)[1].split(b')GLSL"',1)[0])
+    fs=shader(0x8B30,b"#version 330 core"+Path(__file__).parents[2].joinpath("src/RayShader.h").read_bytes().split(b'R"GLSL(#version 330 core',1)[1].split(b')GLSL"',1)[0])
     prog=gl("CreateProgram",U)()
     attach=gl("AttachShader",None,U,U)
     attach(prog,vs);attach(prog,fs)
@@ -74,15 +74,17 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0
     u3("light",(0.70710678,0,0.70710678));u3("background",(0,0,1))
     def triangle(a,b,c,color,refl=0,lit=True,casts=True,receives=True):
         def v(x):return (*x,0)
-        return (*v(a),*v(b),*v(c),*(0,0,1,0)*3,*color,refl,int(lit),int(casts),int(receives),0)
+        return (*v(a),*v(b),*v(c),*(0,0,1,0)*3,*color,refl,int(lit),int(casts),int(receives),1)
     white=triangle((-3,-3,-4),(3,-3,-4),(0,3,-4),(1,1,1))
     blocker=triangle((1.7,-.5,-2),(2.3,-.5,-2),(2,.5,-2),(1,0,0))
     mirror=triangle((-3,-3,-4),(3,-3,-4),(0,3,-4),(1,1,1),1,False)
     behind=triangle((-2,-2,2),(2,-2,2),(0,2,2),(1,0,0),0,False)
     def render(tris,shadows=True,bounces=1):
-        assert 0<len(tris)<=128
-        data=(F*(32*len(tris)))(*(x for t in tris for x in t))
-        gl("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0x8814,8,len(tris),0,0x1908,0x1406,data)
+        # One leaf covers all synthetic triangles used in this shader test.
+        assert 0<len(tris)<=4
+        data=(F*4096)(*(x for t in tris for x in t),-5,-5,-5,1,5,5,5,len(tris))
+        ui("endNode",len(tris)*8+2)
+        gl("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0x8814,1024,1,0,0x1908,0x1406,data)
         ui("count",len(tris));ui("shadows",shadows);ui("bounces",bounces)
         gl("Viewport",None,I,I,I,I)(0,0,size,size);gl("DrawArrays",None,U,I,I)(4,0,3)
         px=(C.c_ubyte*4)()

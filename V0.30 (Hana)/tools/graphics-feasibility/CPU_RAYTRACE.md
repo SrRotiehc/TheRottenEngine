@@ -44,9 +44,9 @@ disables secondary reflections; at the last bounce the local diffuse
 surface is returned. Color is simple normalized display RGB, not an HDR,
 tone-mapped or physically based light transport workflow.
 
-The input is deliberately limited to static opaque **untextured** meshes
+The input is deliberately limited to static opaque and translucent **untextured** meshes
 (including transformed primitives and compatible imported static mesh
-material colors). Texture/normal maps, translucent or cutout materials,
+material colors). Opacity affects transmitted rays and shadows. Texture/normal maps, cutout materials,
 animated/skinned meshes, explicit raster emission/specular, billboards
 and LOD models are rejected instead of being misleadingly rendered.
 Implicit GPU instances, HUDs, camera postprocessing, existing shadow maps,
@@ -65,7 +65,7 @@ exceeded, preventing pathological scenes from producing unbounded work.
 The CPU phase releases the Python GIL after copying the native scene; no
 Python or engine/GPU state is accessed in that phase.
 
-This is not RTX hardware ray tracing, Vulkan, path tracing, a production
-real-time ray-traced renderer, or a claim of parity with raster materials.
+For live textures, Vulkan ray queries and NVIDIA RTX use the
+[desktop GPU guide](../../docs/REALTIME.md).
 Use small dimensions and scene geometry first; the latency is dependent
 on CPU, triangle distribution, samples, reflections and shadow rays.

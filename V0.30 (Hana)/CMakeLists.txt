@@ -115,6 +115,25 @@ message(STATUS "Python interpreter: ${Python_EXECUTABLE}")
 
 # Keep text usable without a platform-specific font DLL or a Python dependency.
 include(FetchContent)
+option(TRE_VULKAN_RAYS "Build dynamically loaded Vulkan ray queries" ON)
+if(TRE_VULKAN_RAYS)
+    # Headers only. Users with no Vulkan loader can still run OpenGL.
+    FetchContent_Declare(tre_vk_headers
+        URL "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/b379292b2ab6df5771ba9870d53cf8b2c9295daf"
+        SOURCE_SUBDIR tre-headers-only
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(tre_vk_headers)
+    set(TRE_QUERY_HEADER "${CMAKE_CURRENT_BINARY_DIR}/TreRayQuery.h")
+    add_custom_command(OUTPUT "${TRE_QUERY_HEADER}"
+        COMMAND "${Python_EXECUTABLE}" -ISB "${CMAKE_CURRENT_SOURCE_DIR}/tools/ray_shader.py" --header "${TRE_QUERY_HEADER}"
+        DEPENDS tools/ray_shader.py src/RayQuery.spv VERBATIM)
+    target_sources(tre PRIVATE src/RayVulkan.cpp "${TRE_QUERY_HEADER}")
+    target_compile_definitions(tre PRIVATE TRE_VULKAN_RAYS=1)
+    target_include_directories(tre PRIVATE "${tre_vk_headers_SOURCE_DIR}/include")
+    if(CMAKE_DL_LIBS)
+        target_link_libraries(tre PRIVATE "${CMAKE_DL_LIBS}")
+    endif()
+endif()
 set(BUILD_SHARED_LIBS OFF)
 set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
 set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)

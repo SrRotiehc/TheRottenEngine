@@ -87,6 +87,19 @@ struct Pipeline {static GLuint makeProgram(const char* v,const char* f){
  auto compile=[](GLenum k,const char* src){GLuint sh=glCreateShader(k);glShaderSource(sh,1,&src,nullptr);glCompileShader(sh);int ok;glGetShaderiv(sh,0x8B81,&ok);if(!ok){char log[8192];glGetShaderInfoLog(sh,8192,nullptr,log);throw std::runtime_error(log);}return sh;};
  GLuint vs=compile(0x8B31,v),fs=compile(0x8B30,f),p=glCreateProgram();glAttachShader(p,vs);glAttachShader(p,fs);glLinkProgram(p);glDeleteShader(vs);glDeleteShader(fs);int ok;glGetProgramiv(p,0x8B82,&ok);assert(ok);return p;
 }};
+#include <memory>
+#include <unordered_map>
+#define GL_RENDERER 0x1F01
+extern "C" const unsigned char* glGetString(GLenum);
+extern "C" void glTexSubImage2D(GLenum,GLint,GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,const void*);
+namespace metrics { std::unordered_map<GLuint,size_t> bytes; }
+void releaseTextures(GLsizei count,const GLuint* textures){glDeleteTextures(count,textures);}
+struct Frame {GLuint id=0;};
+struct Canvas {std::shared_ptr<Frame> image;};
+namespace outputPool {
+ // The pbuffer is already the output target for this readback-only test.
+ std::shared_ptr<Canvas> acquire(int w,int h){assert(w==65&&h==65);return std::make_shared<Canvas>();}
+}
 #include "RayGpu.h"
 int main(){
  auto plat=reinterpret_cast<void*(*)(unsigned,void*,const int*)>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
@@ -100,13 +113,22 @@ int main(){
  Triangle white{{-3,-3,-4},{3,-3,-4},{0,3,-4},{},{},{},Material{}};
  Triangle blocker{{1.7,-.5,-2},{2.3,-.5,-2},{2,.5,-2},{},{},{},Material{}};
  glEnable(GL_BLEND);glViewport(1,2,3,4);glActiveTexture(0x84C2);glPixelStorei(GL_PACK_ALIGNMENT,8);
- auto a=rayGpu::render({white},cam,set),b=rayGpu::render({white,blocker},cam,set);
+ auto render=[&](std::vector<Triangle> triangles){
+    std::string backend,device;
+    return rayGpu::render(triangles,cam,set,nullptr,0,"gpu",backend,device);
+ };
+ auto a=render({white}),b=render({white,blocker});
  auto idx=(32*65+32)*4;std::cout<<int(a[idx])<<" "<<int(b[idx])<<"\n";assert(a[idx]==195&&b[idx]==51);
  GLint viewport[4],active,blend,pack;glGetIntegerv(GL_VIEWPORT,viewport);glGetIntegerv(GL_ACTIVE_TEXTURE,&active);glGetIntegerv(GL_BLEND,&blend);glGetIntegerv(GL_PACK_ALIGNMENT,&pack);
  assert(viewport[0]==1&&viewport[1]==2&&viewport[2]==3&&viewport[3]==4&&active==0x84C2&&blend&&pack==8);assert(glGetError()==0);
  auto mirror=white;mirror.material.lit=false;mirror.material.reflectivity=1;
  auto behind=white;for(auto* p:{&behind.a,&behind.b,&behind.c})(*p)[2]=2;behind.material.lit=false;behind.material.color={1,0,0};
- auto r=rayGpu::render({mirror,behind},cam,set);assert(r[idx]==255&&r[idx+1]==0&&r[idx+2]==0);
+ auto r=render({mirror,behind});assert(r[idx]==255&&r[idx+1]==0&&r[idx+2]==0);
+ std::vector<Triangle> large(1500,white);
+ for(size_t i=1;i<large.size();++i)for(auto* p:{&large[i].a,&large[i].b,&large[i].c})(*p)[0]+=double(i)*20;
+ large.push_back(blocker);large.back().material.opacity=.5;
+ auto image=render(large);assert(image[idx]==123);
+ rayGpu::cache.reset();
  std::cout<<"TRE_GPU_NATIVE_HEADER_OK\n";
  eglMakeCurrent(d,nullptr,nullptr,nullptr);eglDestroyContext(d,c);eglDestroySurface(d,s);eglTerminate(d);
 }

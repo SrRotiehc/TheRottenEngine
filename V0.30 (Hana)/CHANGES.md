@@ -2,6 +2,12 @@
 
 Released on 27 December 2026. Hana follows [V0.25](../V0.25%20%28Black%20Rainbows%29/README.md). See the [guide](README.md), [new API](API.md) and [base reference](../API.md).
 
+## Live rays and multiplayer
+
+- [Live ray textures](docs/REALTIME.md) now support static translucent surfaces, partial shadows, cached OpenGL BVH traversal and optional Vulkan KHR ray queries. Use `backend="rtx"` to require an NVIDIA RTX device.
+- [Room hosting](tools/networking/HOSTING.md) adds matchmaking, room administration and host-authoritative 2D and 3D physics synchronization over the existing optional TCP transport. Original single-server clients remain supported.
+- The original release and its desktop checksums stay pinned in [the snapshot index](VERSIONS.md). Use the updated compilations for GPU backend selection.
+
 ## V0.30 reference
 
 - Browse all 507 public functions and methods in [one reference](REFERENCE.md), including return values, overloads and links to topic guides.

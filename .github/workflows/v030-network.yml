@@ -1,7 +1,7 @@
 name: Test TRE V0.30 networking
 on:
   push:
-    branches: [dev/v0.30, main]
+    branches: [dev/v0.30, main, dev/v0.30-realtime]
     paths:
       - 'V0.30 (Hana)/tools/networking/**'
       - '.github/workflows/v030-network.yml'
@@ -46,7 +46,7 @@ jobs:
         shell: pwsh
         run: openssl version
       - name: Test real localhost transport and mutual TLS
-        run: python -m unittest -v test_network
+        run: python -m unittest -v test_network test_host
       - name: Run two-client local game demo
         run: python grid_demo.py
   renderer-linux:
@@ -72,3 +72,4 @@ jobs:
           export PYTHONPATH="$GITHUB_WORKSPACE/V0.30 (Hana)/Compilations"
           python -c 'import tre; print(tre.__file__)'
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python test_tre_integration.py
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python test_physics_sync.py
