@@ -1,5 +1,7 @@
 # TheRottenEngine (TRE) V0.30 · Hana
 
+**New to TRE?** [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos em português](docs/PRIMEIROS_PASSOS.pt-BR.md)
+
 [Modules](Compilations/) · [Complete reference](REFERENCE.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Hana by topic](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Development snapshots](VERSIONS.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/v030.yml) · [Feedback / bugs](FEEDBACK.md)
 
 Hana is the V0.30 release following [Black Rainbows](../V0.25%20%28Black%20Rainbows%29/README.md). The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.

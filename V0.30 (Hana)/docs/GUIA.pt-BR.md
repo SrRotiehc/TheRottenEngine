@@ -1,5 +1,7 @@
 # TheRottenEngine V0.30 · Hana em português
 
+**Nunca usou a TRE?** Comece pelo [guia simplificado de primeiros passos](PRIMEIROS_PASSOS.pt-BR.md).
+
 [Instalação](#instalação) · [Teclado](#teclado) · [Jogo 2D](#jogo-2d) · [Física 3D](#física-3d) · [Câmera e mira](#câmera-e-mira) · [Sprites e texturas](#sprites-e-texturas) · [Salvamento](#salvamento) · [Ray tracing e multiplayer](#ray-tracing-e-multiplayer) · [Diagnóstico](#diagnóstico) · [API completa](../REFERENCE.md)
 
 ## Instalação

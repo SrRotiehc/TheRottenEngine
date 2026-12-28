@@ -8,6 +8,8 @@ A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a
 
 *This project was developed with the assistance of generative AI.*
 
+**New to TRE?** Start with the [beginner's guide](V0.30%20%28Hana%29/docs/GETTING_STARTED.md) or [primeiros passos em português](V0.30%20%28Hana%29/docs/PRIMEIROS_PASSOS.pt-BR.md).
+
 [Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [All 507 functions and methods](V0.30%20%28Hana%29/REFERENCE.md) · [Keyboard and input](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) · [API by topic](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
 
 ## Live rendering and multiplayer

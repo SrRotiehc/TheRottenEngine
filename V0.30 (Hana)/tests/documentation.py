@@ -72,7 +72,7 @@ def run_example(name, number, script):
 
     def held(key):
         saved["keyDown"](key)
-        return key in ("D","W","Left Shift")
+        return key in ("D","W","Left Shift") or (name in ("GETTING_STARTED.md", "PRIMEIROS_PASSOS.pt-BR.md") and key == "Right")
 
     def click(button):
         saved["mouseBTPressed"](button)
@@ -83,7 +83,7 @@ def run_example(name, number, script):
     scope = {"__name__": "__main__"}
     try:
         exec(compile(script, f"{name} example {number}", "exec"), scope)
-        if "tre.start(" in script:
+        if "tre.start(" in script or "be.start(" in script:
             assert frame == 5 and not saved["running"](), (name,number,frame)
         if "binding" in scope or "stick_and_jump" in scope:
             tre.start(320, 240)
@@ -106,7 +106,7 @@ def run_example(name, number, script):
 
 check_keys()
 count = 0
-for name in ("INPUT.md", "GUIA.pt-BR.md", "REALTIME.md"):
+for name in ("INPUT.md", "GUIA.pt-BR.md", "REALTIME.md", "GETTING_STARTED.md", "PRIMEIROS_PASSOS.pt-BR.md"):
     for number, script in enumerate(blocks(name, "python"), 1):
         run_example(name, number, script)
         count += 1
