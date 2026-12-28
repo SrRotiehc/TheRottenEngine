@@ -495,6 +495,15 @@ verify_audio_input(e,call)
 e.start(96,64)
 try:
     call(e.renderVolume,(0,0,0),density=0)
+    e.flip()
+    model=e.loadModel("cube",pos=(0,0,-4))
+    call(model.reflectivity,.25)
+    assert call(model.reflectivity)==.25
+    call(e.setRayTracing,True,backend="gpu")
+    model.render()
+    e.flip()
+    assert call(e.rayTracingInfo)["backend"]=="gpu"
+    call(e.setRayTracing,False)
 finally:
     e.quit()
 from camera_input import verify as verify_camera_input
