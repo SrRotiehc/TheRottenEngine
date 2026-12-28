@@ -603,7 +603,7 @@ Find all **507 public functions and methods** below. Each name counts once acros
 | Call | Returns | Behavior |
 | --- | --- | --- |
 | <a name="rayscene-render"></a>`rayScene.render(width, height, *, samples=1, bounces=1, lightDirection=[0.4, 1.0, 0.3], ambient=0.2, background=[0.0, 0.0, 0.0], shadows=True, backend='cpu')` | `(w, h, RGBA bytes)` | Return (width, height, RGBA bytes) from the current camera. Select the same backends as `raytraceImage`. Read `scene.backend` and `scene.device` after rendering. |
-| <a name="rayscene-rendertexture"></a>`rayScene.renderTexture(width, height, *, bounces=1, lightDirection=[0.4, 1.0, 0.3], ambient=0.2, background=[0.0, 0.0, 0.0], shadows=True, backend='auto')` | `TextureSource` | Return a live TextureSource. `auto` tries Vulkan hardware then OpenGL. `rtx` requires an NVIDIA RTX adapter. `gpu` keeps the output in GL. Vulkan stages through mapped memory before upload. See [real-time rendering](docs/REALTIME.md). |
+| <a name="rayscene-rendertexture"></a>`rayScene.renderTexture(width=None, height=None, *, bounces=1, lightDirection=[0.4, 1.0, 0.3], ambient=0.2, background=[0.0, 0.0, 0.0], shadows=True, backend='auto', present=False)` | `TextureSource` | Return a live TextureSource. Both dimensions default to the current `tre.resolution()` each frame. Supply one to preserve the view aspect or both for a fixed grid. `present=True` also fills the active view with corrected projection before overlays and `flip()`. `auto` tries Vulkan hardware then OpenGL. `rtx` requires an NVIDIA RTX adapter. `gpu` keeps the output in GL. Vulkan stages through mapped memory before upload. See [real-time rendering](docs/REALTIME.md). |
 
 ## RenderCamera
 

@@ -34,16 +34,18 @@ jobs:
                       if i==2:time.sleep(.12)
                       b.flip()
                       size=b.resolution()
-                      if "present" in scene.renderTexture.__doc__:
-                          scene.renderTexture(present=True,backend="gpu",background=(0,0,200))
-                      else:
-                          img=scene.renderTexture(*size,backend="gpu",background=(0,0,200))
-                          b.loadHud(img,pos=(0,0),size=size,transparent=False).render()
+                      image=scene.renderTexture(present=True,backend="gpu",background=(0,0,200))
                       w,h,pix=b.captureFrame()
-                      print("WINDOW",i,b.windowMode(),b.windowSize(),size,(w,h),pix.count(bytes([0,0,200,255])),w*h,"X11:",[s for s in subprocess.check_output(["xwininfo","-root","-tree"]).decode().splitlines() if "Ray probe" in s])
+                      count=pix.count(bytes([0,0,200,255]))
+                      print("WINDOW",i,b.windowMode(),b.windowSize(),size,(w,h),count,w*h,"X11:",[s for s in subprocess.check_output(["xwininfo","-root","-tree"]).decode().splitlines() if "Ray probe" in s])
+                      assert count==w*h
+                      assert image.size()==size==(w,h)
           finally:
               b.quit()
           PY
           export PYTHONPATH="$PWD/Compilations"
           xvfb-run -a python3 -Bu /tmp/window.py
           xvfb-run -a bash -c 'openbox >/tmp/wm.log 2>&1 & sleep 1; python3 -Bu /tmp/window.py'
+          xvfb-run -a python3 -ISBu tests/raytrace_gpu.py
+          xvfb-run -a python3 -Bu tools/graphics-feasibility/realtime.py --fullscreen --frames 2
+          xvfb-run -a python3 -Bu tools/graphics-feasibility/realtime.py --width 360 --height 240 --frames 2
