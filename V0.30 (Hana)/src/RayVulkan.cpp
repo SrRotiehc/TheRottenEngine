@@ -70,7 +70,7 @@ struct Context {
     };
     struct Acceleration { VkAccelerationStructureKHR handle{}; Buffer data; };
     Acceleration blas,tlas;
-    Buffer vertices,instances,materials,scratch,output;
+    Buffer vertices,instances,materials,scratch,output,lamps;
     void release(Buffer& b){
         if(b.mapped)UnmapMemory(device,b.allocation);
         if(b.handle)DestroyBuffer(device,b.handle,nullptr);
@@ -89,7 +89,7 @@ struct Context {
     ~Context(){
         if(device){
             if(DeviceWaitIdle)DeviceWaitIdle(device);
-            clear();release(output);
+            clear();release(output);release(lamps);
             if(pipeline)DestroyPipeline(device,pipeline,nullptr);
             if(shader)DestroyShaderModule(device,shader,nullptr);
             if(layout)DestroyPipelineLayout(device,layout,nullptr);
@@ -190,15 +190,15 @@ struct Context {
         setupPipeline();
     }
     void setupPipeline(){
-        VkDescriptorSetLayoutBinding entries[3]{};
-        for(unsigned i=0;i<3;++i){
+        VkDescriptorSetLayoutBinding entries[4]{};
+        for(unsigned i=0;i<4;++i){
             entries[i].binding=i;entries[i].descriptorCount=1;entries[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;
             entries[i].descriptorType=i?VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         }
         VkDescriptorSetLayoutCreateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        si.bindingCount=3;si.pBindings=entries;
+        si.bindingCount=4;si.pBindings=entries;
         check(CreateDescriptorSetLayout(device,&si,nullptr,&bindings),"descriptor layout");
-        VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,2}};
+        VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,3}};
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.poolSizeCount=2;poolInfo.pPoolSizes=sizes;poolInfo.maxSets=1;
         check(CreateDescriptorPool(device,&poolInfo,nullptr,&descriptors),"descriptor pool");
@@ -324,17 +324,21 @@ struct Context {
         allocate(output,VkDeviceSize(s.width)*s.height*4,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true);
         VkWriteDescriptorSetAccelerationStructureKHR structure{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
         structure.accelerationStructureCount=1;structure.pAccelerationStructures=&tlas.handle;
-        VkDescriptorBufferInfo buffers[]={{materials.handle,0,materials.size},{output.handle,0,output.size}};
-        VkWriteDescriptorSet writes[3]{};
-        for(unsigned i=0;i<3;++i){
+        const LightRows frame(s);
+        allocate(lamps,sizeof(frame.rows),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true);
+        std::memcpy(lamps.mapped,frame.rows.data(),frame.count*sizeof(Row));
+        VkDescriptorBufferInfo buffers[]={{materials.handle,0,materials.size},{output.handle,0,output.size},
+                                          {lamps.handle,0,lamps.size}};
+        VkWriteDescriptorSet writes[4]{};
+        for(unsigned i=0;i<4;++i){
             auto& w=writes[i];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w.dstSet=set;w.dstBinding=i;w.descriptorCount=1;
             w.descriptorType=i?VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
             if(i)w.pBufferInfo=&buffers[i-1];else w.pNext=&structure;
         }
-        UpdateDescriptorSets(device,3,writes,0,nullptr);
+        UpdateDescriptorSets(device,4,writes,0,nullptr);
         Row params[]={row(c.origin,c.halfHeight),row(c.right,c.nearDepth),row(c.up,c.farDepth),row(c.forward),
-                      row(rt::unit(s.light),s.ambient),row(s.background),{float(s.width),float(s.height),float(s.shadows),float(s.bounces)}};
+                      row(rt::unit(s.light)),row(s.background),{float(s.width),float(s.height),float(s.shadows),float(s.bounces)}};
         begin();
         CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
         CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);

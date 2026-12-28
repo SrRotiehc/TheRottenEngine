@@ -145,4 +145,6 @@ if __name__=="__main__":
     import tre
     window(tre)
     verify(tre)
+    import ray_lighting
+    ray_lighting.verify(tre,"gpu")
     print("RAYTRACE_GPU_NATIVE_OK")

@@ -1,5 +1,5 @@
 #pragma once
-void LocalLights::collect(const Camera& camera){
+void LocalLights::collect(const Camera& camera,const Mat4& projection,const Mat4& vp,bool buildTiles){
     count=0;tiled=false;
     if(lightSources.empty() || !lightLimit){stats.objectLights=0;return;}
     MeasureStage timer{stats.lightingMs};
@@ -7,7 +7,7 @@ void LocalLights::collect(const Camera& camera){
     struct Box {int x0=0,y0=0,x1=7,y1=7;};
     std::array<Box,capacity> boxes;
     int eligible=0;
-    const auto& m=view.vp.m;
+    const auto& m=vp.m;
     const auto project=[&](int row,const phys::Vec& p){
         return p[0]*m[row]+p[1]*m[4+row]+p[2]*m[8+row];
     };
@@ -38,8 +38,8 @@ void LocalLights::collect(const Camera& camera){
         if(depth-r>camera.renderDepth)continue;
         Box box;
         if(lightCulling && (depth+r<Camera::nearPlane ||
-            !range(project(0,point),r*view.projection.m[0],depth,r,box.x0,box.x1) ||
-            !range(project(1,point),r*view.projection.m[5],depth,r,box.y0,box.y1)))continue;
+            !range(project(0,point),r*projection.m[0],depth,r,box.x0,box.x1) ||
+            !range(project(1,point),r*projection.m[5],depth,r,box.y0,box.y1)))continue;
         double distance2=point[0]*point[0]+point[1]*point[1]+point[2]*point[2];
         double brightness=*std::max_element(lamp.color.begin(),lamp.color.end())*lamp.intensity;
         double score=lightCulling?brightness*r*r/(r*r+distance2):1./(1.+distance2);
@@ -64,7 +64,7 @@ void LocalLights::collect(const Camera& camera){
     lightSources.erase(keep,lightSources.end());
     stats.objectLights=count;
     stats.culledLights+=eligible-count;
-    if(!lightCulling || count<2)return;
+    if(!buildTiles || !lightCulling || count<2)return;
     for(int i=0;i<count;++i){
         auto& b=boxes[i];
         if(b.x0 || b.y0 || b.x1<7 || b.y1<7)tiled=true;

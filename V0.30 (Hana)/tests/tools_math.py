@@ -41,6 +41,28 @@ def verify(e, call=lambda f,*args,**kw: f(*args,**kw)):
     assert abs(math.hypot(*e.vectorNormalize((1e308,1e308)))-1) < 1e-15
     assert call(e.vectorDistance, (3,4), (0,0)) == 5
     assert call(e.clamp, 10, 0, 3) == 3
+    # Advance the same clock that flip() updates, without sleeping.
+    saved=e._progress_time
+    try:
+        for fps in (30,60,144,200):
+            e._progress_time=0.0
+            ramp=call(e.gradualAdd,255,51)
+            down=e.gradualAdd(-10,2)
+            assert ramp()==0 and down()==0 and e.gradualAdd(0,5)()==0
+            total=30
+            for frame in range(1,5*fps+1):
+                e._progress_time+=1/fps
+                assert abs(ramp()-51*frame/fps)<1e-8
+                total+=ramp(increment=True)
+                assert ramp(increment=True)==0 and ramp()==ramp()
+            assert ramp()==255 and down()==-10 and abs(total-285)<1e-8
+            e._progress_time+=10
+            assert ramp()==255 and ramp(increment=True)==0
+        other=e.gradualAdd(7,2)
+        e._progress_time+=12
+        assert other()==7 and other(increment=True)==7
+    finally:
+        e._progress_time=saved
     assert call(e.smoothstep, 0, 1, .5) == .5
     assert e.smoothstep(-1e308,1e308,0) == .5
     assert call(e.remap, 5, 0, 10, 100, 200) == 150
@@ -65,6 +87,10 @@ def verify(e, call=lambda f,*args,**kw: f(*args,**kw)):
         else:
             raise AssertionError(fn.__name__)
     fail("TRE-E001", e.createRandom, True)
+    fail("TRE-E001", e.gradualAdd, True, 1)
+    for speed in (0, -1, float("nan"), float("inf")):
+        fail("TRE-E002", e.gradualAdd, 255, speed)
+    fail("TRE-E002", e.gradualAdd, float("nan"), 10)
     fail("TRE-E002", rng.randint, 2, 1)
     fail("TRE-E004", rng.choice, [])
     fail("TRE-E002", rng.restore, "bad-state")
@@ -100,6 +126,15 @@ if __name__ == "__main__":
     verify(tre)
     tre.start(128,96)
     try:
+        ramp=tre.gradualAdd(255,60)
+        tre.setFPS(0)
+        tre.flip()
+        assert abs(ramp()-60*tre.deltaTime())<1e-6
+        tre.pause(True)
+        paused=ramp()
+        tre.flip()
+        assert ramp()==paused
+        tre.pause(False)
         report = tre.bugReport()
         assert report["running"] and "renderStats" in report
         assert report["windowSize"] == [128,96]

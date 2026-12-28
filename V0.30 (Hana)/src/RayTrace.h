@@ -1,6 +1,7 @@
 #pragma once
 // An opt-in CPU triangle ray renderer. Independent of OpenGL, physics and
 // Python; default raster rendering never builds, stores or traverses this BVH.
+#include "LightData.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -42,7 +43,7 @@ inline Vec normalOr(const Vec& a,const Vec& fallback){
 inline bool finite(const Vec& v){return std::isfinite(v[0])&&std::isfinite(v[1])&&std::isfinite(v[2]);}
 inline bool validColor(const Vec& v){return finite(v)&&v[0]>=0&&v[0]<=1&&v[1]>=0&&v[1]<=1&&v[2]>=0&&v[2]<=1;}
 struct Material {
-    Vec color{1,1,1}; // normalized display RGB; simple Whitted shading, no HDR or color management
+    Vec color{1,1,1}; // normalized display RGB
     double reflectivity=0;
     bool lit=true,casts=true,receives=true;
     double opacity=1;
@@ -58,9 +59,17 @@ struct Camera {
 };
 struct Settings {
     int width=256,height=256,samples=1,bounces=1;
-    Vec light=unit({.4,1,.3}),background{0,0,0};
-    double ambient=.2;
-    bool shadows=true;
+    Vec light{0,1,0},background{0,0,0};
+    bool shadows=true,enabled=true;
+    // Legacy explicit direction uses neutral lighting in display RGB.
+    // Scene lighting follows the raster shader's linear RGB calculations.
+    Vec sun{.8,.8,.8},sky{.2,.2,.2},ground{.2,.2,.2};
+    double exposure=1,specular=0,gloss=48,strength=1,gamma=1;
+    LocalLightData lamps;
+    void neutral(double level){
+        if(!(level>=0 && level<=1))throw std::invalid_argument("TRE ray ambient must be in [0,1].");
+        sun.fill(1-level);sky.fill(level);ground.fill(level);
+    }
 };
 inline constexpr int maxGpuSide=8192;
 inline constexpr std::uint64_t maxGpuPixels=16777216; // 64 MiB of RGBA8
@@ -73,8 +82,9 @@ inline void validate(const Settings& s,bool gpu=false){
         throw std::invalid_argument(gpu?
             "TRE GPU ray tracing requires positive dimensions up to 8192 per side, 16777216 pixels, one sample and 0-2 bounces.":
             "TRE ray tracing image/sample/bounce limits exceeded (2048 per side, samples 1/4/9/16, 2097152 total primary samples, bounces 0-3).");
-    if(!validColor(s.background) || !std::isfinite(s.ambient) || s.ambient<0 || s.ambient>1)
-        throw std::invalid_argument("TRE ray tracing background and ambient must be in range.");
+    if(!validColor(s.background))throw std::invalid_argument("TRE ray tracing background must be in range.");
+    if(s.lamps.count<0 || s.lamps.count>LocalLightData::capacity)
+        throw std::invalid_argument("TRE invalid object light count.");
     (void)unit(s.light);
 }
 inline void validate(const Camera& c){
@@ -214,7 +224,45 @@ class Scene {
         }
         return hit;
     }
-    Vec trace(const Vec& p,const Vec& d,double lo,double hi,const Settings& s,const Vec& light,int bounces,
+    static Vec illuminate(const Settings& s,const Vec& color,const Vec& normal,const Vec& view,
+                          const Vec& point,const Vec& light,double sunlight){
+        Vec albedo=color,rgb{};
+        if(s.gamma!=1)for(double& value:albedo)value=std::pow(value,s.gamma);
+        const double t=normal[1]*.5+.5;
+        for(int k=0;k<3;++k)rgb[k]=albedo[k]*((1-t)*s.ground[k]+t*s.sky[k]);
+        auto addLight=[&](const Vec& dir,const auto& power,double amount){
+            if(amount<=0)return;
+            double spec=0;
+            if(s.specular>0){
+                const Vec halfway=normalOr(add(view,dir),Vec{});
+                spec=s.specular*std::pow(std::max(0.,dot(normal,halfway)),s.gloss);
+            }
+            for(int k=0;k<3;++k)rgb[k]+=(albedo[k]+spec)*power[k]*amount;
+        };
+        addLight(light,s.sun,sunlight);
+        for(int i=0;i<s.lamps.count;++i){
+            const auto& pos=s.lamps.positions[i];
+            const auto& power=s.lamps.powers[i];
+            const auto& axis=s.lamps.axes[i];
+            const Vec delta=sub({pos[0],pos[1],pos[2]},point);
+            const double d2=dot(delta,delta),w=1-d2*pos[3];
+            if(w<=0)continue;
+            const Vec dir=mul(delta,1/std::sqrt(std::max(1e-20,d2)));
+            double weight=w*w*std::max(0.,dot(normal,dir));
+            if(power[3]>=-1){
+                const double cosine=-dot(dir,{axis[0],axis[1],axis[2]});
+                const double f=std::clamp((cosine-power[3])/(axis[3]-power[3]),0.,1.);
+                weight*=f*f*(3-2*f);
+            }
+            addLight(dir,power,weight);
+        }
+        for(auto& channel:rgb){
+            channel=std::clamp(channel*s.exposure,0.,1.);
+            if(s.gamma!=1)channel=std::pow(channel,1/s.gamma);
+        }
+        return rgb;
+    }
+    Vec trace(const Vec& p,const Vec& d,double lo,double hi,const Settings& s,const Vec& eye,const Vec& light,int bounces,
               std::size_t ignore,Work& work,int& budget)const{
         if(budget--<=0)return s.background;
         const auto hit=nearest(p,d,lo,hi,false,ignore,work);
@@ -231,10 +279,11 @@ class Scene {
         // far positions matters; use a small scale-aware offset.
         const double bias=1e-8+32*std::numeric_limits<double>::epsilon()*std::max({std::abs(at[0]),std::abs(at[1]),std::abs(at[2])});
         const auto secondary=add(at,mul(geom,bias));
-        double illumination=1;
-        if(f.material.lit){
+        Vec direct=f.material.color;
+        if(f.material.lit && s.enabled){
             double diffuse=dot(geom,light)>0?std::max(0.,dot(shading,light)):0;
             if(diffuse>0 && s.shadows && f.material.receives){
+                const double original=diffuse;
                 double start=0;
                 for(int layer=0;layer<8 && diffuse>0;layer++){
                     const auto h=nearest(secondary,light,start,std::numeric_limits<double>::infinity(),true,hit.index,work);
@@ -242,19 +291,19 @@ class Scene {
                     diffuse*=1-faces[h.index].material.opacity;
                     start=h.distance+bias;
                 }
+                diffuse=original+(diffuse-original)*s.strength;
             }
-            illumination=s.ambient+(1-s.ambient)*diffuse;
+            direct=illuminate(s,direct,shading,mul(d,-1),sub(at,eye),light,diffuse);
         }
-        const auto direct=mul(f.material.color,std::clamp(illumination,0.,1.));
         auto color=direct;
         if(bounces && f.material.reflectivity>0){
             auto reflected=unit(sub(d,mul(shading,2*dot(d,shading))));
             if(dot(reflected,geom)<=0)reflected=unit(sub(d,mul(geom,2*dot(d,geom))));
-            const auto indirect=trace(secondary,reflected,0,std::numeric_limits<double>::infinity(),s,light,bounces-1,hit.index,work,budget);
+            const auto indirect=trace(secondary,reflected,0,std::numeric_limits<double>::infinity(),s,eye,light,bounces-1,hit.index,work,budget);
             color=add(mul(direct,1-f.material.reflectivity),mul(indirect,f.material.reflectivity));
         }
         if(f.material.opacity==1)return color;
-        const auto behind=trace(p,d,hit.distance+bias,hi,s,light,bounces,hit.index,work,budget);
+        const auto behind=trace(p,d,hit.distance+bias,hi,s,eye,light,bounces,hit.index,work,budget);
         return add(mul(color,f.material.opacity),mul(behind,1-f.material.opacity));
     }
 public:
@@ -307,7 +356,7 @@ public:
                         const double forward=dot(dir,camera.forward);
                         int budget=24;
                         const auto rgb=trace(camera.origin,dir,camera.nearDepth/forward,camera.farDepth/forward,
-                                             settings,light,settings.bounces,noIgnore,work,budget);
+                                             settings,camera.origin,light,settings.bounces,noIgnore,work,budget);
                         color=add(color,rgb);
                     }
                     auto i=(std::size_t(y)*settings.width+x)*4;

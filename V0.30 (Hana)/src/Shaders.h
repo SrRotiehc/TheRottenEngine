@@ -134,7 +134,8 @@ float filteredVisibility(vec3 q,vec3 face,int radius) {
     for (int y=-radius; y<=radius; ++y)
     for (int x=-radius; x<=radius; ++x) {
         vec2 xy=center+vec2(x,y);
-        vec2 w=max(vec2(0),float(radius)+0.5-abs(xy-p));
+        // With one tap, a texel boundary must not zero the entire kernel.
+        vec2 w=radius==0?vec2(1.0):max(vec2(0),float(radius)+0.5-abs(xy-p));
         float compare=z+dot(xy-p,slope)/size;
         // Clamp in the logical light volume before wrapping physical texels.
         vec2 uv=(clamp(xy,vec2(0),vec2(size-1.0))+0.5)/size;

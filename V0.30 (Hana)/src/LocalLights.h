@@ -1,4 +1,5 @@
 #pragma once
+#include "LightData.h"
 
 // The registry never owns an emitter. Source geometry need not be drawn.
 struct ObjectLight {
@@ -9,16 +10,12 @@ struct ObjectLight {
 };
 int lightLimit=16;
 bool lightCulling=true;
-struct LocalLights {
-    static constexpr int capacity=32;
-    using Packed=std::array<float,4>;
-    std::array<Packed,capacity> positions{}, powers{}, axes{};
-    int count=0;
+struct LocalLights:blue::LocalLightData {
     // Two 16-bit halves per tile, exactly representable even on GLES float uniforms.
     std::array<float,128> tiles{};
     bool tiled=false;
 
-    void collect(const Camera&);
+    void collect(const Camera&,const Mat4& projection,const Mat4& vp,bool buildTiles=true);
     void send(Pipeline& p) const {
         gl.Uniform1i(p.uLightCount,count);
         if(!count)return;

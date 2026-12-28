@@ -17,7 +17,7 @@ static std::array<int,4> pixel(const std::vector<std::uint8_t>& rgba,int w,int x
 }
 int main(){
     Camera camera;
-    Settings s;s.width=s.height=33;s.ambient=.2;s.light={1,0,1};s.background={0,0,1};
+    Settings s;s.width=s.height=33;s.neutral(.2);s.light={1,0,1};s.background={0,0,1};
     auto center=[&](std::vector<Triangle> faces){
         return pixel(Scene(std::move(faces)).render(camera,s),s.width,s.width/2,s.height/2);
     };
