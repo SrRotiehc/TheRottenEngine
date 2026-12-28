@@ -17,7 +17,7 @@ ROW = re.compile(r'^\| <a name="([^"]+)"></a>(.+?) \| (.*) \|$')
 RESULTS = {
     "Camera.axes": "(right, up, forward)", "Model.axes": "(local X, local Y, local Z)",
     "tre.start": "None", "tre.setGPU": "list", "tre.timer": "Timer",
-    "tre.lerp": "number or tuple", "tre.setScene": "None", "tre.restartScene": "None",
+    "tre.gradualAdd": "callable", "tre.lerp": "number or tuple", "tre.setScene": "None", "tre.restartScene": "None",
     "tre.hudGroup": "HudGroup", "tre.atlas": "Atlas", "tre.createParticles": "Particles",
     "tre.loadAsync": "AssetTask", "tre.loadSphere": "Model", "tre.spriteSheet": "SpriteSheet",
     "tre.saveGame": "None", "tre.loadGame": "JSON value or str", "tre.createRandom": "RandomStream",

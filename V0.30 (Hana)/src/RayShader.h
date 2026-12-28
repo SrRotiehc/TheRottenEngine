@@ -9,6 +9,7 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0) uniform accelerationStructureEXT world;
 layout(std430,binding=1) readonly buffer Triangles { vec4 rows[]; };
 layout(std430,binding=2) writeonly buffer Output { uint pixels[]; };
+layout(std430,binding=3) readonly buffer Lights { vec4 lampRows[]; };
 layout(push_constant) uniform Push {
     vec4 eye, rightAxis, upAxis, forwardAxis, sun, clearColor, image;
 };
@@ -19,7 +20,6 @@ layout(push_constant) uniform Push {
 #define halfHeight eye.w
 #define nearDepth rightAxis.w
 #define farDepth upAxis.w
-#define ambient sun.w
 #define light sun.xyz
 #define background clearColor.xyz
 #define imageSize image.xy
@@ -33,7 +33,7 @@ uniform vec2 imageSize;
 uniform vec3 origin, cameraRight, cameraUp, cameraForward;
 uniform float halfHeight, nearDepth, farDepth;
 uniform vec3 light, background;
-uniform float ambient;
+uniform vec4 lampRows[100];
 uniform bool shadows,textureOutput;
 uniform int bounces;
 out vec4 rgba;
@@ -106,6 +106,34 @@ float visibility(vec3 p,float bias){
     }
     return transmit;
 }
+float highlight(vec3 n,vec3 viewDir,vec3 dir){
+    if(lampRows[2].w<=0.0)return 0.0;
+    vec3 halfDir=viewDir+dir;
+    halfDir*=inversesqrt(max(dot(halfDir,halfDir),1e-20));
+    return lampRows[2].w*pow(max(0.0,dot(n,halfDir)),lampRows[3].x);
+}
+vec3 illuminate(vec3 p,vec3 n,vec3 viewDir,vec3 color,float sunlight){
+    // Match the forward shader's linear albedo, hemispheric ambient and
+    // emitter falloff. Convert hit coordinates back to the current eye.
+    float gamma=lampRows[3].z;
+    vec3 albedo=gamma==1.0?color:pow(color,vec3(gamma));
+    vec3 rgb=albedo*mix(lampRows[2].rgb,lampRows[1].rgb,n.y*0.5+0.5);
+    rgb+=(albedo+vec3(highlight(n,viewDir,light)))*lampRows[0].rgb*sunlight;
+    for(int i=0;i<int(lampRows[3].y);++i){
+        vec4 pos=lampRows[4+3*i],power=lampRows[5+3*i],axis=lampRows[6+3*i];
+        vec3 delta=pos.xyz-(p-origin);
+        float d2=dot(delta,delta),w=1.0-d2*pos.w;
+        if(w<=0.0)continue;
+        vec3 dir=delta*inversesqrt(max(d2,1e-20));
+        float lambert=dot(n,dir);
+        if(lambert<=0.0)continue;
+        float falloff=w*w;
+        if(power.w>=-1.0)falloff*=smoothstep(power.w,axis.w,dot(-dir,axis.xyz));
+        rgb+=(albedo+vec3(highlight(n,viewDir,dir)))*power.rgb*(lambert*falloff);
+    }
+    rgb=clamp(rgb*lampRows[1].w,0.0,1.0);
+    return gamma==1.0?rgb:pow(rgb,vec3(1.0/gamma));
+}
 vec3 trace(vec3 o,vec3 d,float lo,float hi){
     // Follow transmitted layers front-to-back. Save reflected paths with
     // their energy and remaining depth. Limit total hits, including mirrors.
@@ -130,15 +158,15 @@ vec3 trace(vec3 o,vec3 d,float lo,float hi){
             if(dot(n,d)>0.0)n=g;
             vec4 mat=field(i,6),flags=field(i,7);
             float bias=offsetAt(h.t);
-            float brightness=1.0;
-            if(flags.x>0.5){
+            vec3 direct=mat.rgb;
+            if(flags.x>0.5 && lampRows[3].w>0.5){
                 float diffuse=dot(g,light)>0.0?max(0.0,dot(n,light)):0.0;
                 if(shadows && flags.z>0.5 && diffuse>0.0)
-                    diffuse*=visibility(p+g*bias,bias);
-                brightness=ambient+(1.0-ambient)*diffuse;
+                    diffuse*=mix(1.0,visibility(p+g*bias,bias),lampRows[0].w);
+                direct=illuminate(p,n,-d,mat.rgb,diffuse);
             }
             float reflected=(depth<bounces && pending<3)?mat.a:0.0;
-            result+=weight*flags.w*mat.rgb*brightness*(1.0-reflected);
+            result+=weight*flags.w*direct*(1.0-reflected);
             float transmission=weight*(1.0-flags.w);
             if(reflected>0.0){
                 if(transmission>0.001){

@@ -41,3 +41,7 @@ try:
     print("TRE_VK_TEXTURE_OK",scene.backend,scene.device)
 finally:
     tre.quit()
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import ray_lighting
+ray_lighting.verify(tre,"vulkan")

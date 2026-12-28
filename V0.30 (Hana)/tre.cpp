@@ -1338,6 +1338,17 @@ struct Submission {
 };
 std::vector<Submission> scene;
 #include "src/LocalLights.h"
+Mat4 viewProjection(const Camera& c,const Mat4& projection) {
+    // Roll is applied in eye space. Keep the legacy two-axis path exact.
+    return c.roll==0 ? projection*matRotX(c.pitch)*matRotY(c.yaw) :
+        projection*matRotZView(c.roll)*matRotX(c.pitch)*matRotY(c.yaw);
+}
+Camera shakenCamera(){
+    auto c=g_camera;
+    c.pos[0]+=cameraShake[0];
+    c.pos[1]+=cameraShake[1];
+    return c;
+}
 struct View {
     LocalLights lights;
     Camera camera;
@@ -1667,16 +1678,12 @@ bool prepareView(const Model_set& m) {
         c.pos[2]!=g_camera.pos[2] || c.yaw!=g_camera.yaw || c.pitch!=g_camera.pitch || c.roll!=g_camera.roll ||
         c.fov!=g_camera.fov || view.projection.m[0]!=g_proj.m[0])) flushScene();
     if (!view.active) {
-        view.camera=g_camera;
-        view.camera.pos[0]+=cameraShake[0];
-        view.camera.pos[1]+=cameraShake[1];
+        view.camera=shakenCamera();
         view.projection=g_proj;
-        // Roll is applied in eye space. Keep the legacy two-axis path exact.
-        view.vp=c.roll==0 ? g_proj*matRotX(c.pitch)*matRotY(c.yaw) :
-            g_proj*matRotZView(c.roll)*matRotX(c.pitch)*matRotY(c.yaw);
+        view.vp=viewProjection(c,g_proj);
         if (lighting.enabled) {
             view.light=lightBasis(c,view.window);
-            view.lights.collect(c);
+            view.lights.collect(c,view.projection,view.vp);
         }
         if (lighting.needsMap()) {
             double s=1./lighting.distance;
@@ -2595,9 +2602,9 @@ void requireGL(){
 #include "src/Volume.h"
 
 //Rebuilds the perspective projection matrix (60 degrees fov by default)
-void applyProjection(){
-    double aspect=(double)w_x/w_y, nearP=Camera::nearPlane, farP=g_camera.renderDepth;
-    double top=nearP*tan(g_camera.fov*pi_val/360.0)/g_camera.zoom;
+Mat4 cameraProjection(const Camera& c,double aspect){
+    double nearP=Camera::nearPlane, farP=c.renderDepth;
+    double top=nearP*tan(c.fov*pi_val/360.0)/c.zoom;
     double right=top*aspect;
     Mat4 p;
     p.m[0]=nearP/right;
@@ -2606,7 +2613,10 @@ void applyProjection(){
     p.m[14]=-2.0*nearP*(farP/(farP-nearP));
     p.m[11]=-1.0;
     p.m[15]=0.0;
-    g_proj=p;
+    return p;
+}
+void applyProjection(){
+    g_proj=cameraProjection(g_camera,double(w_x)/w_y);
     g_camera.dirty=false;
 }
 

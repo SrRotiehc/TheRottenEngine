@@ -48,6 +48,15 @@ finally:
 
 The first call prepares the acceleration structures. Each later call refreshes the camera, including roll, zoom and shake, plus the chosen light and background. The static snapshot keeps its own geometry. Recreate it after a mesh or material edit, object motion or world-origin change. A previous scene expires on `quit()`. Rendering several large scenes in alternation can rebuild the single cached GPU geometry. Release old frame references to allow render target reuse.
 
+## Shared lighting
+
+Set the sun once with `tre.lighting.direction(x, y, z)`, `tre.lighting.fromModel(source, target)` or `sun_direction` in `lighting.txt`. The direction points from the surface toward the sun in world space. The CPU, OpenGL and Vulkan renderers read the current settings on each call, even for an existing `RayScene`. They share sun color, intensity, sky and ground ambient, exposure, specular settings, shadow strength and the global lighting switch.
+
+- To switch between raster and ray rendering, leave `lightDirection`, `ambient` and `shadows` unset. Remove any fixed direction from older examples. A per-call `lightDirection` still selects the previous neutral directional shading with a default ambient of 0.2. It leaves the scene settings intact.
+- An explicit `ambient` in [0, 1] supplies a flat fill for this call. `shadows=False` disables sun shadows for this call.
+- Point lights and spotlights use the same emitter registry, camera-relative positions, local offsets, cone angles, colors, power, radius, culling and light limit as the forward renderer. Keep the source model alive. Moving a lamp, toggling it or calling `removeLight()` updates lighting without rebuilding geometry. If the lamp mesh is part of the ray snapshot, recreate the snapshot to change its visible geometry.
+- Light positions match across modes. The raster pass uses a filtered shadow map and can add an indirect bounce. Ray tracing tests triangle visibility and supports reflected and transmitted rays. Local lights contribute direct lighting without their own shadow maps.
+
 ## Resolution and presentation
 
 Use `scene.renderTexture(present=True)` in the game loop to fill the current view. This replaces a separate `loadHud`, `texture` and `render` sequence. Call `tre.flip()` once after drawing any overlays. The default grid follows `tre.resolution()` on every frame, including window resizes, fullscreen transitions and changes of active window. Normally this is the drawable size in pixels. A manual `tre.setResolution(w, h)` or dynamic resolution changes the whole view, including the HUD. Call `tre.setResolution()` before drawing to return to the native drawable.
@@ -81,7 +90,7 @@ The Vulkan implementation builds a triangle BLAS and an instance TLAS, then runs
 
 - Use static untextured models, including modular spheres and imported meshes without texture maps. Set `model.opacity(a)` with `0 ≤ a ≤ 1`. The effective alpha multiplies material-range alpha. `transparent=True` alone leaves a fully opaque color at 1.
 - Alpha is applied at each surface. A single 50% pane transmits half the light. The two sides of a closed 50% shell transmit about one quarter. Shadow rays attenuate through up to eight surfaces. Reflected and transmitted rays share a budget of 24 intersections per primary sample. Use `reflectivities` for the mirror fraction of the surface color. This model does not simulate refractive glass.
-- Output RGBA has opaque alpha after compositing with `background`. This pass uses a single directional light, ambient fill, optional shadows and mirror bounces. Textures, alpha cutouts, additive blending, animation, LOD, billboards, normal maps and custom raster materials are outside this pass. Draw menus and other HUD elements afterwards.
+- Output RGBA has opaque alpha after compositing with `background`. This pass uses the scene sun, ambient fill, local lights, optional sun shadows and mirror bounces. Textures, alpha cutouts, additive blending, animation, LOD, billboards, normal maps and custom raster materials are outside this pass. Draw menus and other HUD elements afterwards.
 - A snapshot holds up to 512 models, 600,000 vertices and 200,000 triangles. Dimensions must be positive. GPU modes support up to 8192 per side and 16,777,216 pixels in total, subject to device limits. This includes 2560 × 1440, 3440 × 1440 and 3840 × 2160. They use one sample and 0–2 bounces. CPU images retain the limits of 2048 per side and 2,097,152 primary samples. Camera-relative GPU coordinates and far depth are limited to 1,000,000. [CPU rendering](../tools/graphics-feasibility/CPU_RAYTRACE.md) supports supersampling and three bounces.
 - The GPU paths target Linux and Windows desktop. Android GLES and experimental WebGL builds do not enable them.
 

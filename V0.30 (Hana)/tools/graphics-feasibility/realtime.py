@@ -43,7 +43,7 @@ def main():
                 width,height=1280,None
             # Keep only the dimensions. TRE can reuse the texture next frame.
             rw,rh=scene.renderTexture(width,height,present=True,backend=args.backend,
-                                      background=sky,lightDirection=(.8,1,.6),ambient=.18).size()
+                                      background=sky).size()
             vw,vh=tre.resolution()
             label=f"TRE | {scene.backend} | {scene.device} | Rays {rw} x {rh} | View {vw} x {vh}"
             if label!=title:

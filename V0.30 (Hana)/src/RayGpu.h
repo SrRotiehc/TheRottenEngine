@@ -193,7 +193,9 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0
     gl.Uniform2f(location("imageSize"),float(s.width),float(s.height));
     v3("origin",camera.origin);v3("cameraRight",camera.right);v3("cameraUp",camera.up);v3("cameraForward",camera.forward);
     uf("halfHeight",camera.halfHeight);uf("nearDepth",camera.nearDepth);uf("farDepth",camera.farDepth);
-    v3("light",rt::unit(s.light));v3("background",s.background);uf("ambient",s.ambient);
+    v3("light",rt::unit(s.light));v3("background",s.background);
+    const hw::LightRows lights(s);
+    gl.Uniform4fv(location("lampRows[0]"),lights.count,lights.rows.front().data());
     glViewport(0,0,s.width,s.height);glDrawArrays(GL_TRIANGLES,0,3);
     if(texture){
         if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE GPU ray rendering failed.");

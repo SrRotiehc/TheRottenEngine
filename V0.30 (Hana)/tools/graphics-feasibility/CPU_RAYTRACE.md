@@ -11,7 +11,6 @@ pixels = be.raytraceImage(
     [wall, ball], 320, 240,
     samples=4, bounces=1,
     reflectivities=[0, .5],
-    lightDirection=(1, 2, 3), ambient=.2,
     background=(20, 30, 50),
 )
 be.saveImage("raytrace.png", *pixels)
@@ -34,15 +33,15 @@ Primary rays use the current camera perspective, roll, zoom, near/far
 depth and camera-relative coordinates. The returned image is top-down
 RGBA8 with opaque alpha; use existing image APIs to display/export it.
 
-The supplied light vector points from a point on the surface toward the
-directional light. `ambient` is a constant diffuse fill, not global
-illumination. `shadows=False` disables occlusion, while each model's
+By default the CPU reads the [current sun and attached lights](../../docs/REALTIME.md#shared-lighting).
+An explicit `lightDirection` selects the neutral sun for this call.
+The vector points toward the sun. An explicit `ambient` supplies a flat fill. `shadows=False` disables occlusion, while each model's
 `castShadow`, `receiveShadow` and `lighting` switches are otherwise
 respected. `reflectivities` is an optional list of numbers in [0,1], one
 per model, distinct from raster material specular settings. `bounces=0`
 disables secondary reflections; at the last bounce the local diffuse
-surface is returned. Color is simple normalized display RGB, not an HDR,
-tone-mapped or physically based light transport workflow.
+surface is returned. Scene lighting runs in linear RGB with display gamma 2.2.
+The result uses normalized display RGB.
 
 The input is deliberately limited to static opaque and translucent **untextured** meshes
 (including transformed primitives and compatible imported static mesh
@@ -50,7 +49,7 @@ material colors). Opacity affects transmitted rays and shadows. Texture/normal m
 animated/skinned meshes, explicit raster emission/specular, billboards
 and LOD models are rejected instead of being misleadingly rendered.
 Implicit GPU instances, HUDs, camera postprocessing, existing shadow maps,
-global/local object lights, raster view/distance culling and raster material
+raster view/distance culling of geometry and raster material
 effects are not included. Supply each desired independent Model.
 The camera clip planes apply to primary rays; secondary rays may hit
 geometry outside the primary view. Models must already be loaded in an

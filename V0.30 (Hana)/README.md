@@ -18,7 +18,11 @@ A model attached with `rotation="copy"` or `rotation="face"` stores `lookAt(targ
 
 ## Input and timing
 
-Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 507 public calls](REFERENCE.md) for parameter defaults and return types.
+Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 508 public calls](REFERENCE.md) for parameter defaults and return types.
+
+### Gradual addition
+
+Create a reader once before the loop. For example, `gain = be.gradualAdd(255, 85)` goes from 0 to 255 in three simulation seconds. Use `round(gain())` to read an integer channel for a color. For an existing score, use `score += gain(increment=True)` each frame. Two incremental reads at the same game time only add the change once. The reader follows `be.pause()` and `be.timeScale()`. Create another reader to start again.
 
 ## Using Hana
 
@@ -89,7 +93,7 @@ be.flip()
 
 By default the ray grid follows the active view, including fullscreen. Use `scene.renderTexture(width=1280, present=True)` for fewer rays on a larger display. The image still fills the view. Omit `present=True` to get a texture without drawing, for example `preview = be.loadHud(scene.renderTexture(192, 108), pos=(8, 8))`. See [resolution and presentation](docs/REALTIME.md#resolution-and-presentation).
 
-A reusable scene stores static geometry. Recreate it to include moved or edited models. Keep textures alive as long as needed. A reusable pool only overwrites idle outputs. See [limits and performance counters](API.md#performance-controls) and [multiplayer performance](tools/networking/README.md#lowering-simulation-and-transport-costs).
+A reusable scene stores static geometry. The [sun and local lamps](docs/REALTIME.md#shared-lighting) follow the live scene in CPU, OpenGL and Vulkan renders. Omit `lightDirection` to switch between raster and ray views without changing the sun. Recreate it to include moved or edited models. Keep textures alive as long as needed. A reusable pool only overwrites idle outputs. See [limits and performance counters](API.md#performance-controls) and [multiplayer performance](tools/networking/README.md#lowering-simulation-and-transport-costs).
 
 ## Run a game
 
@@ -1580,7 +1584,7 @@ The [TRE multiplayer guide](tools/networking/README.md) covers self-hosting,
 matchmaking by mode, region and skill, per-room controls, mutual TLS, compressed
 snapshots and automatic 2D and 3D physics synchronization. Run the
 [host and client demo](tools/networking/physics_demo.py) in two processes.
-Network code stays separate from the 507 native and embedded Python entry points.
+Network code stays separate from the 508 native and embedded Python entry points.
 
 [Application storage and diagnostics](tools/SYSTEM_HELPERS.md) are desktop
 APIs for app-scoped safe relative file operations and non-identifying CPU,

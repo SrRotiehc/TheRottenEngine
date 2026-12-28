@@ -104,10 +104,18 @@ def verify(b,call=lambda f,*a,**kw:f(*a,**kw)):
         b.flip()
         wall.pos(40,0,-4)
         assert scene.render(96,96)==rgba
+        # The snapshot keeps the old wall position but follows live lamps.
+        # Sun, ambient and specular were disabled above. Only the key lights it.
+        key.light((0,255,0))
+        scene.renderTexture(64,64,present=True)
+        current=center()
+        assert current[1]>100 and max(current[0],current[2])<3,current
+        b.flip()
         other=b.createRayScene([wall])
         other.renderTexture(64,64)
         b.loadHud(output,pos=(0,0),size=(160,120)).render()
-        assert min(center())>30
+        retained=center()
+        assert retained[0]>100 and max(retained[1:])<3,retained
         b.flip()
         assert all(k in b.renderStats() for k in
                    ("upscaleMs","lightingMs","rayTracingMs","networkMs","cacheEvictions"))

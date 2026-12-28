@@ -170,8 +170,52 @@ inline void checkBackend(const std::string& backend){
     if(backend!="cpu" && backend!="gpu" && backend!="auto" && backend!="vulkan" && backend!="rtx")
         throw py::value_error("TRE ray backend must be cpu, gpu, auto, vulkan or rtx.");
 }
-inline py::tuple pixels(Snapshot& data,const rt::Settings& settings,const std::string& backend){
+using Direction=std::optional<phys::Vec>;
+using Ambient=std::optional<double>;
+using Shadows=std::optional<bool>;
+
+inline rt::Settings options(int width,int height,int samples,int bounces,Direction light,Ambient ambient,
+                            Color background,Shadows shadows,bool gpu){
+    rt::Settings s;
+    s.width=width;s.height=height;s.samples=samples;s.bounces=bounces;
+    s.background=rgb(background);
+    if(light){
+        // A per-call direction deliberately retains the old neutral sun.
+        s.light=*light;
+        s.neutral(ambient.value_or(.2));
+        s.shadows=shadows.value_or(true);
+    }else{
+        const auto& cfg=lighting;
+        s.enabled=cfg.enabled;
+        s.shadows=shadows.value_or(cfg.shadows);
+        s.strength=cfg.strength;
+        s.exposure=cfg.exposure;s.specular=cfg.specular;s.gloss=cfg.shininess;
+        s.gamma=2.2;
+        if(ambient && !(*ambient>=0 && *ambient<=1))throw py::value_error("TRE ray ambient must be in [0,1].");
+        for(int i=0;i<3;++i){
+            s.light[i]=cfg.direction[i];
+            s.sun[i]=cfg.sun[i]*cfg.intensity/255;
+            s.sky[i]=ambient.value_or(cfg.sky[i]*cfg.ambient/255);
+            s.ground[i]=ambient.value_or(cfg.ground[i]*cfg.ambient/255);
+        }
+    }
+    rt::validate(s,gpu);
+    return s;
+}
+
+// The BVH is static. Resolve emitters after camera attachments have been
+// updated, before releasing the GIL or submitting work to either GPU path.
+inline void gatherLamps(rt::Settings& s,bool present=false){
+    if(!s.enabled || lightSources.empty() || !lightLimit){stats.objectLights=0;return;}
+    const auto c=shakenCamera();
+    const auto projection=cameraProjection(c,present?double(w_x)/w_y:double(s.width)/s.height);
+    LocalLights lamps;
+    lamps.collect(c,projection,viewProjection(c,projection),false);
+    s.lamps=lamps;
+}
+inline py::tuple pixels(Snapshot& data,rt::Settings settings,const std::string& backend){
     auto camera=data.camera();
+    gatherLamps(settings);
     std::vector<std::uint8_t> rgba;
     checkBackend(backend);
     if(backend!="cpu")rgba=rayGpu::render(data.triangles,camera,settings,nullptr,data.revision,backend,data.backend,data.device);
@@ -187,16 +231,13 @@ inline py::tuple pixels(Snapshot& data,const rt::Settings& settings,const std::s
     return py::make_tuple(settings.width,settings.height,py::bytes(reinterpret_cast<const char*>(rgba.data()),rgba.size()));
 }
 inline py::tuple render(py::handle input,int width,int height,int samples,int bounces,
-                       py::handle reflection,phys::Vec lightDirection,double ambient,Color background,bool shadows,const std::string& backend){
+                       py::handle reflection,Direction lightDirection,Ambient ambient,Color background,Shadows shadows,const std::string& backend){
     checkTextureThread();
     MeasureStage timer{stats.rayTracingMs};
     requireWindowView("raytraceImage()");
-    rt::Settings settings;
-    settings.width=width;settings.height=height;settings.samples=samples;settings.bounces=bounces;
-    settings.light=lightDirection;settings.ambient=ambient;settings.background=rgb(background);settings.shadows=shadows;
     checkBackend(backend);
-    rt::validate(settings,backend!="cpu");
     auto snapshot=capture(input,reflection);
+    auto settings=options(width,height,samples,bounces,lightDirection,ambient,background,shadows,backend!="cpu");
     if(backend=="gpu" && allowCompatibility){
 #if !defined(TRE_WEB_EXPERIMENT) && !defined(TRE_GLES_BACKEND)
         try{return pixels(*snapshot,settings,backend);}
@@ -208,13 +249,6 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
     }
     return pixels(*snapshot,settings,backend);
 }
-inline rt::Settings options(int width,int height,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows,bool gpu){
-    rt::Settings s;
-    s.width=width;s.height=height;s.samples=samples;s.bounces=bounces;
-    s.light=light;s.ambient=ambient;s.background=rgb(background);s.shadows=shadows;
-    rt::validate(s,gpu);
-    return s;
-}
 inline void bind(py::module_& m){
     m.def("setRayTracingThreads",[](int n){
         if(n<0 || n>32)throw py::value_error("TRE expected 0..32 workers.");
@@ -223,13 +257,13 @@ inline void bind(py::module_& m){
     py::class_<Snapshot>(m,"RayScene")
         .def_ro("backend",&Snapshot::backend)
         .def_ro("device",&Snapshot::device)
-        .def("render",[](Snapshot& scene,int w,int h,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows,const std::string& backend){
+        .def("render",[](Snapshot& scene,int w,int h,int samples,int bounces,Direction light,Ambient ambient,Color background,Shadows shadows,const std::string& backend){
             MeasureStage timer{stats.rayTracingMs};
             return pixels(scene,options(w,h,samples,bounces,light,ambient,background,shadows,backend!="cpu"),backend);
         },py::arg("width"),py::arg("height"),py::kw_only(),py::arg("samples")=1,py::arg("bounces")=1,
-           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="cpu")
+           py::arg("lightDirection").none()=py::none(),py::arg("ambient").none()=py::none(),py::arg("background")=Color{0,0,0},py::arg("shadows").none()=py::none(),py::arg("backend")="cpu")
         .def("renderTexture",[](Snapshot& scene,std::optional<int> width,std::optional<int> height,int bounces,
-                               phys::Vec light,double ambient,Color background,bool shadows,const std::string& backend,bool present){
+                               Direction light,Ambient ambient,Color background,Shadows shadows,const std::string& backend,bool present){
             MeasureStage timer{stats.rayTracingMs};
             checkBackend(backend);
             if(backend=="cpu")throw py::value_error("TRE renderTexture needs a GPU backend. Use render() for CPU pixels.");
@@ -242,6 +276,7 @@ inline void bind(py::module_& m){
             if(width && !height)h=std::max(1,int(std::round(double(w)*w_y/w_x)));
             if(height && !width)w=std::max(1,int(std::round(double(h)*w_x/w_y)));
             auto settings=options(w,h,1,bounces,light,ambient,background,shadows,true);
+            gatherLamps(settings,present);
             // Both shaders apply the texture aspect. Compensate for non-square
             // samples when this texture is destined for a differently shaped view.
             if(present)camera.right=rt::mul(camera.right,(double(w_x)*h)/(double(w_y)*w));
@@ -258,8 +293,8 @@ inline void bind(py::module_& m){
             }
             return result;
         },py::arg("width").none()=py::none(),py::arg("height").none()=py::none(),py::kw_only(),py::arg("bounces")=1,
-           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},
-           py::arg("shadows")=true,py::arg("backend")="auto",py::arg("present")=false,
+           py::arg("lightDirection").none()=py::none(),py::arg("ambient").none()=py::none(),py::arg("background")=Color{0,0,0},
+           py::arg("shadows").none()=py::none(),py::arg("backend")="auto",py::arg("present")=false,
            "Trace at the current resolution or a custom size. Set present=True to fill the active view before flip().");
     m.def("createRayScene",[](py::handle models,py::handle reflect){
         MeasureStage timer{stats.rayTracingMs};
@@ -268,8 +303,8 @@ inline void bind(py::module_& m){
     },py::arg("models"),py::arg("reflectivities").none()=py::none());
     m.def("raytraceImage",&render,py::arg("models"),py::arg("width"),py::arg("height"),py::kw_only(),
           py::arg("samples")=1,py::arg("bounces")=1,py::arg("reflectivities").none()=py::none(),
-          py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,
-          py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="cpu",
+          py::arg("lightDirection").none()=py::none(),py::arg("ambient").none()=py::none(),
+          py::arg("background")=Color{0,0,0},py::arg("shadows").none()=py::none(),py::arg("backend")="cpu",
           "Trace static untextured models including alpha surfaces. Returns top-down RGBA bytes. For live camera updates reuse a RayScene.");
 }
 } // namespace rayImage

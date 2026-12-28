@@ -6,6 +6,8 @@ _timers = []
 _scene = None
 _cleanup = None
 _elapsed = 0.0
+# Independent progress readers may outlive a scene reset.
+_progress_time = 0.0
 
 # Explicit validation errors in the embedded Python orchestration helpers
 # use the same category codes as the native dispatcher. Do not wrap or tag
@@ -35,6 +37,30 @@ def timer(seconds, callback, repeat=False):
     item = Timer(seconds, callback, repeat)
     _timers.append(item)
     return item
+
+
+def gradualAdd(amount, speed):
+    """Create a zero-based game-time ramp. Read it with ramp() or add ramp(increment=True)."""
+    amount, speed = _finite_number(amount), _finite_number(speed)
+    if speed <= 0:
+        raise _tre_error(ValueError("TRE gradualAdd requires a positive speed"), "TRE-E002")
+    start = _progress_time
+    consumed = 0.0
+
+    def read(*, increment=False):
+        nonlocal consumed
+        distance = max(0.0, _progress_time-start)*speed
+        if distance >= abs(amount) or _math.isclose(distance, abs(amount), rel_tol=1e-12):
+            value = amount
+        else:
+            value = _math.copysign(distance, amount)
+        if not increment:
+            return value
+        change = value-consumed
+        consumed = value
+        return change
+
+    return read
 
 
 def lerp(start, end, t):
@@ -82,11 +108,12 @@ def restartScene():
 
 
 def _afterFrame():
-    global _elapsed
+    global _elapsed, _progress_time
     dt = deltaTime()
     if not dt:
         return
     _elapsed += dt
+    _progress_time += dt
     for item in tuple(_timers):
         item.remaining -= dt
         if item.active and item.remaining <= 0:

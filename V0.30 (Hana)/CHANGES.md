@@ -2,6 +2,11 @@
 
 Released on 27 December 2026. Hana follows [V0.25](../V0.25%20%28Black%20Rainbows%29/README.md). See the [guide](README.md), [new API](API.md) and [base reference](../API.md).
 
+## Lighting and gradual addition
+
+- Raster and ray views now share the sun and live point lights and spotlights. Single-tap raster shadows keep their weight at texel boundaries. See [shared lighting](docs/REALTIME.md#shared-lighting).
+- [`gradualAdd(amount, speed)`](API.md#tre-gradualadd) returns a reader for the total or the next increment, driven by simulation time.
+
 ## Live rays and multiplayer
 
 - [Live ray textures](docs/REALTIME.md) now support static translucent surfaces, partial shadows, cached OpenGL BVH traversal and optional Vulkan KHR ray queries. Use `backend="rtx"` to require an NVIDIA RTX device.
@@ -10,7 +15,7 @@ Released on 27 December 2026. Hana follows [V0.25](../V0.25%20%28Black%20Rainbow
 
 ## V0.30 reference
 
-- Browse all 507 public functions and methods in [one reference](REFERENCE.md), including return values, overloads and links to topic guides.
+- Browse all 508 public functions and methods in [one reference](REFERENCE.md), including return values, overloads and links to topic guides.
 - Look up [keyboard names, mouse buttons, gamepad controls and touch gestures](docs/INPUT.md). Try the [Portuguese examples](docs/GUIA.pt-BR.md).
 - Desktop packages include both x64 and ARM64 Windows and Linux modules. See [compatibility](tools/COMPATIBILITY.md) for hardware limits and Android deployment.
 
