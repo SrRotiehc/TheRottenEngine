@@ -2,9 +2,8 @@
 #include "RayTrace.h"
 #include "RayGpu.h"
 
-// Snapshot explicit loaded models on the graphics thread, then render on
-// the CPU. No draw calls, frame submission, physics stepping or global
-// lighting/effect changes. Reuse the existing image/export API for output.
+// Snapshot loaded models on the graphics thread. Only renderTexture with
+// present=true draws to the active view. The caller still owns flip().
 namespace rayImage {
 namespace rt=blue::raytrace;
 inline rt::Vec rgb(Color c){
@@ -195,8 +194,8 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
     rt::Settings settings;
     settings.width=width;settings.height=height;settings.samples=samples;settings.bounces=bounces;
     settings.light=lightDirection;settings.ambient=ambient;settings.background=rgb(background);settings.shadows=shadows;
-    rt::validate(settings);
     checkBackend(backend);
+    rt::validate(settings,backend!="cpu");
     auto snapshot=capture(input,reflection);
     if(backend=="gpu" && allowCompatibility){
 #if !defined(TRE_WEB_EXPERIMENT) && !defined(TRE_GLES_BACKEND)
@@ -204,15 +203,16 @@ inline py::tuple render(py::handle input,int width,int height,int samples,int bo
         catch(const std::invalid_argument&){}
         catch(const std::runtime_error&){}
 #endif
+        rt::validate(settings); // CPU fallback keeps its own work budget.
         return pixels(*snapshot,settings,"cpu");
     }
     return pixels(*snapshot,settings,backend);
 }
-inline rt::Settings options(int width,int height,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows){
+inline rt::Settings options(int width,int height,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows,bool gpu){
     rt::Settings s;
     s.width=width;s.height=height;s.samples=samples;s.bounces=bounces;
     s.light=light;s.ambient=ambient;s.background=rgb(background);s.shadows=shadows;
-    rt::validate(s);
+    rt::validate(s,gpu);
     return s;
 }
 inline void bind(py::module_& m){
@@ -225,20 +225,42 @@ inline void bind(py::module_& m){
         .def_ro("device",&Snapshot::device)
         .def("render",[](Snapshot& scene,int w,int h,int samples,int bounces,phys::Vec light,double ambient,Color background,bool shadows,const std::string& backend){
             MeasureStage timer{stats.rayTracingMs};
-            return pixels(scene,options(w,h,samples,bounces,light,ambient,background,shadows),backend);
+            return pixels(scene,options(w,h,samples,bounces,light,ambient,background,shadows,backend!="cpu"),backend);
         },py::arg("width"),py::arg("height"),py::kw_only(),py::arg("samples")=1,py::arg("bounces")=1,
            py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="cpu")
-        .def("renderTexture",[](Snapshot& scene,int w,int h,int bounces,phys::Vec light,double ambient,Color background,bool shadows,const std::string& backend){
+        .def("renderTexture",[](Snapshot& scene,std::optional<int> width,std::optional<int> height,int bounces,
+                               phys::Vec light,double ambient,Color background,bool shadows,const std::string& backend,bool present){
             MeasureStage timer{stats.rayTracingMs};
             checkBackend(backend);
             if(backend=="cpu")throw py::value_error("TRE renderTexture needs a GPU backend. Use render() for CPU pixels.");
-            auto settings=options(w,h,1,bounces,light,ambient,background,shadows);
             auto camera=scene.camera();
+            // w_x/w_y are drawable pixels or the active render target size.
+            // Resolve on every frame, including after changing windows.
+            int w=width.value_or(w_x),h=height.value_or(w_y);
+            if((width && (w<1 || w>rt::maxGpuSide)) || (height && (h<1 || h>rt::maxGpuSide)))
+                throw py::value_error("TRE renderTexture dimensions must be in 1..8192.");
+            if(width && !height)h=std::max(1,int(std::round(double(w)*w_y/w_x)));
+            if(height && !width)w=std::max(1,int(std::round(double(h)*w_x/w_y)));
+            auto settings=options(w,h,1,bounces,light,ambient,background,shadows,true);
+            // Both shaders apply the texture aspect. Compensate for non-square
+            // samples when this texture is destined for a differently shaped view.
+            if(present)camera.right=rt::mul(camera.right,(double(w_x)*h)/(double(w_y)*w));
             std::shared_ptr<Canvas> result;
             rayGpu::render(scene.triangles,camera,settings,&result,scene.revision,backend,scene.backend,scene.device);
+            if(present){
+                Hud_set quad;
+                quad.texture=result->image->id;
+                quad.size={double(w_x),double(w_y)};
+                quad.transparent=false;
+                quad.smooth=true;
+                drawHud(quad);
+                flushHud(); // Complete batched reads before the pool can reuse this texture.
+            }
             return result;
-        },py::arg("width"),py::arg("height"),py::kw_only(),py::arg("bounces")=1,
-           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},py::arg("shadows")=true,py::arg("backend")="auto");
+        },py::arg("width").none()=py::none(),py::arg("height").none()=py::none(),py::kw_only(),py::arg("bounces")=1,
+           py::arg("lightDirection")=phys::Vec{.4,1,.3},py::arg("ambient")=.2,py::arg("background")=Color{0,0,0},
+           py::arg("shadows")=true,py::arg("backend")="auto",py::arg("present")=false,
+           "Trace at the current resolution or a custom size. Set present=True to fill the active view before flip().");
     m.def("createRayScene",[](py::handle models,py::handle reflect){
         MeasureStage timer{stats.rayTracingMs};
         // Retain immutable geometry. Build each backend lazily on first use.

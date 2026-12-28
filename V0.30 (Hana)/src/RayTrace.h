@@ -62,11 +62,17 @@ struct Settings {
     double ambient=.2;
     bool shadows=true;
 };
-inline void validate(const Settings& s){
-    if(s.width<1 || s.height<1 || s.width>2048 || s.height>2048 ||
+inline constexpr int maxGpuSide=8192;
+inline constexpr std::uint64_t maxGpuPixels=16777216; // 64 MiB of RGBA8
+inline void validate(const Settings& s,bool gpu=false){
+    const int side=gpu?maxGpuSide:2048;
+    const auto budget=gpu?maxGpuPixels:maxSamples;
+    if(s.width<1 || s.height<1 || s.width>side || s.height>side ||
        (s.samples!=1 && s.samples!=4 && s.samples!=9 && s.samples!=16) ||
-       std::uint64_t(s.width)*s.height*s.samples>maxSamples || s.bounces<0 || s.bounces>3)
-        throw std::invalid_argument("TRE ray tracing image/sample/bounce limits exceeded (2048 per side, samples 1/4/9/16, 2097152 total primary samples, bounces 0-3).");
+       std::uint64_t(s.width)*s.height*s.samples>budget || s.bounces<0 || s.bounces>3)
+        throw std::invalid_argument(gpu?
+            "TRE GPU ray tracing requires positive dimensions up to 8192 per side, 16777216 pixels, one sample and 0-2 bounces.":
+            "TRE ray tracing image/sample/bounce limits exceeded (2048 per side, samples 1/4/9/16, 2097152 total primary samples, bounces 0-3).");
     if(!validColor(s.background) || !std::isfinite(s.ambient) || s.ambient<0 || s.ambient>1)
         throw std::invalid_argument("TRE ray tracing background and ambient must be in range.");
     (void)unit(s.light);

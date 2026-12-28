@@ -232,7 +232,20 @@ Use a compilação atualizada da Hana. Abra o terminal na pasta `V0.30 (Hana)` e
 
 ### Renderização em tempo real
 
-Execute `python tools/graphics-feasibility/realtime.py --backend rtx --width 640` para exigir uma GPU NVIDIA RTX. Para escolher automaticamente, troque `rtx` por `auto`. O título mostra o dispositivo usado. A opção `gpu` usa OpenGL e mantém a imagem na GPU. A opção Vulkan usa memória visível pelo processador para transferir o resultado ao OpenGL. Compare as duas no seu equipamento.
+Execute `python tools/graphics-feasibility/realtime.py`. Pressione **F11** para alternar a tela cheia. A tecla **1** usa a resolução da janela, **2** usa 640 pixels de largura e **3** usa 1280. A altura acompanha a proporção da janela. O título mostra o dispositivo, a resolução dos raios e o tamanho da área de desenho.
+
+Para exigir uma GPU NVIDIA RTX e abrir em tela cheia, use `python tools/graphics-feasibility/realtime.py --backend rtx --fullscreen`. Para fixar a resolução dos raios, adicione `--width 1280 --height 720`. A opção `--backend gpu` usa OpenGL e mantém a imagem na GPU. O Vulkan usa memória visível pelo processador para transferir o resultado ao OpenGL.
+
+No seu jogo, coloque `scene.renderTexture(present=True)` dentro do laço, depois de posicionar a câmera. Desenhe o texto e os menus em seguida e chame `be.flip()` uma vez. Se o código antigo usava um HUD para exibir a cena, retire esse HUD para que a imagem antiga não cubra a nova.
+
+| Objetivo | Chamada no laço |
+| --- | --- |
+| Usar a resolução atual, inclusive ao entrar e sair da tela cheia | `scene.renderTexture(present=True)` |
+| Diminuir o custo dos raios sem diminuir a nitidez dos menus | `scene.renderTexture(width=1280, present=True)` |
+| Fixar apenas os raios em 960 × 540 e preencher toda a janela | `scene.renderTexture(960, 540, present=True)` |
+| Obter uma textura para um filtro ou uma miniatura | `frame = scene.renderTexture(320, 180)` |
+
+A resolução automática acompanha `be.resolution()` a cada quadro. Se você já fixou a resolução geral ou ativou a resolução dinâmica, chame `be.setResolution()` uma vez antes de desenhar para voltar ao tamanho nativo. Para inspecionar a resolução dos raios, consulte `frame.size()` na textura retornada. Se optar por manter um HUD com filtros, atualize também `hud.size(be.resolution())` quando a janela mudar.
 
 [O exemplo completo](REALTIME.md#a-live-view) cria a cena uma vez e atualiza a textura depois de mover a câmera. Defina `vidro.opacity(0.35)` antes de criar a cena. Nesse caso, a superfície transmite 65% da luz. Uma esfera fechada tem duas superfícies no caminho do raio. Recrie a cena depois de alterar a geometria ou os materiais. Use modelos estáticos e sem textura.
 

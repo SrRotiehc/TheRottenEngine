@@ -10,18 +10,19 @@ From the Hana directory on Linux, run the following commands. On Windows PowerSh
 
 ```sh
 export PYTHONPATH="$PWD/Compilations"
-python3 tools/graphics-feasibility/realtime.py --backend auto --width 640
-python3 tools/graphics-feasibility/realtime.py --backend rtx --width 960
+python3 tools/graphics-feasibility/realtime.py
+python3 tools/graphics-feasibility/realtime.py --fullscreen --backend rtx
+python3 tools/graphics-feasibility/realtime.py --width 1280 --height 720
 ```
 
-The demo pans behind a blue pane, a reflective ball and a floor. The title displays the actual backend, device and internal dimensions. Press Escape to quit. Use `--frames 120` for a fixed run. If the second command fails, check your GPU driver and try `--backend gpu`.
+The demo pans behind a blue pane, a reflective ball and a floor. Resize the window or press F11 to switch to desktop fullscreen. The title and terminal show the backend, device, ray dimensions and view dimensions. Press 1 to follow the view, 2 for a width of 640 or 3 for 1280. The height follows the view aspect. Escape quits. Use `--frames 120` for a fixed run. If the second command fails, check your GPU driver and try `--backend gpu`.
 
 ## A live view
 
 ```python
 import tre
 
-tre.start(960, 540, "Ray scene")
+tre.start(960, 540, "Ray scene", True)
 try:
     tre.setFPS(60)
     glass = tre.loadModel("plane", pos=(-0.5, 0, 1), scale=(1.5, 3, 1),
@@ -29,25 +30,38 @@ try:
     glass.opacity(0.35)
     ball = tre.loadSphere(radius=1, color=(255, 155, 75))
     scene = tre.createRayScene([glass, ball], reflectivities=[0.05, 0.2])
-    panel = None
+    width = None
     while tre.running() and not tre.keyPressed("Escape"):
         x, y, z = tre.camera.pos()
         dx = tre.keyDown("D") - tre.keyDown("A")
         tre.camera.pos(x + dx * 2 * tre.deltaTime(), y, z)
-        frame = scene.renderTexture(640, 360, backend="auto",
-                                    background=(22, 30, 42), bounces=1)
-        if panel is None:
-            print(scene.backend, scene.device)
-            panel = tre.loadHud(frame, size=tre.resolution(), transparent=False)
-        else:
-            panel.texture(frame)
-        panel.render()
+        if tre.keyPressed("1"):
+            width = None
+        if tre.keyPressed("2"):
+            width = 640
+        scene.renderTexture(width=width, present=True, background=(22, 30, 42))
+        # Draw menus or text here.
         tre.flip()
 finally:
     tre.quit()
 ```
 
 The first call prepares the acceleration structures. Each later call refreshes the camera, including roll, zoom and shake, plus the chosen light and background. The static snapshot keeps its own geometry. Recreate it after a mesh or material edit, object motion or world-origin change. A previous scene expires on `quit()`. Rendering several large scenes in alternation can rebuild the single cached GPU geometry. Release old frame references to allow render target reuse.
+
+## Resolution and presentation
+
+Use `scene.renderTexture(present=True)` in the game loop to fill the current view. This replaces a separate `loadHud`, `texture` and `render` sequence. Call `tre.flip()` once after drawing any overlays. The default grid follows `tre.resolution()` on every frame, including window resizes, fullscreen transitions and changes of active window. Normally this is the drawable size in pixels. A manual `tre.setResolution(w, h)` or dynamic resolution changes the whole view, including the HUD. Call `tre.setResolution()` before drawing to return to the native drawable.
+
+| Call | Ray grid | Display |
+| --- | --- | --- |
+| `scene.renderTexture(present=True)` | Current view | Fills the view |
+| `scene.renderTexture(width=1280, present=True)` | Height follows the view aspect, rounded to a pixel | Fills the view |
+| `scene.renderTexture(960, 540, present=True)` | Fixed 960 × 540 | Uses the view aspect for the camera, even in a tall window |
+| `scene.renderTexture(192, 108)` | Fixed 192 × 108 | Texture only, suitable for a preview |
+
+All calls return a `TextureSource`. Use `.size()` on the result to inspect its actual dimensions. A single `height` also works. Omit both dimensions or pass `None` to restore automatic sizing. Set only the ray dimensions to reduce ray cost while keeping the HUD sharp. With `present=True`, the returned texture is projected for the view and can look distorted if reused at another aspect ratio.
+
+Older scripts with `renderTexture(640, 360)` still request that exact grid. Remove the numbers to get native sampling. If a custom HUD is needed for filters, keep `present=False` and update both `panel.texture(frame)` and `panel.size(tre.resolution())` when the view changes. A fixed HUD created once with the old size can leave most of a fullscreen window empty.
 
 ## Choosing a backend
 
@@ -61,14 +75,14 @@ The first call prepares the acceleration structures. Each later call refreshes t
 
 `scene.backend` and `scene.device` are read-only strings populated by rendering. `tre.gpuName()` describes the OpenGL presentation device, which can differ from the Vulkan compute device. `tre.setGPU` configures presentation. When the engine's compatibility profile is active, the legacy single-image `tre.raytraceImage(..., backend="gpu")` can substitute a CPU image on unsupported settings. Explicit RTX requests do not silently change backends.
 
-The Vulkan implementation builds a triangle BLAS and an instance TLAS, then runs a compute shader using `VK_KHR_ray_query`. It waits for a fence, reads the result through host-visible memory and uploads it into an OpenGL texture. This is a synchronous transfer, so a low-resolution direct GL texture can be faster. Measure both paths on the target device. No specific frame rate is guaranteed. Start at 640 × 360 with one bounce, lower the internal resolution or disable shadows if needed, and leave the HUD at display resolution.
+The Vulkan implementation builds a triangle BLAS and an instance TLAS, then runs a compute shader using `VK_KHR_ray_query`. It waits for a fence, reads the result through host-visible memory and uploads it into an OpenGL texture. This is a synchronous transfer, so a low-resolution direct GL texture can be faster. Measure both paths on the target device. No specific frame rate is guaranteed. If native rendering is too slow, try `width=1280` or disable shadows. On a 1920 × 1080 display that width traces 1280 × 720, about 44% of the native pixel count.
 
 ## Materials and limits
 
 - Use static untextured models, including modular spheres and imported meshes without texture maps. Set `model.opacity(a)` with `0 ≤ a ≤ 1`. The effective alpha multiplies material-range alpha. `transparent=True` alone leaves a fully opaque color at 1.
 - Alpha is applied at each surface. A single 50% pane transmits half the light. The two sides of a closed 50% shell transmit about one quarter. Shadow rays attenuate through up to eight surfaces. Reflected and transmitted rays share a budget of 24 intersections per primary sample. Use `reflectivities` for the mirror fraction of the surface color. This model does not simulate refractive glass.
 - Output RGBA has opaque alpha after compositing with `background`. This pass uses a single directional light, ambient fill, optional shadows and mirror bounces. Textures, alpha cutouts, additive blending, animation, LOD, billboards, normal maps and custom raster materials are outside this pass. Draw menus and other HUD elements afterwards.
-- A snapshot holds up to 512 models, 600,000 vertices and 200,000 triangles. Image dimensions are positive and at most 2048 per side. Total primary samples are limited to 2,097,152, enough for 1920 × 1080 at one sample. GPU modes use one sample and 0–2 bounces. Camera-relative GPU coordinates and far depth are limited to 1,000,000. [CPU rendering](../tools/graphics-feasibility/CPU_RAYTRACE.md) supports supersampling and three bounces.
+- A snapshot holds up to 512 models, 600,000 vertices and 200,000 triangles. Dimensions must be positive. GPU modes support up to 8192 per side and 16,777,216 pixels in total, subject to device limits. This includes 2560 × 1440, 3440 × 1440 and 3840 × 2160. They use one sample and 0–2 bounces. CPU images retain the limits of 2048 per side and 2,097,152 primary samples. Camera-relative GPU coordinates and far depth are limited to 1,000,000. [CPU rendering](../tools/graphics-feasibility/CPU_RAYTRACE.md) supports supersampling and three bounces.
 - The GPU paths target Linux and Windows desktop. Android GLES and experimental WebGL builds do not enable them.
 
 ## Build and verification

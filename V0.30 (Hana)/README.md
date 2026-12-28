@@ -81,11 +81,13 @@ cube = be.loadModel("cube", pos=(0, 0, -3))
 scene = be.createRayScene([cube])
 # CPU pixels for export
 width, height, pixels = scene.render(256, 144)
-# GPU result for use on a HUD, without copying pixels to Python
-preview = be.loadHud(scene.renderTexture(192, 108), pos=(8, 8))
-# Refresh after moving the camera
-preview.texture(scene.renderTexture(192, 108))
+# In the game loop, after moving the camera
+scene.renderTexture(present=True)
+# Draw any HUD elements here
+be.flip()
 ```
+
+By default the ray grid follows the active view, including fullscreen. Use `scene.renderTexture(width=1280, present=True)` for fewer rays on a larger display. The image still fills the view. Omit `present=True` to get a texture without drawing, for example `preview = be.loadHud(scene.renderTexture(192, 108), pos=(8, 8))`. See [resolution and presentation](docs/REALTIME.md#resolution-and-presentation).
 
 A reusable scene stores static geometry. Recreate it to include moved or edited models. Keep textures alive as long as needed. A reusable pool only overwrites idle outputs. See [limits and performance counters](API.md#performance-controls) and [multiplayer performance](tools/networking/README.md#lowering-simulation-and-transport-costs).
 

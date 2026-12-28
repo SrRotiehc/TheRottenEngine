@@ -14,7 +14,7 @@ A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a
 
 ## Live rendering and multiplayer
 
-- [GPU ray tracing and NVIDIA RTX](V0.30%20%28Hana%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits.
+- [GPU ray tracing and NVIDIA RTX](V0.30%20%28Hana%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits. Use `scene.renderTexture(present=True)` to follow the window or set `width=1280` to lower the ray count while filling the view.
 - [Matchmaking, self-hosting and physics synchronization](V0.30%20%28Hana%29/tools/networking/README.md) includes room controls and a two-process demo.
 - [Exemplos em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md#ray-tracing-e-multiplayer) mostram como iniciar as duas demos.
 

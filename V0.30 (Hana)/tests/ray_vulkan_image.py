@@ -22,6 +22,22 @@ try:
         for image in (gpu,actual):
             assert all(abs(a-b)<=1 for a,b in zip(cpu[i:i+4],image[i:i+4])),(y,cpu[i:i+4],image[i:i+4])
     assert actual[4*(28*128+64)]>120 and actual[4*(68*128+64)]==0
+    tre.flip()
+    tre.setResolution(237,137)
+    assert scene.renderTexture(present=True,**opts).size()==(237,137)
+    native=tre.captureFrame()[2]
+    tre.flip()
+    # Keep the view projection and coverage when the sample grid is square.
+    scene.renderTexture(99,99,present=True,**opts)
+    scaled=tre.captureFrame()[2]
+    widths=[]
+    for data in (native,scaled):
+        for x,y in ((0,0),(236,0),(0,136),(236,136),(118,96)):
+            p=4*(237*y+x)
+            assert data[p:p+4]==bytes((0,0,255,255))
+        assert data[4*(40*237+118)]>120
+        widths.append(sum(data[4*(40*237+x)]>60 for x in range(237)))
+    assert abs(widths[0]-widths[1])<=4,widths
     print("TRE_VK_TEXTURE_OK",scene.backend,scene.device)
 finally:
     tre.quit()

@@ -75,17 +75,74 @@ def verify(b):
         assert trace([cube]*11)[:2]==(65,65)
         invalid=[lambda:trace([mirror],samples=4),
                  lambda:trace([mirror],bounces=3),lambda:trace([textured]),
-                 lambda:b.raytraceImage([mirror],2049,65,backend="gpu"),
+                 lambda:b.raytraceImage([mirror],8193,65,backend="gpu"),
+                 lambda:scene.renderTexture(8192,2049),lambda:scene.renderTexture(0),
+                 lambda:scene.renderTexture(height=-1),lambda:scene.renderTexture(2**30),
                  lambda:b.raytraceImage([cube]*513,16,16,backend="gpu"),
                  lambda:b.raytraceImage([mirror],65,65,backend="bad")]
         for fn in invalid:
             try:fn()
             except (ValueError,RuntimeError,TypeError):pass
             else:raise AssertionError("unsupported GPU ray trace accepted")
+        b.flip()
+        assert scene.renderTexture(2560,64,backend="gpu").size()==(2560,64)
+        b.setResolution(320,180)
+        assert scene.renderTexture(backend="gpu").size()==(320,180)
+        assert scene.renderTexture(160,backend="gpu").size()==(160,90)
+        assert scene.renderTexture(height=90,backend="gpu").size()==(160,90)
+        # Square sampling into a wide window must leave the projected square square.
+        square=b.loadModel("plane",pos=(0,0,-4),scale=(1,1,1),color=(255,0,0),lit=False)
+        view=b.createRayScene([square])
+        view.renderTexture(128,128,backend="gpu",present=True,background=(0,0,200))
+        frame=b.captureFrame()
+        dx=sum(pixel(frame,x,90)[0]>127 for x in range(320))
+        dy=sum(pixel(frame,160,y)[0]>127 for y in range(180))
+        assert dx>20 and abs(dx-dy)<=4,(dx,dy)
+        corners(frame)
+        b.flip()
+        b.setResolution(135,205)
+        assert view.renderTexture(backend="gpu",present=True,background=(0,0,200)).size()==(135,205)
+        corners(b.captureFrame())
+        b.flip()
+    finally:b.quit()
+
+def corners(frame):
+    w,h,_=frame
+    for x in (0,w-1):
+        for y in (0,h-1):
+            assert pixel(frame,x,y)[:3]==(0,0,200),(w,h,x,y,pixel(frame,x,y))
+
+def window(b):
+    b.start(320,180,"Ray drawable",True)
+    try:
+        # SDL's offscreen driver keeps a fixed-size pbuffer for shown windows.
+        # The FBO resize test above runs even on that driver.
+        if b.capabilities()["videoDriver"]=="offscreen":
+            return
+        b.setFPS(0)
+        b.windowColor((0,0,0))
+        scene=b.createRayScene([])
+        sizes=[]
+        for switch in (lambda:None,lambda:b.windowSize(460,300),b.toggleFullscreen,b.toggleFullscreen,
+                       lambda:b.windowMode("borderless"),lambda:b.windowMode("windowed")):
+            switch()
+            b.flip()  # allow the window system to complete the mode change
+            sizes.append(b.resolution())
+            for size in ((),(85,51)):
+                image=scene.renderTexture(*size,backend="gpu",present=True,background=(0,0,200))
+                assert image.size()==(size or b.resolution())
+                frame=b.captureFrame()
+                assert frame[:2]==b.resolution()
+                corners(frame)
+                b.flip()
+        assert sizes[0]!=sizes[1] and b.windowMode()=="windowed",sizes
+        assert sizes[1]==sizes[3]==sizes[5],sizes
+        print("RAYTRACE_WINDOW_OK",sizes)
     finally:b.quit()
 
 if __name__=="__main__":
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Compilations"))
     import tre
+    window(tre)
     verify(tre)
     print("RAYTRACE_GPU_NATIVE_OK")
