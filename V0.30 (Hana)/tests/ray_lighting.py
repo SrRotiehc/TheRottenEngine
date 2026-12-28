@@ -80,6 +80,17 @@ def verify(b,backend):
         assert max(probe(.75))==0
         marker.light(True)
         assert probe(.75)[1]>100
+        # Exercise distinct colors on a single surface, a moving view and
+        # a rolled camera. The same scene must keep world-space alignment.
+        second=b.loadModel("cube",pos=(-.75,0,-4))
+        second.light((0,0,255),radius=1.5)
+        b.camera.rotate(0,0,27,True)
+        assert probe(.75)[1]>100 and probe(-.75)[2]>80
+        b.setLightCulling(False)
+        assert probe(.75)[1]>100 and probe(-.75)[2]>80
+        b.setLightCulling(True)
+        b.camera.rotate(0,0,free=False)
+        second.unload()
         marker.removeLight()
         assert max(probe(.75))==0
         b.setLighting(False)

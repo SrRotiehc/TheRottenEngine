@@ -10,7 +10,7 @@ A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a
 
 **New to TRE?** Start with the [beginner's guide](V0.30%20%28Hana%29/docs/GETTING_STARTED.md) or [primeiros passos em português](V0.30%20%28Hana%29/docs/PRIMEIROS_PASSOS.pt-BR.md).
 
-[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [All 507 functions and methods](V0.30%20%28Hana%29/REFERENCE.md) · [Keyboard and input](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) · [API by topic](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
+[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [All 508 functions and methods](V0.30%20%28Hana%29/REFERENCE.md) · [Keyboard and input](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) · [API by topic](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
 
 ## Live rendering and multiplayer
 
@@ -73,7 +73,7 @@ tre.quit()
 
 ### Moving from V0.25
 
-Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 266 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
+Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 267 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
 
 ### Moving from BlueEngine V0.15
 

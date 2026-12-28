@@ -2,7 +2,7 @@
 
 **Nunca usou a TRE?** Comece pelo [guia simplificado de primeiros passos](PRIMEIROS_PASSOS.pt-BR.md).
 
-[Instalação](#instalação) · [Teclado](#teclado) · [Jogo 2D](#jogo-2d) · [Física 3D](#física-3d) · [Câmera e mira](#câmera-e-mira) · [Sprites e texturas](#sprites-e-texturas) · [Salvamento](#salvamento) · [Ray tracing e multiplayer](#ray-tracing-e-multiplayer) · [Diagnóstico](#diagnóstico) · [API completa](../REFERENCE.md)
+[Instalação](#instalação) · [Teclado](#teclado) · [Soma gradual](#soma-gradual) · [Jogo 2D](#jogo-2d) · [Física 3D](#física-3d) · [Câmera e mira](#câmera-e-mira) · [Sprites e texturas](#sprites-e-texturas) · [Salvamento](#salvamento) · [Ray tracing e multiplayer](#ray-tracing-e-multiplayer) · [Diagnóstico](#diagnóstico) · [API completa](../REFERENCE.md)
 
 ## Instalação
 
@@ -39,6 +39,31 @@ Cada exemplo abaixo é independente. Salve o bloco em `jogo.py` e execute `pytho
 `"Enter"`, `"Esc"` e `"Ctrl"` isolados geram `ValueError` na configuração testada. As consultas não consomem a pressão. Duas chamadas a `keyPressed("Space")` no mesmo quadro leem o mesmo estado. `flip()` atualiza a entrada para a próxima iteração.
 
 **Tecla de menu de contexto.** A SDL pode usar nomes diferentes dependendo do sistema e do ambiente gráfico. No teste com Ubuntu 24.04, X11 e SDL 2.30.0, `"Application"` gerou `ValueError`. No teste sem tela com SDL 2.32.4, `"Application"` e `"Menu"` representaram posições distintas. Depois de `tre.start()`, valide o nome com `tre.keyPressed()`, ofereça `"Menu"` como alternativa e mantenha um atalho como F10. Veja a [função de remapeamento](INPUT.md#remapping-and-chords).
+
+## Soma gradual
+
+`be.gradualAdd(255, 85)` cria uma função que começa em zero, soma 85 unidades por segundo de jogo e para em 255 depois de três segundos. Crie a função **antes do laço**. Se você a criar a cada quadro, ela sempre voltará ao zero.
+
+```python
+import tre as be
+
+be.start(640, 360, "Soma gradual")
+try:
+    be.setFPS(60)
+    brilho = be.gradualAdd(255, 85)
+    while be.running() and not be.keyPressed("Escape"):
+        if be.keyPressed("R"):
+            brilho = be.gradualAdd(255, 85)
+        valor = round(brilho())
+        be.windowColor((valor, valor, valor))
+        be.flip()
+finally:
+    be.quit()
+```
+
+A tela vai do preto ao branco. Aperte R para recomeçar. `brilho()` devolve o total atual e pode ser lido várias vezes no mesmo quadro. Para somar a uma variável existente, use `pontos += ganho(increment=True)`. Se `pontos` começar em 30 e `ganho = be.gradualAdd(10, 2)`, a soma termina em 40 após cinco segundos. A leitura incremental consome apenas a diferença desde a última leitura incremental. Depois do fim, devolve zero.
+
+A velocidade deve ser positiva. Um primeiro valor negativo faz a contagem descer. `be.pause(True)` pausa a contagem e `be.timeScale()` controla a passagem do tempo. A engine já considera o tempo entre os quadros.
 
 ## Jogo 2D
 
@@ -249,6 +274,12 @@ A resolução automática acompanha `be.resolution()` a cada quadro. Se você j�
 
 [O exemplo completo](REALTIME.md#a-live-view) cria a cena uma vez e atualiza a textura depois de mover a câmera. Defina `vidro.opacity(0.35)` antes de criar a cena. Nesse caso, a superfície transmite 65% da luz. Uma esfera fechada tem duas superfícies no caminho do raio. Recrie a cena depois de alterar a geometria ou os materiais. Use modelos estáticos e sem textura.
 
+### Manter as luzes ao alternar o renderizador
+
+Ajuste o sol com `be.lighting.direction(-1, 1, 0.5)` ou com `sun_direction` em `lighting.txt`. A direção aponta da superfície para o sol no espaço do mundo. No modo RT, use `scene.renderTexture(present=True)`. Se o seu código antigo passa `lightDirection=...`, remova esse argumento para seguir o sol da cena. Um valor explícito continua valendo só naquela chamada.
+
+As luzes de `modelo.light(...)` acompanham a posição, a rotação e o deslocamento local do emissor nos dois modos. Mantenha uma referência ao emissor. A luz pode se mover sem recriar a cena de RT. Se você também incluiu a malha desse emissor na cena, recrie a cena para mover a malha visível. O sol projeta sombras. As luzes pontuais e os refletores seguem a mesma atenuação do raster, sem sombras próprias.
+
 ### Hospedar uma partida
 
 1. No primeiro terminal rode `python tools/networking/physics_demo.py --host`.
@@ -270,4 +301,4 @@ Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.p
 | Colisão não ocorre | Confira `hasPhysics()`, as camadas e as máscaras dos dois corpos. Um modelo visual sem corpo não entra no raycast. |
 | O jogo abre localmente e falha ao distribuir | Na pasta da Hana, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
 
-[Referência das 507 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
+[Referência das 508 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
