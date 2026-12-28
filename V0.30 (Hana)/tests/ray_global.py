@@ -133,6 +133,18 @@ def verify(b, backend="gpu"):
         wall.renderInstances([(0, 0, -5)])
         assert pixel(b.captureFrame()) == (180, 180, 180)
         b.flip()
+        base = b.loadModel("cube", pos=(0, 0, -4), lit=False)
+        instances = base.staticInstances([(0, 0, -5)], colors=[(15, 44, 170)])
+        assert pixel(draw(instances)) == (15, 44, 170)
+        instances.update(0, (12, 0, -5))
+        assert pixel(draw(instances)) == (5, 7, 9)
+        group = base.instances([(0, 0, -4)], colors=[(220, 83, 140)])
+        assert pixel(draw(group)) == (220, 83, 140)
+        previous = info()["cacheHits"]
+        target = b.createRenderTarget(32, 32)
+        target.capture(lambda: wall.render())
+        assert pixel(draw(group)) == (220, 83, 140)
+        assert info()["cacheHits"] == previous + 1
         # A raster-only material must preserve all draws and report the fallback.
         pane.pos(0, 0, -3)
         pane.texture(b.createImage(1, 1, bytes((255, 255, 255, 255))))

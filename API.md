@@ -1,8 +1,8 @@
 # TheRottenEngine V0.30 · API by topic
 
-**[Complete V0.30 reference · 508 public calls](V0.30%20%28Hana%29/REFERENCE.md)** · [Keyboard list](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md)
+**[Complete V0.30 reference · 511 public calls](V0.30%20%28Hana%29/REFERENCE.md)** · [Keyboard list](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md)
 
-This page covers the 241 shared entries. The [Hana API](V0.30%20%28Hana%29/API.md) covers the other 267, including [scenes](V0.30%20%28Hana%29/API.md#scene-lifecycle), [ray queries](V0.30%20%28Hana%29/API.md#physics-and-groups), [controllers](V0.30%20%28Hana%29/API.md#local-game-saves-and-input-devices) and [profiling](V0.30%20%28Hana%29/API.md#performance-controls). See the [V0.30 guide](V0.30%20%28Hana%29/README.md) for full examples. For projects pinned to Black Rainbows, see the [original V0.25 reference](https://github.com/SrRotiehc/TheRottenEngine/blob/df1094a6a0de4f6b862e8a118abb53494d5c8bb9/API.md).
+This page covers the 241 shared entries. The [Hana API](V0.30%20%28Hana%29/API.md) covers the other 270, including [scenes](V0.30%20%28Hana%29/API.md#scene-lifecycle), [ray queries](V0.30%20%28Hana%29/API.md#physics-and-groups), [controllers](V0.30%20%28Hana%29/API.md#local-game-saves-and-input-devices) and [profiling](V0.30%20%28Hana%29/API.md#performance-controls). See the [V0.30 guide](V0.30%20%28Hana%29/README.md) for full examples. For projects pinned to Black Rainbows, see the [original V0.25 reference](https://github.com/SrRotiehc/TheRottenEngine/blob/df1094a6a0de4f6b862e8a118abb53494d5c8bb9/API.md).
 
 [Project](README.md) · [V0.25 guide](V0.25%20%28Black%20Rainbows%29/README.md) · [Alphabetical index](#alphabetical-index) · [Compatibility helpers](#compatibility-helpers)
 

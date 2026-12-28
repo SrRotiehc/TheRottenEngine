@@ -45,3 +45,5 @@ finally:
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import ray_lighting
 ray_lighting.verify(tre,"vulkan")
+import ray_global
+ray_global.verify(tre,"vulkan")

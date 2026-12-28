@@ -10,11 +10,11 @@ A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a
 
 **New to TRE?** Start with the [beginner's guide](V0.30%20%28Hana%29/docs/GETTING_STARTED.md) or [primeiros passos em português](V0.30%20%28Hana%29/docs/PRIMEIROS_PASSOS.pt-BR.md).
 
-[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [All 508 functions and methods](V0.30%20%28Hana%29/REFERENCE.md) · [Keyboard and input](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) · [API by topic](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
+[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [All 511 functions and methods](V0.30%20%28Hana%29/REFERENCE.md) · [Keyboard and input](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) · [API by topic](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
 
 ## Live rendering and multiplayer
 
-- [GPU ray tracing and NVIDIA RTX](V0.30%20%28Hana%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits. Use `scene.renderTexture(present=True)` to follow the window or set `width=1280` to lower the ray count while filling the view.
+- [GPU ray tracing and NVIDIA RTX](V0.30%20%28Hana%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits. Call `tre.setRayTracing(True)` after startup to trace ordinary `model.render()` calls. Use `tre.rayTracingInfo()` after a frame to check the backend and resolution.
 - [Matchmaking, self-hosting and physics synchronization](V0.30%20%28Hana%29/tools/networking/README.md) includes room controls and a two-process demo.
 - [Exemplos em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md#ray-tracing-e-multiplayer) mostram como iniciar as duas demos.
 
@@ -73,7 +73,7 @@ tre.quit()
 
 ### Moving from V0.25
 
-Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 267 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
+Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 270 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
 
 ### Moving from BlueEngine V0.15
 
