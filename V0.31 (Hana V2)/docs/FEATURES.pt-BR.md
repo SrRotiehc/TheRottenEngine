@@ -76,7 +76,7 @@ Visão geral dos recursos da versão atual, agrupados por área. Recursos experi
 
 - **Arquivo de projeto (.tre):** reúne assets e scripts em um arquivo com checksums; permite verificar, inspecionar, visualizar e extrair via CLI ou visualizador gráfico opcional. Abrir não executa o código do projeto.
 - **Persistência:** salvamento atômico JSON/TXT, armazenamento restrito ao aplicativo, gerenciamento de arquivos e diagnóstico de sistema sem identificação.
-- **Ferramentas de desenvolvimento:** assinaturas de tipos Python, verificação de compatibilidade de assets, códigos de erro estruturados, relatórios locais de bugs, benchmarks e ferramentas de histórico de edição (não um editor/IDE integrado completo).
+- **Ferramentas de desenvolvimento:** assinaturas de tipos Python, verificação de compatibilidade de assets, códigos de erro estruturados, relatórios locais de bugs e benchmarks.
 
 [Mais detalhes: Formato de projetos .tre](../tools/PROJECT_FORMAT.md)
 

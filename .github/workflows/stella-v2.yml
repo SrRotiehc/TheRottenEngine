@@ -56,7 +56,6 @@ jobs:
           xvfb-run -a python -B tests/stella.py
           xvfb-run -a python -B tools/examples/scripts/main.py --smoke
           xvfb-run -a python -B tools/benchmark_framegen.py --quick --output framegen.json
-          python -B tools/scene_editor.py --smoke
           python -B cmake/BuildChecks.py manifest build
           xvfb-run -a python -B tests/hana_tools.py --engine build
           for example in tools/examples/*.py; do xvfb-run -a python -B "$example" --smoke; done

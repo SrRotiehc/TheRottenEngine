@@ -53,7 +53,6 @@ jobs:
           python -B tools/reference.py --engine build --check
           python -B tools/stubs.py --engine build --check
           xvfb-run -a python -B tests/upscaling.py
-          python -B tools/scene_editor.py --smoke
           python -B cmake/BuildChecks.py manifest build
           xvfb-run -a python -B tests/hana_tools.py --engine build
           for example in tools/examples/*.py; do xvfb-run -a python -B "$example" --smoke; done

@@ -10,6 +10,7 @@ Published on `main` on 29 December 2026. [Portuguese migration notes](docs/HANA_
 - Added opt-in `temporal` upscaling and `flow` frame interpolation. A shared GPU motion field supports local movement in both directions. Per-window history resets on cuts, size changes and camera jumps.
 - Added motion and temporal counters, pixel regression tests, a `--temporal` benchmark and U/F toggles in the ball example.
 - Added four Python examples, a generated module stub, packaging checks, a layered tile map, editor history and benchmarks.
+- The optional standalone 3D scene editor was subsequently removed from `main`; the tilemap editor and runtime remain available.
 
 # TheRottenEngine V0.30 · Hana
 
