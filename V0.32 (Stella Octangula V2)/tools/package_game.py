@@ -474,6 +474,36 @@ def script_dependencies(entry):
                 return
             folder = child
 
+    def script_root(base, directory, location):
+        # Resolve only literal path components. Never import a project to
+        # discover modules or treat an absolute path as project-relative.
+        suffix = ()
+        while isinstance(base, ast.BinOp) and isinstance(base.op, ast.Div):
+            part = base.right
+            if not isinstance(part, ast.Constant) or not isinstance(part.value, str):
+                fail(f"Dynamic script root in {location}. Supply --asset paths instead of --scripts.")
+            suffix = PurePosixPath(part.value.replace("\\", "/")).parts + suffix
+            base = base.left
+        if isinstance(base, ast.Constant) and isinstance(base.value, str):
+            prefix = PurePosixPath(base.value.replace("\\", "/")).parts
+        elif ast.unparse(base) in ("Path(__file__).parent", "Path(__file__).resolve().parent"):
+            prefix = directory
+        else:
+            fail(f"Dynamic script root in {location}. Supply --asset paths instead of --scripts.")
+        if not all(p.isidentifier() for p in prefix + suffix):
+            fail(f"Use a project-relative scripts directory in {location}")
+        return prefix + suffix
+
+    def script_names(args, location):
+        for arg in args:
+            values = (arg,)
+            if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.List, ast.Tuple)):
+                values = arg.value.elts
+            for value in values:
+                if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+                    fail(f"Dynamic script name in {location}. Supply --asset paths instead of --scripts.")
+                yield value.value.removesuffix(".py").replace("\\", "/").replace("/", ".")
+
     while pending:
         source = pending.pop()
         if source in visited:
@@ -503,20 +533,10 @@ def script_dependencies(entry):
             elif isinstance(node, ast.Call) and node.args and (
                     getattr(node.func,"attr",None) == "loadScripts" or
                     getattr(node.func,"id",None) == "loadScripts"):
-                base = node.args[0]
-                if isinstance(base, ast.Constant) and isinstance(base.value,str):
-                    prefix = PurePosixPath(base.value.replace("\\","/")).parts
-                    if not all(p.isidentifier() for p in prefix):
-                        fail(f"Use a project-relative scripts directory in {source}:{node.lineno}")
-                elif ast.unparse(base) in ("Path(__file__).parent","Path(__file__).resolve().parent"):
-                    prefix = directory
-                else:
-                    fail(f"Dynamic script root in {source}:{node.lineno}. Supply --asset paths instead of --scripts.")
-                for arg in node.args[1:]:
-                    if not isinstance(arg,ast.Constant) or not isinstance(arg.value,str):
-                        fail(f"Dynamic script name in {source}:{node.lineno}. Supply --asset paths instead of --scripts.")
-                    key = arg.value.removesuffix(".py").replace("\\","/").replace("/",".")
-                    include(".".join((*prefix,key)),required=True)
+                location = f"{source}:{node.lineno}"
+                prefix = script_root(node.args[0], directory, location)
+                for key in script_names(node.args[1:], location):
+                    include(".".join((*prefix, key)), required=True)
 
 
 def build(args):

@@ -12,8 +12,8 @@ An overview of the current engine's capabilities, grouped by area. Experimental 
 - **Lighting and shadows:** directional sun, ambient lighting, model-attached point lights and spotlights, configurable shadow maps and approximate diffuse bounce in raster mode.
 - **Real-time ray tracing:** global switch or independent ray scenes, reflections and shadows, OpenGL GPU rendering and optional Vulkan ray queries on compatible devices (including NVIDIA RTX), plus CPU ray-traced image export. Global hybrid mode supports selected diffuse textures and cutouts on OpenGL; unsupported batches fall back to raster.
 - **Upscaling:** bilinear, nearest, fast, adaptive and temporal reconstruction; adjustable sharpness and temporal history. Dynamic internal resolution is also available.
-- **[Frame generation](README.md#frame-generation)** supports blend, guarded, flow and three-scale pyramid interpolation at 2×, 3× or 4×. The active window spaces swaps under a positive cap. Physics advances once per real frame.
-- **[Multiple scripts](README.md#multiple-scripts)** with private packages, relative imports, shared state, scene callbacks and local dependency packaging.
+- **[Frame generation](README.md#frame-generation)** supports blend, guarded, flow, pyramid and cascade interpolation at 2×, 3× or 4×. The active window spaces swaps under a positive cap. Physics advances once per real frame.
+- **[Multiple scripts](README.md#multiple-scripts)** with private packages, relative imports, shared state, group events, scene callbacks and local dependency packaging.
 - **Visual effects:** planar reflections, procedural ray-marched volumetric clouds, wave-based liquid surfaces and mesh deformation; these are targeted implementations, not general fluid or weather simulation.
 - **Materials and textures:** normal maps, transparency and alpha cutouts in raster mode, live texture/material changes, configurable sampling and supported GPU texture formats/compression. Not a full PBR/HDR pipeline.
 

@@ -70,6 +70,28 @@ def main():
         (actors/"player.py").unlink()
         missing = execute(script_args,cwd=root,check=False)
         assert missing.returncode and "Missing script: actors.player" in missing.stderr
+        # A nested script root, with a literal module list and relative
+        # imports inside that root. Confirm the two scripts can exchange events.
+        scripts = game/"src"/"scripts"
+        scripts.mkdir(parents=True)
+        (scripts/"config.py").write_text("points = 10\n")
+        (scripts/"coin.py").write_text("from .config import points\ndef start(g): g.emit('coin', points)\n")
+        (scripts/"hud.py").write_text("def on_event(g, name, data): g.shared[name] = data\n")
+        (scripts/"unused.py").write_text("raise AssertionError()\n")
+        (game/"main.py").write_text(
+            "import tre\nfrom pathlib import Path\ntre.start(64,64)\n"
+            "g=tre.loadScripts(Path(__file__).resolve().parent / 'src' / 'scripts', *('coin', 'hud.py'))\n"
+            "tre.flip()\nassert g.shared['coin']==10\ntre.quit()\nprint('NESTED_GAME_OK')\n")
+        execute(script_args,cwd=root)
+        with zipfile.ZipFile(bundle) as z:
+            assert {n for n in z.namelist() if n.startswith("app/") and n.endswith(".py")} == {
+                "app/main.py","app/src/scripts/coin.py","app/src/scripts/config.py","app/src/scripts/hud.py"}
+        assert "NESTED_GAME_OK" in execute([bundle],cwd=root).stdout
+        bundle.unlink()
+        for path in ("'..'", "'/absolute'", "variable"):
+            (game/"main.py").write_text(f"tre.loadScripts(Path(__file__).parent / {path}, 'coin')\n")
+            invalid = execute(script_args,cwd=root,check=False)
+            assert invalid.returncode and not bundle.exists()
         check=game/"check.py"
         check.write_text("import tre\ntre.loadAsync('texture','absent.png').result()\n")
         strict=[sys.executable,TOOL,"--entry",check,"--engine",ENGINE,"--platform","linux",

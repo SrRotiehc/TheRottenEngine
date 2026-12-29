@@ -18,7 +18,7 @@ For a game entered through a Python file, opt into `--scripts` to follow local P
 python tools/package_game.py --entry tools/examples/scripts/main.py --scripts --engine Compilations --platform linux --output Ball.run
 ```
 
-The collector follows static imports recursively under the entry directory. It includes package initializers and matches relative imports. A `loadScripts` call can use a literal directory relative to the game, `Path(__file__).parent` or `Path(__file__).resolve().parent`, followed by literal module names. Inspect the payload before distribution. Static analysis can include imports in inactive branches.
+The collector follows static imports recursively under the entry directory. It includes package initializers and matches relative imports. A `loadScripts` call can use a literal directory relative to the game, `Path(__file__).parent` or `Path(__file__).resolve().parent`, followed by literal module names. Literal subdirectories and unpacked literal lists or tuples also work, for example `be.loadScripts(Path(__file__).parent / "scripts", *("world", "actors.player"))`. Inspect the payload before distribution. Static analysis can include imports in inactive branches.
 
 For dynamic roots or names, omit `--scripts` and select the relevant files with repeated `--asset` options. Explicit assets are also useful for modules added with `group.add`, third-party packages, data files or calls hidden behind an alias. `--project` already includes the entire verified archive.
 

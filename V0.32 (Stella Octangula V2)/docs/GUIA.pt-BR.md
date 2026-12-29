@@ -255,7 +255,7 @@ Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recu
 
 ## Upscaling e Frame Gen
 
-A V0.32 adiciona o modo `pyramid` e os multiplicadores 2×, 3× e 4×. Para começar, use `be.setFPS(60)` e `be.setFrameInterpolation(True, mode="flow", multiplier=2)`. Veja [como medir o ganho e escolher o modo](STELLA_V2.pt-BR.md#frame-gen).
+A V0.32 adiciona os modos `pyramid` e `cascade` e os multiplicadores 2×, 3× e 4×. Para começar, use `be.setFPS(60)` e `be.setFrameInterpolation(True, mode="flow", multiplier=2)`. Veja [como medir o ganho e escolher o modo](STELLA_V2.pt-BR.md#frame-gen).
 
 O upscaling reduz a quantidade de pixels renderizados e reconstrói a imagem na resolução de saída. Por exemplo, para uma janela de 1920 × 1080 no desktop, adicione após `be.start(...)`:
 
@@ -280,7 +280,7 @@ A resolução interna precisa ser menor que a saída para que haja ampliação. 
 be.setFrameInterpolation(True, mode="flow")
 ```
 
-O modo `flow` estima o movimento local e apresenta um quadro intermediário. Há também os modos `blend` (mistura simples) e `guarded` (rejeita diferenças grandes de cor). Não é necessário alterar as chamadas de `render()` ou `flip()`.
+O modo `flow` estima o movimento local e apresenta um quadro intermediário. Os modos `blend` e `guarded` são mais simples. Para movimentos rápidos, compare `pyramid` e `cascade`. Este último reutiliza trajetórias por bloco entre os quadros extras. Não é necessário alterar as chamadas de `render()` ou `flip()`.
 
 Para retornar à resolução nativa e aos filtros padrão:
 

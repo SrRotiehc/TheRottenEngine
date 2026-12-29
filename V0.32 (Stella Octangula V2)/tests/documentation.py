@@ -123,7 +123,7 @@ def multi_file_example():
     import tempfile
     scripts = blocks("STELLA_V2.pt-BR.md", "python")
     with tempfile.TemporaryDirectory() as directory:
-        for file, source in zip(("main.py","jogador.py","visao.py"), scripts, strict=False):
+        for file, source in zip(("main.py","jogador.py","visao.py","placar.py"), scripts, strict=False):
             (Path(directory)/file).write_text(source, encoding="utf-8")
         entry = Path(directory)/"main.py"
         saved = tre.running
@@ -132,6 +132,14 @@ def multi_file_example():
         try:
             exec(compile(scripts[0],str(entry),"exec"), {"__name__":"__main__","__file__":str(entry)})
             assert next(ticks,None) is None and not saved()
+            tre.start(128,96,"Script events")
+            tre.setFPS(0)
+            group = tre.loadScripts(directory, "jogador", "visao", "placar")
+            group.emit("moeda", 10)
+            tre.flip()
+            group.emit("moeda", 7)
+            tre.flip()
+            assert group.shared["pontos"] == 17
         finally:
             tre.running = saved
             if tre.gpuCapabilities() is not None:
