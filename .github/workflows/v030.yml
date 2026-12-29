@@ -240,13 +240,11 @@ jobs:
           done
           cd Compilations
           sha256sum -c SHA256SUMS
-      - name: Smoke-test Hana example games
+      - name: Verify game packaging and project runner
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           SDL_VIDEODRIVER: x11
         run: |
-          xvfb-run -a python3.12 -ISBu ../Demos/V0.30/catch_the_light.py --smoke
-          xvfb-run -a python3.12 -ISBu ../Demos/V0.30/crystal_circuit.py --smoke
           xvfb-run -a python3.12 -ISBu tests/package_game.py
           xvfb-run -a python3.12 -ISBu tests/project_runner.py
       - name: Verify local Web export and optional tools
@@ -398,12 +396,6 @@ jobs:
               if ($LASTEXITCODE) { throw "$test failed on $python" }
             }
           }
-      - name: Smoke-test Hana example games
-        run: |
-          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" ../Demos/V0.30/catch_the_light.py --smoke
-          if ($LASTEXITCODE) { throw '2D example failed' }
-          & '${{ steps.py312.outputs.python-path }}' -ISBu tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" ../Demos/V0.30/crystal_circuit.py --smoke
-          if ($LASTEXITCODE) { throw '3D example failed' }
       - name: Verify local Web export and optional tools
         run: |
           & '${{ steps.py312.outputs.python-path }}' -ISBu tests/web_export.py

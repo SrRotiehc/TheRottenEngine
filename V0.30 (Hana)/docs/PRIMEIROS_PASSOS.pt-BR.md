@@ -101,7 +101,7 @@ Quando conseguir rodar os exemplos, experimente criar um pequeno jogo: um person
 
 - [Teclado, mouse e toque](INPUT.md)
 - [Exemplos completos de jogos, física e câmera](GUIA.pt-BR.md)
-- [Jogos demo da TRE](../../Demos/V0.30/README.md)
+- [Jogos demo da TRE (em breve)](../../Demos/V0.30/README.md)
 - [Referência de todas as funções](../REFERENCE.md)
 
 ## Se algo não funcionar

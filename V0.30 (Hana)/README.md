@@ -8,7 +8,7 @@ Hana is the V0.30 release following [Black Rainbows](../V0.25%20%28Black%20Rainb
 
 ## Playable demos
 
-Start with [Catch the Light (2D) and Crystal Circuit (3D)](../Demos/V0.30/README.md). Both run without external game assets and can be smoke-tested.
+**Coming soon:** Playable 2D and 3D demo games will be added in a future update.
 
 ## Camera markers and aiming
 

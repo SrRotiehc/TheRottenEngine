@@ -101,7 +101,7 @@ When both examples work, try creating a tiny game: a moving character, a target 
 
 - [Keyboard, mouse and touch](INPUT.md)
 - [Hana guide and examples](../README.md)
-- [Playable TRE demos](../../Demos/V0.30/README.md)
+- [Playable TRE demos (coming soon)](../../Demos/V0.30/README.md)
 - [Complete function reference](../REFERENCE.md)
 
 ## If something does not work

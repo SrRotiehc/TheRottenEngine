@@ -41,7 +41,7 @@ Compare your downloads with [SHA256SUMS](V0.30%20%28Hana%29/Compilations/SHA256S
 
 ## Playable Hana demos
 
-Try the two [asset-free 2D and 3D games](Demos/V0.30/README.md), including controls, engine features and a smoke-test mode.
+**Coming soon:** Playable 2D and 3D demo games will be added in a future update.
 
 ## Your first scene
 
@@ -89,7 +89,7 @@ Lighting is enabled by default. To keep the older flat look, call `be.setLightin
 
 ## Examples
 
-From the repository root run `python Demos/V0.30/catch_the_light.py` for the 2D game or `python Demos/V0.30/crystal_circuit.py` for 3D. See [controls and smoke tests](Demos/V0.30/README.md).
+While the playable games are in development, use the technical examples below and the [Hana getting started guide](V0.30%20%28Hana%29/docs/GETTING_STARTED.md).
 
 ### Earlier examples
 
