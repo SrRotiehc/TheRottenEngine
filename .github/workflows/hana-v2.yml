@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libsdl2-dev libgl-dev zlib1g-dev libassimp-dev libturbojpeg0-dev libwebp-dev libgl1-mesa-dri xvfb xauth
-          python -m pip install nanobind==3.1.0
+          python -m pip install nanobind==3.1.0 pillow
           cmake -S . -B build -DTRE_PYTHON_TARGET=3.12 -Dnanobind_DIR="$(python -m nanobind --cmake_dir)" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 3
       - uses: actions/upload-artifact@v6
@@ -46,6 +46,11 @@ jobs:
           python -B tools/stubs.py --engine build --check
           xvfb-run -a python -B tests/upscaling.py
           python -B tools/scene_editor.py --smoke
+          python -B cmake/BuildChecks.py manifest build
+          xvfb-run -a python -B tests/hana_tools.py --engine build
+          for example in tools/examples/*.py; do xvfb-run -a python -B "$example" --smoke; done
+          xvfb-run -a python -B tests/physics.py
+          xvfb-run -a python -B -c 'import tre,performance_api; performance_api.verify(tre)'
           g++ -std=c++17 -O2 -Isrc tests/physics_regressions.cpp src/Physics.cpp -o /tmp/physics
           /tmp/physics
           (cd tools/networking && python -B -m unittest test_host test_network test_playback && python -B test_physics_sync.py)

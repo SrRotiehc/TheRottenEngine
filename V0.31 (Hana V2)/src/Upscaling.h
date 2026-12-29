@@ -62,7 +62,7 @@ vec4 spatial(vec2 pos){
         // Positive weights preserve alpha and cannot create a color halo.
         float ad=contrast(a,d), bc=contrast(b,c);
         float amount=clamp((ad-bc)*2.0,-1.0,1.0)*(0.45+0.45*sharpness)*16.0*s.x*s.y*(1.0-s.x)*(1.0-s.y);
-        vec4 weights=vec4((1-s.x)*(1-s.y),s.x*(1-s.y),(1-s.x)*s.y,s.x*s.y);
+        vec4 weights=vec4((1.0-s.x)*(1.0-s.y),s.x*(1.0-s.y),(1.0-s.x)*s.y,s.x*s.y);
         weights*=vec4(1.0-amount,1.0+amount,1.0+amount,1.0-amount);
         return (a*weights.x+b*weights.y+c*weights.z+d*weights.w)/max(dot(weights,vec4(1)),0.000001);
     }

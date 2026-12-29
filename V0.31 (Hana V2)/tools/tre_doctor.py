@@ -1,4 +1,4 @@
-"""Standalone host and project diagnostics. Never imports TRE or game code."""
+"""Standalone host and project diagnostics. Static by default. --archive and --runtime load the selected trusted module. Only --smoke runs game code."""
 import argparse
 import ast
 import json
@@ -159,19 +159,98 @@ def scan(files,target,minor=None):
                 elif match!=cleaned or "\\" in ref:warn(f"exact asset spelling: {ref} -> {match}")
     return sorted(set(found))
 
+
+def inspect_project(root,target,result,server):
+    files={x.relative_to(root).as_posix():x for x in root.rglob("*")
+           if x.is_file() and not x.is_symlink() and not {".git",".venv","__pycache__"}.intersection(x.relative_to(root).parts)}
+    result["warnings"]+=scan(files,target)
+    deps=set()
+    for name,path in files.items():
+        if path.suffix!=".py" or path.stat().st_size>2**20:
+            continue
+        try:
+            tree=ast.parse(path.read_bytes(),name)
+        except (SyntaxError,ValueError,RecursionError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node,ast.Import):
+                deps.update(alias.name.split(".")[0] for alias in node.names)
+            if isinstance(node,ast.ImportFrom) and node.module and not node.level:
+                deps.add(node.module.split(".")[0])
+    result["scripts"]=sorted(n for n in files if n.endswith(".py"))
+    result["imports"]=sorted(deps)
+    result["files"]=len(files)
+    if server and "tre" in deps:
+        result["warnings"].append("Server imports tre. Check whether this deployment requires a graphical runtime.")
+
+
+def diagnose(args):
+    import tempfile
+    import subprocess
+    if args.server:
+        result={"profile":"server","python":platform.python_version(),"warnings":[],"issues":[]}
+    else:
+        result=host(args.engine)
+        result["profile"]="client"
+    if args.project:
+        root=args.project.resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError("Select a project directory")
+        inspect_project(root,args.target,result,args.server)
+    if args.runtime or args.archive:
+        tools=Path(__file__).resolve().parent
+        sys.path.insert(0,str(tools))
+        from run_project import load_engine
+        module=load_engine(args.engine.resolve(strict=True))
+        result["module"]=str(module.__file__)
+        result["version"]=module.__version__
+        if args.runtime:
+            module.start(96,64,"TRE runtime check")
+            try:
+                result["runtime"]={"gpu":module.gpuName(),"capabilities":module.capabilities(),
+                                   "resolution":module.resolution()}
+                module.flip()
+            finally:
+                module.quit()
+        if args.archive:
+            archive=args.archive.resolve(strict=True)
+            with module.openProject(archive) as project:
+                root=Path(project.root)
+                result["entry"]=Path(project.entry).relative_to(root).as_posix()
+                inspect_project(root,args.target,result,args.server)
+            if args.smoke:
+                with tempfile.TemporaryDirectory() as tmp:
+                    cmd=[sys.executable,"-ISB",str(tools/"run_project.py"),"--engine",
+                         str(args.engine.resolve()),str(archive),"--smoke"]
+                    test=subprocess.run(cmd,cwd=tmp,timeout=30,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+                result["smoke"]={"returnCode":test.returncode,"output":test.stdout[-4096:].decode(errors="replace")}
+                if test.returncode:
+                    result["issues"].append("Packaged smoke test failed")
+    return result
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--engine",type=Path)
-    p.add_argument("--project",type=Path)
+    choice=p.add_mutually_exclusive_group()
+    choice.add_argument("--project",type=Path)
+    choice.add_argument("--archive",type=Path,help="Inspect a .tre without executing its entry")
+    p.add_argument("--runtime",action="store_true",help="Open a small graphics window to inspect the effective profile")
+    p.add_argument("--server",action="store_true",help="Skip desktop graphics and media checks for a server")
+    p.add_argument("--smoke",action="store_true",help="Run the trusted archive entry with --smoke and a 30 s timeout")
     p.add_argument("--target",choices=("linux","windows","android"),default="windows" if os.name=="nt" else "linux")
     p.add_argument("--strict",action="store_true")
     args=p.parse_args()
-    result=host(args.engine)
-    if args.project:
-        root=args.project.resolve(strict=True)
-        if not root.is_dir():p.error("Select a project directory")
-        files={x.relative_to(root).as_posix():x for x in root.rglob("*")
-               if x.is_file() and not x.is_symlink() and not {".git",".venv","__pycache__"}.intersection(x.relative_to(root).parts)}
-        result["warnings"]+=scan(files,args.target)
-    print(json.dumps(result,indent=2))
+    if (args.runtime or args.archive) and not args.engine:
+        p.error("Select a trusted --engine directory with its SHA256SUMS")
+    if args.smoke and not args.archive:
+        p.error("--smoke requires --archive")
+    if args.runtime and args.server:
+        p.error("Use --server separately from --runtime")
+    import subprocess
+    try:
+        result=diagnose(args)
+    except (OSError,ValueError,RuntimeError,ImportError,subprocess.TimeoutExpired) as exc:
+        result={"issues":[str(exc)],"warnings":[]}
+    print(json.dumps(result,indent=2,default=str))
     sys.exit(int(bool(result["issues"] or (args.strict and result["warnings"]))))

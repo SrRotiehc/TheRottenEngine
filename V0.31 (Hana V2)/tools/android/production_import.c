@@ -11,7 +11,7 @@ int main(int argc,char** argv){
  if(!path||!dir||PyList_Insert(path,0,dir)<0){PyErr_Print();return 3;}Py_DECREF(dir);
  const char* code=
  "import tre\n"
- "assert tre.__version__ == '0.30'\n"
+ "assert tre.__version__ == '0.31'\n"
  "assert all(callable(getattr(tre,key)) for key in ('start','loadModel','loadHud','loadText3D','renderVolume','createRenderTarget','raycast'))\n"
  "assert isinstance(tre.setGPU(), list)\n"
  "try:\n"
