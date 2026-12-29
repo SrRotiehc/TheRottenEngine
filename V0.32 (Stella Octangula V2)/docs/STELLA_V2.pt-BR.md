@@ -123,6 +123,13 @@ Com 60 quadros reais por segundo, 2× tem como alvo 120 apresentações. Em uma 
 | `pyramid` | Busca em três escalas, refina os vetores e verifica a concordância entre os dois sentidos. | Movimento rápido e objetos que percorrem mais de um bloco. Gasta mais tempo de GPU e ainda pode errar com transparência, padrões repetidos e oclusões. |
 | `cascade` | Usa as três escalas de `pyramid` e faz uma quarta passagem para selecionar duas trajetórias por bloco de 6 × 6, incluindo diagonais. | Objetos rápidos com fundo parado e vários quadros extras. Compare com `flow` e `pyramid` na sua cena. |
 
+Para experimentar o modo com quatro passagens em uma tela de 144 Hz, use esta configuração se a cena mantiver 72 FPS reais com folga.
+
+```python
+be.setFPS(72)
+be.setFrameInterpolation(True, mode="cascade", multiplier=2)
+```
+
 O `cascade` examina 16 blocos vizinhos por bloco de saída. Ele dá preferência a trajetórias que passam perto do centro e cuja estimativa de volta concorda com a de ida. Os quadros extras reutilizam essa seleção. Quando os dois quadros mostram o mesmo fundo em um pixel, a TRE testa se um objeto passou por ele naquele instante. Para preencher o intervalo, exige movimento compatível nos dois extremos e cores semelhantes no objeto. Duas trajetórias podem ser insuficientes em cruzamentos complexos. A etapa adicional também tem custo e não garante ganho em toda GPU. É um algoritmo de fluxo óptico em GLSL, sem rede neural.
 
 `multiplier=2` gera um quadro em 1/2 do intervalo. `3` gera dois, em 1/3 e 2/3. `4` gera três, em 1/4, 1/2 e 3/4. O campo de movimento é calculado uma vez por par real e também pode ser usado pelo upscaling temporal. Os quadros gerados nunca alimentam o histórico. A primeira imagem, mudanças de resolução e cortes precisam de uma nova referência. Em um teletransporte, chame uma vez `be.setFrameInterpolation(True, mode="flow", multiplier=2, cut=True)`. Para desligar, use `be.setFrameInterpolation(False)`.
@@ -159,7 +166,7 @@ python tools/benchmark_framegen.py --gpu discrete --size 1280 720 --fps 60 --mul
 
 Compare `realFPS` e `presentFPS` com o modo `off`. Para 120 apresentações/s, os percentis 10 e 90 de `swapIntervalMs` devem ficar próximos de 8,33 ms. Se a taxa real cair ou `skipped` subir, experimente `flow`, reduza o multiplicador ou diminua a resolução interna com `setResolution` e upscaling. Aumentar o multiplicador exige mais trabalho.
 
-Para avaliar a margem em uma tela de 144 Hz, compare 72 reais com o limite desligado. Para 200 Hz, experimente 100 reais se houver folga. Use a mesma resolução interna em cada comparação.
+Para avaliar a margem em uma tela de 144 Hz, faça uma rodada com limite de 72 FPS reais e outra sem limite. Para 200 Hz, experimente 100 reais se houver folga. Use a mesma resolução interna em cada comparação.
 
 ```sh
 python tools/benchmark_framegen.py --gpu discrete --size 1920 1080 --fps 72 --modes flow pyramid cascade --output teste-72.json

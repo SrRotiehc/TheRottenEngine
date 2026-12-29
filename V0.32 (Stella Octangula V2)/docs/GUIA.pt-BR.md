@@ -383,4 +383,4 @@ Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.p
 | Colisão não ocorre | Confira `hasPhysics()`, as camadas e as máscaras dos dois corpos. Um modelo visual sem corpo não entra no raycast. |
 | O jogo abre localmente e falha ao distribuir | Na pasta da V0.32, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
 
-[Referência das 546 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
+[Referência das 547 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
