@@ -1,0 +1,53 @@
+name: Hana V2 validation
+on:
+  push:
+    branches: [dev/v0.31]
+    paths: ['V0.31 (Hana V2)/**', '.github/workflows/hana-v2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hana-v2-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: V0.31 (Hana V2)
+    shell: bash
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build native module
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libgl-dev zlib1g-dev libassimp-dev libturbojpeg0-dev libwebp-dev libgl1-mesa-dri xvfb xauth
+          python -m pip install nanobind==3.1.0
+          cmake -S . -B build -DTRE_PYTHON_TARGET=3.12 -Dnanobind_DIR="$(python -m nanobind --cmake_dir)" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 3
+      - uses: actions/upload-artifact@v6
+        with:
+          name: hana-v2-linux
+          path: V0.31 (Hana V2)/build/tre*.so
+          if-no-files-found: error
+      - name: Run contracts and benchmarks
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          SDL_AUDIODRIVER: dummy
+        run: |
+          export PYTHONPATH="$PWD/build:$PWD/tests"
+          xvfb-run -a python -B -c 'import tre,raycast_batch,ray_global; raycast_batch.verify(tre); ray_global.verify(tre)'
+          if test -f tests/hana_v2.py; then xvfb-run -a python -B tests/hana_v2.py; fi
+          if test -f tools/benchmark_v2.py; then xvfb-run -a python -B tools/benchmark_v2.py --output report.json; fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: performance-${{ github.sha }}
+          path: V0.31 (Hana V2)/report.json
+          if-no-files-found: ignore
