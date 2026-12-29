@@ -1,6 +1,6 @@
 # Hana V2 · Medições e limites
 
-[Como reproduzir](HANA_V2.pt-BR.md#reprodução-das-medições) · [Validação do código nativo](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52466039096) · [Compilações de desktop](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52465437381) · [Android](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52465437373)
+[Como reproduzir](HANA_V2.pt-BR.md#reprodução-das-medições) · [Validação do código nativo](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52587298859) · [Compilações de desktop](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52586543370) · [Android](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52586543256)
 
 Linux x86_64, CPython 3.12.16, SDL offscreen, Mesa llvmpipe com LLVM 19.1.7 e quatro threads de rasterização. A referência é a V0.30 da revisão `3825dbbf`. Os testes de física e RT usaram builds intermediárias da V0.31 com as respectivas mudanças. A primeira comparação de apresentação usa `33e98bf5`. A seção de movimento local usa `d609c1fb` com a ferramenta de medição de `29d067d8`. As medições locais usam a biblioteca de desenvolvimento na V0.31 e a portátil na V0.30. Contenção de CPU e bibliotecas podem alterar tempos. Nenhum número abaixo prevê FPS de uma RTX, atraso físico da tela ou fluidez em um celular.
 
@@ -16,6 +16,20 @@ Cada amostra inclui 512 raios verticais alternando acerto e erro. Cada resposta 
 | 4.096 caixas, edição estática | 0,705 | 0,196 |
 
 A suíte nativa também confronta 90 mil consultas com a busca de referência. Os ganhos acima são locais às consultas. A parcela de um jogo gasta em física depende da cena.
+
+### Colisão por malha
+
+Na [revisão ec447f3b](https://github.com/SrRotiehc/TheRottenEngine/commit/ec447f3bd9d90c4b8abb4363293a9752be582064), o teste nativo comparou os resultados de raios e de contato de esferas com uma grade inclinada, girada e transladada. A grade tinha 21.846 triângulos e um espaço vazio a cada três células. As 16.384 posições coincidiram com a referência. O [teste em Python](../tests/mesh_collision.py) cobre abertura, objetos caindo, OBJ importado, sensores, contato simultâneo com chão e parede, troca de geometria e consultas antes de renderizar.
+
+Medição local com o módulo portátil Linux x86_64. Para cada tamanho, criei uma superfície inclinada com `setMesh`, deixei vazias as células em que `(x + z) % 3 == 0` e disparei lotes de 512 raios verticais. A tabela mostra uma criação de colisor e a mediana de 25 chamadas de `raycastBatch` após cinco aquecimentos. Os vértices já estavam na CPU. Criar um colisor para geometria residente apenas na GPU pode exigir também uma leitura inicial.
+
+| Triângulos | Criação de `mesh` (ms) | Lote em `mesh` (ms) | Lote em `box` (ms) | Acertos em `mesh` |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.366 | 0,225 | 0,170 | 0,117 | 341 |
+| 21.846 | 4,329 | 0,191 | 0,114 | 338 |
+| 87.380 | 19,574 | 0,224 | 0,116 | 339 |
+
+A caixa registrou os 512 raios em todos os tamanhos, inclusive nos espaços vazios. A malha preservou as aberturas e as alturas da superfície dentro da tolerância de 0,00001 unidade. O custo de construção cresce com o número de faces. Para cenários estáticos, crie o colisor ao carregar o modelo e reutilize-o. Os números não medem a colisão entre duas malhas detalhadas.
 
 ## Upscaling e interpolação
 
