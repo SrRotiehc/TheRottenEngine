@@ -147,7 +147,7 @@ The native solver tests cover capsule contacts, rays, cones, masks, steps and ce
 ## Roadmap experimental Web and optional future proofs
 
 - Guarded WebGL2 native C++ build and local trusted directory/.tre exporter; actual Chromium image, 3D/HUD and keyboard tests passed for the M5 experimental subset.
-- Optional loopback authoritative networking, native scene editor proof, and offline documentation site source; intentionally not production services or IDE.
+- Optional loopback authoritative networking, native scene editor proof, and offline documentation site source; intentionally not production services or IDE. The standalone scene editor was subsequently removed from `main`.
 
 - Local muxMedia joins explicitly provided video and audio tracks, with fit/padding, verified output and safe atomic publication.
 - Optional Vulkan advanced feature probe and actual spatial scaling pixel proof; no ray-tracing/temporal/frame-generation support declared.

@@ -76,7 +76,7 @@ An overview of the current engine's capabilities, grouped by area. Experimental 
 
 - **Project archive (.tre):** package assets and scripts into one checksummed file; verify, inspect, preview and extract it with CLI or optional graphical viewer. Opening does not execute project code.
 - **Persistence:** atomic JSON/TXT saves, app-scoped storage, file management and non-identifying system diagnostics.
-- **Developer tooling:** Python type stubs, asset compatibility checks, structured error codes, local bug reports, benchmark utilities and editor history tools (not a full integrated editor/IDE).
+- **Developer tooling:** Python type stubs, asset compatibility checks, structured error codes, local bug reports and benchmark utilities.
 
 [More: .tre project archive](tools/PROJECT_FORMAT.md)
 

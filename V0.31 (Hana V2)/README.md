@@ -1646,10 +1646,8 @@ remains the default for image export. Ordinary raster scenes are unchanged.
 
 ## Optional future-version proofs
 
-[TRE-native scene inspector/editor](tools/SCENE_EDITOR.md) and the
-[documentation site draft](tools/site/README.md) remain separate experimental
-tools, not part of the supported core API. They were not expanded in this
-round.
+The [documentation site draft](tools/site/README.md) remains a separate
+experimental tool, not part of the supported core API.
 
 ## Optional portable Mesa driver (Windows)
 
