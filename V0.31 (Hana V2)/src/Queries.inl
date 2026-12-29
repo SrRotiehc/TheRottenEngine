@@ -1,5 +1,6 @@
 // Directions are normalized once by the caller. A ray starting inside hits at zero.
 double rayHit(const Shape& s,Vec origin,Vec dir,double limit){
+    if(s.body->mesh)return meshRay(s,origin,dir,limit);
     Vec o=origin-s.center;
     if(!s.body->sphere && !s.body->capsule){
         double lo=0,hi=limit;
@@ -39,11 +40,17 @@ double rayHit(const Shape& s,Vec origin,Vec dir,double limit){
 
 // GJK intersection with an analytic support mapping for the finite cone.
 // Its angle is the half-angle in degrees, distance is the axial length.
-bool coneHit(const Shape& shape,Vec tip,Vec dir,double angle,double distance){
+static bool conePrimitive(const Shape& shape,Vec tip,Vec dir,double angle,double distance,const Triangle* triangle){
     double r=std::tan(angle*3.14159265358979323846/180.)*distance;
     auto support=[&](Vec n){
         Vec q=shape.center-tip;
-        if(shape.body->sphere || shape.body->capsule){
+        if(triangle){
+            q=(*triangle)[0]-tip;
+            for(int i=1;i<3;++i){
+                auto p=(*triangle)[i]-tip;
+                if(dot(n,p)>dot(n,q))q=p;
+            }
+        }else if(shape.body->sphere || shape.body->capsule){
             Vec h=spine(shape);
             q=q+h*(dot(n,h)<0?-1.:1.)+n*(radiusOf(shape)/length(n));
         } else for(int i=0;i<3;i++)
@@ -93,4 +100,14 @@ bool coneHit(const Shape& shape,Vec tip,Vec dir,double angle,double distance){
         }
     }
     return false;
+}
+
+bool coneHit(const Shape& shape,Vec tip,Vec dir,double angle,double distance){
+    if(!shape.body->mesh)return conePrimitive(shape,tip,dir,angle,distance,nullptr);
+    const double radius=std::tan(angle*3.14159265358979323846/180.)*distance;
+    Vec half=dir*(distance*.5),extent;
+    for(int i=0;i<3;++i)extent[i]=std::abs(half[i])+radius;
+    return visitTriangles(shape,tip+half,extent,[&](const Triangle& t){
+        return conePrimitive(shape,tip,dir,angle,distance,&t);
+    });
 }

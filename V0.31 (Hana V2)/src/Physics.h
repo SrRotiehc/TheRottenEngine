@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <memory>
 #include <cstddef>
 #include <vector>
 #include <utility>
@@ -18,6 +19,10 @@ struct Bounds {
     Vec center{}, size{1,1,1};
     static Bounds fromVertices(const float* vertices, std::size_t count, std::size_t stride);
 };
+struct TriangleMesh;
+using MeshCollider=std::shared_ptr<const TriangleMesh>;
+MeshCollider buildCollider(const std::vector<float>& vertices,std::size_t stride,
+                           const std::vector<std::uint32_t>& indices);
 enum class Type { Dynamic, Static, Kinematic };
 struct Body {
     Transform& transform;
@@ -26,6 +31,8 @@ struct Body {
     std::uint64_t queryOrder=0;
     void (*follow)(void*)=nullptr; // Update a dependent pose from queryOwner after integration.
     Bounds local;
+    MeshCollider mesh;
+    void useMesh(MeshCollider geometry,bool allowEmpty=false);
     const Type type;
     bool sphere, gravity, sensor, collision=true, planar=false;
     double inverseMass, friction, restitution;

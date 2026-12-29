@@ -50,11 +50,16 @@ void replaceModelMesh(Model& model,Model& source,bool keepMaterial){
         bounds={{},{d,d,d}};
     }
     std::optional<phys::Bounds> collider;
+    phys::MeshCollider meshCollider;
     if(model.body && !model.body->controller && (model.autoCollider || model.autoSize || model.autoCenter)){
         phys::Body probe=*model.body;
         if(model.autoCollider)probe.sphere=!source.player && source.sphereMesh;
         if(model.autoSize)probe.local.size=bounds.size;
         if(model.autoCenter)probe.local.center=bounds.center;
+        if(probe.mesh){
+            meshCollider=source.collisionGeometry();
+            probe.useMesh(meshCollider);
+        }
         (void)phys::Shape(probe);
         collider=probe.local;
     }
@@ -80,6 +85,7 @@ void replaceModelMesh(Model& model,Model& source,bool keepMaterial){
     model.sphereMesh=!source.player && source.sphereMesh;
     if(collider){
         model.poseChanged(); model.body->local=*collider;
+        if(meshCollider)model.body->mesh=std::move(meshCollider);
         if(model.autoCollider)model.body->sphere=model.sphereMesh;
     }
 }

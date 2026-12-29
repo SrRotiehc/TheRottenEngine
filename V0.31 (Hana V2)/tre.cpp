@@ -278,7 +278,10 @@ namespace anim = blue::anim;
 // retaining textures or buffers in the shadow cache.
 std::uint64_t nextRevision=0;
 struct Mesh{
-    // Only meshes actually traced retain a local-space CPU copy.
+    // Ordinary models keep no CPU mesh. Identical static clones share the
+    // collider until the last participating body releases it.
+    std::weak_ptr<const phys::TriangleMesh> collisionSource;
+    std::uint64_t collisionRevision=0;
     std::shared_ptr<const blue::MeshData> raySource;
     std::uint64_t rayRevision=0;
     std::uint64_t revision=0;
@@ -2244,6 +2247,29 @@ public:
         const auto& v=player->source().vertices;
         return phys::Bounds::fromVertices(v.data(),v.size()/VERTEX_FLOATS,VERTEX_FLOATS);
     }
+    phys::MeshCollider collisionGeometry() const {
+        auto build=[](const blue::MeshData& source){
+            return phys::buildCollider(source.vertices,VERTEX_FLOATS,source.indices);
+        };
+        // Include edits that have not been submitted to the GPU yet. A rig
+        // uses its base geometry, independent of visibility or skinning mode.
+        if(player)return build(player->source());
+        auto& gpu=*data.mesh;
+        if(gpu.collisionRevision==gpu.revision){
+            if(auto cached=gpu.collisionSource.lock())return cached;
+        }
+        requireGL();
+        struct ReadBinding {
+            GLint old=0;
+            ReadBinding(){glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);}
+            ~ReadBinding(){gl.BindBuffer(GL_COPY_READ_BUFFER,GLuint(old));}
+        } guard;
+        auto geometry=gpu.raySource && gpu.rayRevision==gpu.revision?
+            build(*gpu.raySource):build(readGeometry(gpu));
+        gpu.collisionSource=geometry;
+        gpu.collisionRevision=gpu.revision;
+        return geometry;
+    }
     void meshEdited() {
         // resetMesh() can also be a no-op while a culled pose is pending.
         if (data.skin && data.skin->pending) player->upload=true;
@@ -2251,6 +2277,12 @@ public:
         cpuOnly=false;
         if (!body || body->controller) return;
         poseChanged();
+        if(body->mesh){
+            // During a sequence of edits all faces may temporarily collapse.
+            // An empty surface must stop colliding, not preserve the old mesh.
+            body->useMesh(collisionGeometry(),true);
+            return;
+        }
         if (autoCollider) body->sphere=sphereMesh;
         if (!autoSize && !autoCenter) return;
         auto box=bounds();
@@ -2357,8 +2389,10 @@ public:
         else if (kind=="static") type=phys::Type::Static;
         else if (kind=="kinematic") type=phys::Type::Kinematic;
         else throw py::value_error("TRE model.addPhysics() accepts dynamic, static or kinematic for body.");
-        if (collider!="auto" && collider!="box" && collider!="sphere" && collider!="capsule")
-            throw py::value_error("TRE model.addPhysics() accepts auto, box, capsule or sphere for collider.");
+        if (collider!="auto" && collider!="box" && collider!="sphere" && collider!="capsule" && collider!="mesh")
+            throw py::value_error("TRE model.addPhysics() accepts auto, box, capsule, sphere or mesh for collider.");
+        if(collider=="mesh" && (size || offset))
+            throw py::value_error("TRE collider='mesh' uses model geometry. Transform the model instead of passing size or offset.");
         auto bounds=this->bounds();
         if (size) {
             for (double x:*size) if (!(x>0)) throw py::value_error("Collider dimensions must be positive");
@@ -2368,6 +2402,7 @@ public:
         bool sphere=collider=="sphere" || (collider=="auto" && sphereMesh);
         auto next=std::make_unique<phys::Body>(data,bounds,type,sphere,mass,gravity,friction,restitution,sensor);
         next->capsule=collider=="capsule";
+        if(collider=="mesh")next->useMesh(collisionGeometry());
         next->queryOwner=this;next->queryOrder=queryOrder;
         (void)phys::Shape(*next);
         physicsWorld.manageQueries();

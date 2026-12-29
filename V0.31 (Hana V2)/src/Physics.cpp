@@ -31,6 +31,8 @@ Vec accelerationOf(const Body& b,const Vec& gravity) {
 struct Contact {
     Vec normal{}; // from a to b
     double depth=0;
+    Vec point{}; // World-space witness for a triangle contact.
+    double surfaceTop=0;
 };
 bool overlaps(const Shape& a,const Shape& b) {
     for (int i=0;i<3;++i)
@@ -94,10 +96,14 @@ bool sphereBox(const Shape& a,const Shape& b,Contact& c) {
     return true;
 }
 #include "Collision.inl"
-bool contact(const Shape& a,const Shape& b,Contact& c,bool query=false) {
+} // namespace
+#include "MeshCollision.inl"
+namespace {
+bool contact(const Shape& a,const Shape& b,Contact& c,bool query=false,bool any=false,const Vec* down=nullptr) {
     if(query ? !(a.body->mask & b.body->layer) : !allowed(*a.body,*b.body))return false;
     ++collisionChecks;
     if (!overlaps(a,b)) return false;
+    if(a.body->mesh || b.body->mesh)return meshContact(a,b,c,any,down);
     if(a.body->capsule || b.body->capsule){
         if((a.body->capsule||a.body->sphere)&&(b.body->capsule||b.body->sphere))return rounded(a,b,c);
         if(a.body->capsule)return capsuleBox(a,b,c);
@@ -233,7 +239,10 @@ bool resolve(Shape& a,Shape& b,const Contact& c) {
     } else if (y.sphere) {
         rb=n*(-b.extent[0]);
         ra=(b.center-a.center)+rb;
-    } else {
+    } else if(x.mesh || y.mesh){
+        ra=c.point-a.center;
+        rb=c.point-b.center;
+    }else{
         if ((y.type==Type::Static || y.frozen) && supportFace(a,b,n)) return true;
         if ((x.type==Type::Static || x.frozen) && supportFace(b,a,n*(-1))) return true;
         Vec pa=boxPoint(a,b,n), pb=boxPoint(b,a,n*(-1));
@@ -424,7 +433,7 @@ Shape::Shape(Body& b):body(&b),center(checked(b.transform.pos)),extent{} {
 bool Body::touches(Body& other,bool query) {
     if (&other==this || !collision || !other.collision) return false;
     Contact c;
-    return contact(Shape(*this),Shape(other),c,query);
+    return contact(Shape(*this),Shape(other),c,query,true);
 }
 void World::attach(Body& b) {
     b.slot=bodies.size();
@@ -599,7 +608,7 @@ bool World::grounded(Body& b) const {
     for (Body* p:bodies) {
         if (p==&b || !p->collision || p->sensor) continue;
         Contact c;
-        if (contact(a,Shape(*p),c) && dot(c.normal,down)>=b.slopeCos && dot(b.solverVelocity()-p->solverVelocity(),c.normal)>=-eps)
+        if (contact(a,Shape(*p),c,false,true,&down) && dot(c.normal,down)>=b.slopeCos && dot(b.solverVelocity()-p->solverVelocity(),c.normal)>=-eps)
             return true;
     }
     return false;
@@ -628,7 +637,7 @@ bool World::tryStep(Body& b,Vec motion,double height) {
         Shape target=shapeOf(*other);
         Contact c;
         if(!contact(probe,target,c)||c.depth<=eps||-c.normal[1]>=b.slopeCos)continue;
-        double h=target.center[1]+target.extent[1]-probe.center[1]+probe.extent[1];
+        double h=(other->mesh?c.surfaceTop:target.center[1]+target.extent[1])-probe.center[1]+probe.extent[1];
         if(h>height+eps)return false;
         rise=std::max(rise,h);
     }
