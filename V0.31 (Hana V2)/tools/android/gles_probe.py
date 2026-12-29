@@ -2,7 +2,7 @@
 
 Usage:
   EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 python tools/android/gles_probe.py
-  python tools/android/gles_probe.py "/path/to/V0.30 (Hana)"
+  python tools/android/gles_probe.py "/path/to/V0.31 (Hana V2)"
 
 No source files are changed. We compile/link only translated built-ins with
 TRE_GLES_PROFILE=gles30 or gles32 on an actual GLES context. Passing only

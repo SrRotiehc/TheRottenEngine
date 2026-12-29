@@ -42,6 +42,10 @@ jobs:
           SDL_AUDIODRIVER: dummy
         run: |
           export PYTHONPATH="$PWD/build:$PWD/tests:$PWD/tools:$PWD/tools/networking"
+          python -B tools/reference.py --engine build --check
+          python -B tools/stubs.py --engine build --check
+          xvfb-run -a python -B tests/upscaling.py
+          python -B tools/scene_editor.py --smoke
           g++ -std=c++17 -O2 -Isrc tests/physics_regressions.cpp src/Physics.cpp -o /tmp/physics
           /tmp/physics
           (cd tools/networking && python -B -m unittest test_host test_network test_playback && python -B test_physics_sync.py)

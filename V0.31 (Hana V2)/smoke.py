@@ -40,7 +40,7 @@ sys.path.insert(0, str(directory))
 import tre
 import tre as be
 
-assert tre is be and tre.__name__ == "tre" and tre.__version__ == "0.30"
+assert tre is be and tre.__name__ == "tre" and tre.__version__ == "0.31"
 assert all(cls.__module__ == "tre" for cls in
            (tre.Camera, tre.Model, tre.Hud, tre.Sound, tre.Playback, type(tre.setGPU())))
 assert "BlueEngine" not in sys.modules
@@ -53,7 +53,7 @@ if sys.platform == "win32":
     name = "tre.cp311-win_amd64.pyd" if sys.version_info[:2] == (3, 11) else "tre.pyd"
 assert module == directory / name, module
 print(sys.version, module, hashlib.sha256(module.read_bytes()).hexdigest())
-assert be._versions()["engine"] == "V0.30 (Hana)"
+assert be._versions()["engine"] == "V0.31 (Hana V2)"
 assert "_BlueEngine_loader" not in sys.modules
 assert "PIL" not in sys.modules and "numpy" not in sys.modules
 be.ver()

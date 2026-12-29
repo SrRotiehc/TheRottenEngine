@@ -1,12 +1,12 @@
-# TheRottenEngine V0.30 · Hana reference
+# TheRottenEngine V0.31 · Hana V2 reference
 
 [Getting started](README.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Frame timing](API.md#frame-and-coordinate-guide) · [Error codes](API.md#error-codes) · [Compatibility](tools/COMPATIBILITY.md)
 
-Find all **511 public functions and methods** below. Each name counts once across overloads. Search for a method name or choose the type of object you already have.
+Find all **540 public functions and methods** below. Each name counts once across overloads. Search for a method name or choose the type of object you already have.
 
 ## Objects
 
-[tre (200)](#tre) · [AppStorage (7)](#appstorage) · [AssetTask (2)](#assettask) · [Atlas (1)](#atlas) · [AudioInput (9)](#audioinput) · [Camera (35)](#camera) · [CameraInput (9)](#camerainput) · [Font (1)](#font) · [FrameRecorder (4)](#framerecorder) · [Hud (37)](#hud) · [HudGroup (3)](#hudgroup) · [LiquidSurface (7)](#liquidsurface) · [Model (103)](#model) · [ModelGroup (20)](#modelgroup) · [Particles (16)](#particles) · [Project (2)](#project) · [RandomStream (7)](#randomstream) · [RayScene (2)](#rayscene) · [RenderCamera (4)](#rendercamera) · [RenderTexture (5)](#rendertexture) · [Sound (2)](#sound) · [SpriteAnimation (8)](#spriteanimation) · [SpriteSheet (3)](#spritesheet) · [StaticInstances (2)](#staticinstances) · [SurfaceTransition (3)](#surfacetransition) · [Text (2)](#text) · [TextureSource (3)](#texturesource) · [Timer (1)](#timer) · [Video (13)](#video)
+[tre (217)](#tre) · [AppStorage (7)](#appstorage) · [AssetTask (2)](#assettask) · [Atlas (1)](#atlas) · [AudioInput (9)](#audioinput) · [Camera (35)](#camera) · [CameraInput (9)](#camerainput) · [Font (1)](#font) · [FrameRecorder (4)](#framerecorder) · [Hud (37)](#hud) · [HudGroup (3)](#hudgroup) · [InputMap (8)](#inputmap) · [LiquidSurface (7)](#liquidsurface) · [Model (103)](#model) · [ModelGroup (20)](#modelgroup) · [Particles (16)](#particles) · [Preload (4)](#preload) · [Project (2)](#project) · [RandomStream (7)](#randomstream) · [RayScene (2)](#rayscene) · [RenderCamera (4)](#rendercamera) · [RenderTexture (5)](#rendertexture) · [Sound (2)](#sound) · [SpriteAnimation (8)](#spriteanimation) · [SpriteSheet (3)](#spritesheet) · [StaticInstances (2)](#staticinstances) · [SurfaceTransition (3)](#surfacetransition) · [Text (2)](#text) · [TextureSource (3)](#texturesource) · [Timer (1)](#timer) · [Video (13)](#video)
 
 ## How to read the tables
 
@@ -24,14 +24,21 @@ Find all **511 public functions and methods** below. Each name counts once acros
 
 | Call | Returns | Behavior |
 | --- | --- | --- |
+| <a name="tre-actionaxis"></a>`tre.actionAxis(negative, positive)` | `float` | Return positive action strength minus negative strength, between −1 and 1. |
+| <a name="tre-actioncontext"></a>`tre.actionContext(name)` | `None` | Switch the global action map to a different group of bindings. |
+| <a name="tre-actiondown"></a>`tre.actionDown(name)` | `bool` | Test whether an input bound to this action is held. |
+| <a name="tre-actionpressed"></a>`tre.actionPressed(name)` | `bool` | Test the rising edge once per frame in the selected window. |
+| <a name="tre-actionreleased"></a>`tre.actionReleased(name)` | `bool` | Test the falling edge of the combined action. |
 | <a name="tre-androidmedia"></a>`tre.androidMedia(action='status', path=None)` | `str` | Request video from a local app-private file, photo via the system camera, stop video or poll status. A completed camera preview returns photo: followed by a JPEG path in saves. Requests are asynchronous. Desktop status returns unavailable. |
 | <a name="tre-appdirectory"></a>`tre.appDirectory(appId, kind='data', create=False)` | `str` | Resolve absolute app-only directory under TRE/appId/kind, optionally create it. Kinds data, cache, config, log, temp; lowercase portable app ID. |
-| <a name="tre-atlas"></a>`tre.atlas(image, columns, rows)` | `Atlas` | Load a uniform-grid sprite sheet. Use padding around tiles with linear filtering. |
+| <a name="tre-atlas"></a>`tre.atlas(image, columns, rows, *, padding=0)` | `Atlas` | Use a fixed grid. Set padding to the repeated edge width, in pixels per side, to exclude it from each sprite. |
 | <a name="tre-audioinputdevices"></a>`tre.audioInputDevices()` | `list[str]` | List local SDL audio-input names. Empty enumeration may still permit a system default. Does not record. |
+| <a name="tre-bindaction"></a>`tre.bindAction(name, keys, *, context=None)` | `None` | Bind an action to a key or list of keys, mouse buttons, controller inputs and touch regions. |
 | <a name="tre-bugreport"></a>`tre.bugReport(path=None, *, description='', error=None, includeErrorText=False)` | `dict` | Return a local JSON-compatible diagnostic snapshot; optional .json save. Raw exception text is opt-in; no automatic external submission, host name or environment collection. |
 | <a name="tre-cachestats"></a>`tre.cacheStats()` | `dict` | Read aggregate hits, misses, evictions and estimated cached payload bytes in `textureRAM`, `textureVRAM`, `meshRAM` and `sphereVRAM`. Keys include path, modification time and variant. |
 | <a name="tre-capabilities"></a>`tre.capabilities()` | `dict` | Return the requested and effective profile, real driver and GL report, GPU skinning state, desktop GPU tracing availability, shadow size, silent output state, Android media availability and startup retry details. Before start the graphics report is None. |
 | <a name="tre-captureframe"></a>`tre.captureFrame()` | `(w, h, RGBA bytes)` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
+| <a name="tre-changescene"></a>`tre.changeScene(name)` | `None` | Leave the current scene and run a registered factory. |
 | <a name="tre-clamp"></a>`tre.clamp(value, minimum, maximum)` | `float` | Restrict a number to the inclusive bounds. |
 | <a name="tre-clearcache"></a>`tre.clearCache()` | `None` | Drop cached resources and counters. Live objects retain references. Clear after editing external dependencies of a mesh. |
 | <a name="tre-closewindow"></a>`tre.closeWindow(window)` | `None` | Closes the given window ID. Closing the selected window selects another open one. Closing the last window shuts down the engine. |
@@ -68,7 +75,8 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-gpuname"></a>`tre.gpuName()` | `str` | Returns the active OpenGL renderer name after `start()`. Use this to verify which GPU or software renderer is drawing. |
 | <a name="tre-gradualadd"></a>`tre.gradualAdd(amount, speed)` | `callable` | Create once. Read `gain()` for progress from zero to the signed amount, at a positive speed in units per simulation second. Use `value += gain(increment=True)` to consume only the new portion. Pausing freezes it. After completion the total stays fixed and further increments are zero. |
 | <a name="tre-hudgroup"></a>`tre.hudGroup(items)` | `HudGroup` | Group HUD items without changing local positions. |
-| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=[0.0, 0.0], cut=False)` | `TextureSource` | Explicit GPU intermediate RGBA8 frame from two matching full RGBA8 texture sources and app-supplied global displacement in pixels (right/down positive). Premultiplied interpolation in existing numeric RGBA8 color space; t=0/1 endpoints (RGB at zero alpha becomes zero). cut=True copies current including after resolution changes, ignoring previous. Independent output, no automatic history, FPS multiplier or per-pixel occlusion inference. |
+| <a name="tre-inputmap"></a>`tre.inputMap(path=None, *, deadzone=0.18)` | `InputMap` | Build independent action bindings, optionally reading a saved JSON file. |
+| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=[0.0, 0.0], cut=False, mode='blend')` | `TextureSource` | Blend full RGBA8 frames using optional global displacement in source pixels (right/down positive). Guarded mode rejects inconsistent samples. A cut selects the new source. |
 | <a name="tre-isoffscreen"></a>`tre.isOffscreen()` | `bool` | Return true while explicit offscreen mode is active. |
 | <a name="tre-ispaused"></a>`tre.isPaused()` | `bool` | Read the pause flag. |
 | <a name="tre-issoundpaused"></a>`tre.isSoundPaused(sound)` | `bool` | Returns whether any matching playback is paused. |
@@ -83,6 +91,7 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-loadhud"></a>`tre.loadHud(image, pos=None, size=None, rotation=0.0, opacity=1.0, transparent=True, color=(255, 255, 255), points=None, thickness=None, pivot=None, smooth=None)` | `Hud` | Creates a HUD from an image path, live text or video, or a shape name. Choose `square`, `circle`, `ring`, `capsule`, `line` or `polygon`. A polygon needs three non-collinear points. An omitted size follows live content until explicitly set. Use `smooth=False` for pixel art. |
 | <a name="tre-loadlighting"></a>`tre.loadLighting(path='lighting.txt')` | `None` | Reloads raster lighting and shadow settings from a text file. The default path is `lighting.txt`. Reload between frames because it invalidates the light map. |
 | <a name="tre-loadmodel"></a>`tre.loadModel(obj='', texture='', pos=(0.0, 0.0, 0.0), scale=1.0, rotation=(0.0, 0.0, 0.0), transparent=None, color=(255, 255, 255), normalMap='', lit=True, castShadow=None, receiveShadow=True, smooth=None, *, radius=0.5, segments=48, rings=24, latitude=[-90.0, 90.0], longitude=[-180.0, 180.0], smoothNormals=True, inside=False)` | `Model` | Loads a mesh or built-in shape. Hana accepts the keyword-only geometry settings on `"sphere"`. Empty `obj` creates a plane. `texture` accepts an image path, text or video. With `transparent=None`, live sources enable transparency and other sources default to opaque. Use `normalMap` for surface detail and `smooth=False` for pixel art. |
+| <a name="tre-loadscene"></a>`tre.loadScene(name, factory=None)` | `None` | Optionally register a factory, then run the named scene. |
 | <a name="tre-loadsound"></a>`tre.loadSound(path)` | `Sound` | Decodes a mono or stereo WAV, AIFF, FLAC, MP3 or Ogg Vorbis file into memory. Audio works without an open window. |
 | <a name="tre-loadsphere"></a>`tre.loadSphere(texture='', pos=(0, 0, 0), radius=0.5, segments=48, rings=24, *, latitude=(-90, 90), longitude=(-180, 180), smoothNormals=True, inside=False, scale=1, rotation=(0, 0, 0), color=(255, 255, 255), transparent=None, lit=True)` | `Model` | Create configurable full or partial sphere geometry. Angles are degrees; inside reverses winding. |
 | <a name="tre-loadtext"></a>`tre.loadText(text, font)` | `Text` | Creates an editable, transparent `Text` source. Pass it to `tre.loadHud(text)` or `tre.loadModel(texture=text, lit=False)` after startup. |
@@ -107,10 +116,13 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-overlapbox"></a>`tre.overlapBox(position, size, mask=4294967295)` | `list[Model]` | List bodies in an axis-aligned box specified by center and full dimensions. The mask selects candidate layers as in raycast. |
 | <a name="tre-overlapcone"></a>`tre.overlapCone(position, direction, angle, distance, mask=4294967295)` | `list[Model]` | List bodies intersecting a finite cone. Supply the half-angle in degrees between 0 and 90 and axial length. |
 | <a name="tre-overlapsphere"></a>`tre.overlapSphere(position, radius, mask=4294967295)` | `list[Model]` | List bodies touching a sphere. The mask selects candidate layers independently of their contact masks. |
+| <a name="tre-own"></a>`tre.own(resource, cleanup=None, *, persistent=False)` | `resource` | Register an object and its optional zero-argument cleanup for reverse-order release on scene exit or shutdown. |
 | <a name="tre-packproject"></a>`tre.packProject(source, destination, entry='main.py', *, overwrite=False)` | `str` | Pack regular files from a selected project directory into one deterministic .tre ZIP-based archive with versioned manifest and per-file SHA-256, atomic output; returns absolute path. Reject links, invalid paths, excessive sizes and name collisions. Android requires kernel/filesystem RENAME_NOREPLACE for no-overwrite output; explicit error on older kernels. Browser uses synchronous single-thread virtual FS publication; synchronize the save mount for durability. |
 | <a name="tre-pause"></a>`tre.pause(on=True)` | `None` | Pause physics, animation clocks, particles, timers and group rules. Input, drawing and real-time UI remain available. |
 | <a name="tre-pausesound"></a>`tre.pauseSound(sound)` | `None` | Pauses matching playbacks and keeps their positions. |
 | <a name="tre-playsound"></a>`tre.playSound(sound, volume=1.0, loop=False, *, source=None, minDistance=1.0, maxDistance=50.0)` | `Playback` | Plays ordinary stereo with `source=None`. Supply a model or world XYZ point for camera-relative panning and linear attenuation from full level at `minDistance` to silence at `maxDistance`. The mixer has 64 slots including paused copies. |
+| <a name="tre-preload"></a>`tre.preload(source, *, perFrame=2, persistent=False)` | `Preload` | Load a directory, JSON manifest or list of assets with at most four pending workers. Process up to perFrame completions at each flip. |
+| <a name="tre-profilerreport"></a>`tre.profilerReport(path=None)` | `dict` | Copy frame history including window counters, GPU path, percentiles and cache statistics. Optionally save to JSON. |
 | <a name="tre-projectinfo"></a>`tre.projectInfo(path)` | `dict` | Verify archive structure, manifest and all file digests and return manifest dict. Does not execute project code. |
 | <a name="tre-quit"></a>`tre.quit()` | `None` | Closes all windows, stops media and audio, releases graphics resources and detaches physics bodies. In Hana, scene cleanup errors propagate after teardown. Call `start()` to begin another session. |
 | <a name="tre-rawdeltatime"></a>`tre.rawDeltaTime()` | `float` | Read the unscaled frame interval in seconds, capped at 0.1. |
@@ -118,9 +130,10 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-raycast2d"></a>`tre.raycast2D(origin, direction, distance, mask=4294967295)` | `(Hud, distance, point) or None` | Find nearest HUD collider using exact circle/oriented-box intersection. Return (Hud,distance,point) or None, normalized direction and pixel coordinates; sensors included, layer query mask. |
 | <a name="tre-raycastbatch"></a>`tre.raycastBatch(rays, mask=4294967295)` | `list[hit or None]` | Up to 65,536 ordered ray specs (origin,direction,distance) or (origin,direction,distance,mask), validate whole input before querying. One world/BVH refresh, identical nearest-hit Model/distance/position or None per ray. Per-ray mask overrides default. |
 | <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=None, ambient=None, background=[0.0, 0.0, 0.0], shadows=None, backend='cpu')` | `(w, h, RGBA bytes)` | Inherit [scene lights](docs/REALTIME.md#shared-lighting) by default. Trace static untextured models with opacity, shadow transmission and reflections. Returns (width, height, top-down RGBA bytes). CPU supports 1/4/9/16 samples and 0–3 bounces. Desktop backends `gpu` (OpenGL), `vulkan`, `rtx` and `auto` use one sample and 0–2 bounces. See [limits and backend selection](docs/REALTIME.md). |
-| <a name="tre-raytracinginfo"></a>`tre.rayTracingInfo()` | `dict` | Return enabled, backend, device, fallback reason, ray width and height for the last global batch, plus cumulative geometryUpdates (model spans), dispatches and cacheHits. Read after flip or renderScene. Disabling resets the counters. |
+| <a name="tre-raytracinginfo"></a>`tre.rayTracingInfo()` | `dict` | Read the last backend, mode, size and fallback reason with zero-based model index. Includes geometryBuilds, refits, meshBuilds, materialUpdates, materialUploads, waitMs, readbackMs, uploadMs, transferBytes, dispatches and cacheHits. |
 | <a name="tre-rebaseorigin"></a>`tre.rebaseOrigin(offset)` | `None` | Subtract a shared offset from models, cameras, 3D particles and static batches. Shift application-owned coordinates separately. |
 | <a name="tre-recordvideo"></a>`tre.recordVideo(destination, fps=30, *, maxSeconds=30, maxFrames=1800, maxBytes=536870912, overwrite=False, timeout=120)` | `FrameRecorder` | Create a bounded silent MP4/WebM FrameRecorder using installed FFmpeg/FFprobe. Caller controls when frames are captured; not a desktop recorder. |
+| <a name="tre-registerscene"></a>`tre.registerScene(name, factory)` | `None` | Register a factory by name without entering the scene. |
 | <a name="tre-remap"></a>`tre.remap(value, inputMin, inputMax, outputMin, outputMax)` | `float` | Linearly map between ranges; allows extrapolation. |
 | <a name="tre-renderhuds"></a>`tre.renderHuds(items)` | `None` | Draws a sequence of HUD items in the supplied order, grouping compatible items into batches. |
 | <a name="tre-renderscene"></a>`tre.renderScene()` | `None` | Flushes pending 3D and HUD draws without presenting the frame. Call it before reading pixels with OpenGL. |
@@ -140,7 +153,7 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-setcontrollersensor"></a>`tre.setControllerSensor(id, type, enabled)` | `None` | Explicitly enable/disable a supported controller sensor. |
 | <a name="tre-setdynamicresolution"></a>`tre.setDynamicResolution(on, targetFPS=60, minScale=0.5, maxScale=1.0)` | `None` | Adjust internal dimensions every 24 valid timing samples. Range 0.1–1.0 of the drawable dimensions. Smooths the larger of GPU time and host render time, excluding the final buffer swap and FPS cap. Disable to restore the previous resolution when no presentation option still needs a target. A successful manual setResolution call disables dynamic adjustment for that window, including when enabled by a compatibility profile. |
 | <a name="tre-setfps"></a>`tre.setFPS(fps=None)` | `None` | Uses vertical sync when omitted or set to `None`. Pass `0` for uncapped rendering or a positive number for a frame rate limit. |
-| <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=[0.0, 0.0], cut=False)` | `None` | Present an intermediate blend between consecutive completed frames, with optional global pixel motion in framebuffer coordinates (right/up positive). No extra simulation tick. Reset history with cut=True. A displayed window is required. Applies to the HUD as well. |
+| <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=[0.0, 0.0], cut=False, mode='blend')` | `None` | Present one additional intermediate frame per valid pair. Motion is global in framebuffer pixels (right/up positive). Guarded mode rejects abrupt camera changes. For teleports use cut=True. No extra simulation tick. |
 | <a name="tre-setgpu"></a>`tre.setGPU(index=None, path=None)` | `list` | In Hana, `"mesa"` requests software rendering. On Windows provide a trusted absolute DLL path. Before `start()`, use `"discrete"` to prefer a detected discrete GPU on Linux with a system-default retry on startup failure. An integer requests a specific Linux adapter. No argument lists adapters and resets the request before startup. WGL follows Windows graphics preferences. After startup only listing is allowed. Check `tre.gpuName()` for the actual renderer. |
 | <a name="tre-setgpuskinning"></a>`tre.setGpuSkinning(on)` | `None` | Enables or disables vertex-shader skinning. Enabled by default. Unsupported rigs automatically use CPU deformation. |
 | <a name="tre-setgravity"></a>`tre.setGravity(gravity)` | `None` | Sets the global acceleration vector in world units per second squared. Y points up. |
@@ -158,7 +171,8 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-setmouselock"></a>`tre.setMouseLock(on, restore=None)` | `None` | True confines the cursor to the center of the selected window. On release, `restore=True` frees the cursor at its saved position before locking; `restore=False` frees it at the center. With None/omitted the previous grab and relative-mode behavior is preserved. Explicit position requires a focused window and OS support. Windows/X11 support native confinement with SDL 2.0.18+. Wayland and unsupported backends use focused relative capture with a fixed logical center. Combine with setMouseCap(True) for continuous look deltas. |
 | <a name="tre-setphysicsauto"></a>`tre.setPhysicsAuto(on)` | `None` | Controls automatic physics updates during `tre.flip()`. Enabled by default. Disable it for manual stepping. |
 | <a name="tre-setphysicsauto2d"></a>`tre.setPhysicsAuto2D(on)` | `None` | Enables or disables the default automatic 2D step on `tre.flip()`. The 3D setting is independent. |
-| <a name="tre-setraytracing"></a>`tre.setRayTracing(enabled=True, *, backend='auto', width=None, height=None, bounces=1, reflectivity=0.2)` | `None` | Enable or disable [global ray tracing](docs/REALTIME.md#global-ray-tracing) after startup and before drawing. Ordinary model draws form a scene. Choose auto, gpu, vulkan or rtx, 0–2 bounces and 0–1 default mirror weight. The grid follows the view unless overridden. Incompatible batches use raster together. |
+| <a name="tre-setprofiler"></a>`tre.setProfiler(enabled=True, *, frames=240, thresholdMs=16.67)` | `None` | Enable or reset a ring of 1–10000 frames and define a slow-frame threshold in milliseconds. |
+| <a name="tre-setraytracing"></a>`tre.setRayTracing(enabled=True, *, backend='auto', width=None, height=None, bounces=1, reflectivity=0.2, mode='strict', transfer='direct')` | `None` | Enable [global RT](docs/HANA_V2.pt-BR.md) before drawing. Strict uses the original eligibility rules. Hybrid enables up to four diffuse sampler combinations with optional cutouts on desktop GL. Vulkan offers direct or experimental pbo transfer. |
 | <a name="tre-setraytracingthreads"></a>`tre.setRayTracingThreads(count=0)` | `None` | Use 1–32 CPU workers, including the calling thread. Zero selects up to 16 using the available hardware. Starts with one. Tiny frames limit parallelism and the web build uses one worker. |
 | <a name="tre-setrenderdepth"></a>`tre.setRenderDepth(depth=5000.0)` | `None` | Sets the selected window camera’s far clipping plane in world units. Pass a finite number greater than 0.1, before drawing or before start(). Call without arguments to restore 5000. Distances above 5000 enable logarithmic camera depth for closely spaced surfaces. Shadow distance, HUD and physics stay unchanged. |
 | <a name="tre-setresolution"></a>`tre.setResolution()`<br>`tre.setResolution(width, height)` | `None` | Sets a fixed internal render size in windowed and fullscreen modes. Call without arguments to follow the drawable size again. Change it before drawing. In Hana, both forms disable dynamic resolution in the current window. |
@@ -171,10 +185,11 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-setsoundsource"></a>`tre.setSoundSource(playback, source=None, *, minDistance=1.0, maxDistance=50.0)` | `None` | Switches one playing or paused instance to a model, an XYZ point or ordinary stereo (`None`). The cursor and volume stay unchanged. Each call sets the range in world units. Use finite values with `0 <= minDistance < maxDistance`. |
 | <a name="tre-setsoundvolume"></a>`tre.setSoundVolume(sound, volume)` | `None` | Sets the gain of matching active or paused copies. A later `playSound()` call chooses its own volume. |
 | <a name="tre-settexturecache"></a>`tre.setTextureCache(ramMB, gpuMB=None, entries=1024)` | `None` | Limit the decoded image and shared GPU upload caches independently in MiB. If omitted, the GPU budget matches RAM. Each cache initially retains up to 64 MiB. Adjust on the graphics thread. |
-| <a name="tre-setupscaling"></a>`tre.setUpscaling(mode='bilinear', sharpness=0.25)` | `None` | Opt-in GPU adaptive edge reconstruction at final presentation of a lower internal `setResolution()` to a larger window. Sharpness finite 0–1. Default bilinear mode restores existing presentation/smoothing behavior. Engine-wide, resets on quit. No effect on equal-size/downsampled or direct window rendering. |
+| <a name="tre-setupscaling"></a>`tre.setUpscaling(mode='bilinear', sharpness=0.25)` | `None` | Select bilinear (default), nearest for hard edges, fast for four taps or adaptive for a wider footprint. Sharpness ranges from 0 to 1. Presentation is per window. |
 | <a name="tre-setwind"></a>`tre.setWind(velocity)` | `None` | Set independent 3D wind velocity (XYZ world units/s). |
 | <a name="tre-setwind2d"></a>`tre.setWind2D(velocity)` | `None` | Set independent 2D wind velocity (XY pixels/s). |
 | <a name="tre-setwireframe"></a>`tre.setWireframe(on)` | `None` | Draws 3D triangle edges instead of filled faces when enabled. The HUD keeps its normal appearance. |
+| <a name="tre-showprofiler"></a>`tre.showProfiler(enabled=True)` | `None` | Draw a green and orange chart, enabling collection if needed. Hiding the chart leaves collection active. |
 | <a name="tre-smoothing"></a>`tre.smoothing()` | `bool` | Reads the global filtering setting. It starts enabled and resets on `quit()`. |
 | <a name="tre-smoothstep"></a>`tre.smoothstep(edge0, edge1, value)` | `float` | Cubic Hermite interpolation clamped to 0–1. |
 | <a name="tre-spritesheet"></a>`tre.spriteSheet(image, columns, rows, margin=0, spacing=0)` | `SpriteSheet` | Create a sheet of uniform tiles from an image or loaded texture, with pixel margins and spacing. |
@@ -192,7 +207,8 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-togglefullscreen"></a>`tre.toggleFullscreen()` | `None` | Switches between the saved windowed state and the last fullscreen mode, initially desktop fullscreen. F11 and Alt+Enter do the same. |
 | <a name="tre-touchgestures"></a>`tre.touchGestures()` | `list[(id, x, y, dx, dy, scale, angle)]` | Two-finger gesture rows (touchID, centerX, centerY, dx, dy, pinchScale, rotationDegrees) for the same pair across consecutive frames. Window-normalized pan, clockwise rotation, physical aspect-aware pinch. |
 | <a name="tre-touchpoints"></a>`tre.touchPoints()` | `list[(id, finger, x, y, pressure)]` | Return active touch points for the selected window as (touch ID, finger ID, normalized x, normalized y, pressure). Convert to render pixels using the actual viewport if required. |
-| <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode='adaptive', sharpness=0.25)` | `TextureSource` | Create an independent GPU RGBA8 texture by alpha-aware bilinear or bounded adaptive edge filtering and sharpening. Full RGBA8 TextureSource only, not atlas regions. No downsampling. Equal size copies visible RGBA (RGB at zero alpha becomes zero). |
+| <a name="tre-unloadscene"></a>`tre.unloadScene(name=None)` | `None` | Leave the active scene, checking the name when supplied. |
+| <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode='adaptive', sharpness=0.25)` | `TextureSource` | Enlarge full RGBA8 textures on the GPU using nearest, bilinear, fast or adaptive filtering. The output is independent of the source. |
 | <a name="tre-usewindow"></a>`tre.useWindow(window)` | `None` | Selects a window by ID for drawing, input, camera, background, resolution and window controls. A closed ID raises an error. |
 | <a name="tre-vectorcross"></a>`tre.vectorCross(a, b)` | `(x, y, z)` | 3D vector cross product. |
 | <a name="tre-vectordistance"></a>`tre.vectorDistance(a, b)` | `float` | Euclidean distance of equal-sized vectors. |
@@ -200,6 +216,7 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="tre-vectorlength"></a>`tre.vectorLength(value)` | `float` | Euclidean vector magnitude. |
 | <a name="tre-vectornormalize"></a>`tre.vectorNormalize(value)` | `tuple` | Normalize a non-zero finite vector. |
 | <a name="tre-ver"></a>`tre.ver()` | `None` | Prints versions for TRE, Python, the native bindings, SDL and the compiler. With a window open, it also prints OpenGL and renderer details. |
+| <a name="tre-warmup"></a>`tre.warmup(draw=None, *, upscaling=False, rayTracing=False)` | `None` | Compile selected desktop GPU paths. The optional draw callback renders raster materials in a temporary 64 × 64 target. |
 | <a name="tre-windowalwaysontop"></a>`tre.windowAlwaysOnTop(on)` | `None` | Requests or clears placement above other windows. |
 | <a name="tre-windowaspect"></a>`tre.windowAspect(ratio=0.0)` | `None` | Locks the windowed width-to-height ratio, for example `16/9`. Call without arguments to unlock it. |
 | <a name="tre-windowbordered"></a>`tre.windowBordered()`<br>`tre.windowBordered(on)` | `bool or None` | Reads or changes the border preference used in windowed mode. |
@@ -403,6 +420,21 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="hudgroup-render"></a>`hudGroup.render()` | `None` | Submit items with the current offset and shake. |
 | <a name="hudgroup-shake"></a>`hudGroup.shake(intensity=20, duration=0.5, decay=True)` | `None` | Apply a shared temporary shake in pixels. |
 
+## InputMap
+
+[Objects](#objects) · [Input names](docs/INPUT.md#key-names)
+
+| Call | Returns | Behavior |
+| --- | --- | --- |
+| <a name="inputmap-bind"></a>`inputMap.bind(name, keys, *, context=None)` | `None` | Replace the bindings for one action. Pass an empty list to unbind it. |
+| <a name="inputmap-clear"></a>`inputMap.clear()` | `None` | Forget all bindings and restore the game context. |
+| <a name="inputmap-context"></a>`inputMap.context(name)` | `None` | Select a named binding set, creating it if absent. |
+| <a name="inputmap-down"></a>`inputMap.down(name)` | `bool` | Read the held state of the action. |
+| <a name="inputmap-pressed"></a>`inputMap.pressed(name)` | `bool` | Read the rising edge of the action. |
+| <a name="inputmap-released"></a>`inputMap.released(name)` | `bool` | Read the falling edge of the action. |
+| <a name="inputmap-save"></a>`inputMap.save(path)` | `None` | Write contexts, bindings and dead zone to a JSON file. |
+| <a name="inputmap-value"></a>`inputMap.value(name)` | `float` | Read the maximum normalized strength of the mapped inputs. |
+
 ## LiquidSurface
 
 [Objects](#objects) · [Input names](docs/INPUT.md#key-names)
@@ -576,6 +608,17 @@ Find all **511 public functions and methods** below. Each name counts once acros
 | <a name="particles-spread"></a>`particles.spread(x, y, z=0.0)` | `None` | Randomize initial velocity by up to these amounts per axis. |
 | <a name="particles-velocity"></a>`particles.velocity(x, y, z=0.0)` | `None` | Set common velocity in units per second. |
 | <a name="particles-wrap"></a>`particles.wrap(on=True)` | `None` | Distribute a 2D field across the screen and wrap particles at its edges. |
+
+## Preload
+
+[Objects](#objects) · [Input names](docs/INPUT.md#key-names)
+
+| Call | Returns | Behavior |
+| --- | --- | --- |
+| <a name="preload-close"></a>`preload.close()` | `None` | Cancel queued work and discard its results. Already running worker jobs may finish privately. |
+| <a name="preload-progress"></a>`preload.progress()` | `dict` | Report finished count, total, cancellation, input bytes and an RGBA estimate for completed images. |
+| <a name="preload-ready"></a>`preload.ready()` | `bool` | True after completion, cancellation or failure. Retrieve the result to distinguish these outcomes. |
+| <a name="preload-result"></a>`preload.result()` | `dict` | Return loaded resources by name. A cancelled, incomplete or failed job raises an exception. |
 
 ## Project
 

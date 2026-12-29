@@ -5,7 +5,7 @@ ENGINE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CHECKS="$ENGINE_DIR/cmake/BuildChecks.py"
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     echo "Usage: ./Build.sh [python3.11 [python3.12]]"
-    echo "Build TRE V0.30 into Compilations/ with CMake 3.26+ and nanobind==3.1.0."
+    echo "Build TRE V0.31 into Compilations/ with CMake 3.26+ and nanobind==3.1.0."
     exit 0
 fi
 [[ $# -le 2 ]] || { echo "[TRE] Expected at most two Python executables." >&2; exit 2; }

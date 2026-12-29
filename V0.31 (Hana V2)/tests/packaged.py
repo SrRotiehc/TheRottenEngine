@@ -24,7 +24,7 @@ if sys.platform == "win32":
     filename = "tre.cp311-win_amd64.pyd" if is_311 else "tre.pyd"
 else:
     filename = "tre.cpython-311-x86_64-linux-gnu.so" if is_311 else "tre.abi3.so"
-assert tre is be and tre.__version__ == "0.30"
+assert tre is be and tre.__version__ == "0.31"
 assert Path(tre.__file__).resolve() == (dist / filename).resolve()
 
 # Keep the category tables and A–Z index in sync with the binary.

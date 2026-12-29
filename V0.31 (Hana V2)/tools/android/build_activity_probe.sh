@@ -124,7 +124,7 @@ tree.getroot().find("application").set(key("debuggable"),"true" if signing=="deb
 tree.getroot().find("uses-feature").set(key("glEsVersion"),"0x00030000" if profile in ("gles30","dual") else "0x00030002")
 target=os.environ.get("TRE_ANDROID_TARGET_SDK","35" if signing in ("release","unsigned") else "24")
 version=os.environ.get("TRE_ANDROID_VERSION_CODE","1")
-version_name=os.environ.get("TRE_ANDROID_VERSION_NAME","0.30")
+version_name=os.environ.get("TRE_ANDROID_VERSION_NAME","0.31")
 if not target.isascii() or not target.isdigit() or not 24<=int(target)<=1000:
     raise SystemExit("TRE_ANDROID_TARGET_SDK must be an integer >=24.")
 if not version.isascii() or not version.isdigit() or not 1<=int(version)<=2100000000:

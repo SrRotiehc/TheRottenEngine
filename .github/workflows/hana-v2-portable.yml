@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/hana-v2-portable.yml'
       - 'V0.31 (Hana V2)/tools/manylinux.sh'
+      - 'V0.31 (Hana V2)/cmake/**'
+      - 'V0.31 (Hana V2)/tools/build_wheel.py'
+      - 'V0.31 (Hana V2)/tre.pyi'
       - 'V0.31 (Hana V2)/tre.cpp'
       - 'V0.31 (Hana V2)/src/**'
 permissions:

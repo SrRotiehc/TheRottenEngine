@@ -1,4 +1,4 @@
-"""Build-time validation shared by the Linux and Windows V0.30 builders."""
+"""Build-time validation shared by the Linux and Windows V0.31 builders."""
 import hashlib
 import os
 from pathlib import Path
@@ -23,8 +23,8 @@ def check_module(directory, name):
     sys.path.insert(0, str(directory))
     import tre
     import tre as be
-    if tre is not be or tre.__name__ != "tre" or tre.__version__ != "0.30":
-        fail("Expected TheRottenEngine V0.30 with a shared module state.")
+    if tre is not be or tre.__name__ != "tre" or tre.__version__ != "0.31":
+        fail("Expected TheRottenEngine V0.31 with a shared module state.")
     expected = directory / name
     if Path(tre.__file__).resolve() != expected:
         fail(f"Expected {expected}, loaded {tre.__file__}.")

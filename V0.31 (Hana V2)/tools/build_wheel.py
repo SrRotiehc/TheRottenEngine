@@ -101,7 +101,7 @@ def pe_imports(data, arch="x64"):
 
 def make_wheel(compilations, output, platform, python_version, version, revision, arch="x64"):
     if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){1,2}(?:\.dev(?:0|[1-9][0-9]*))?",version):
-        raise ValueError("Version must be normalized numeric PEP 440 (e.g. 0.30.dev3)")
+        raise ValueError("Version must be normalized numeric PEP 440 (e.g. 0.31.dev3)")
     if not re.fullmatch("[0-9a-f]{40}",revision):
         raise ValueError("Provide the actual trusted build's full Git revision")
     source_name,installed_name,tag=TARGETS[(platform,python_version)]
@@ -126,6 +126,10 @@ def make_wheel(compilations, output, platform, python_version, version, revision
 
     extension=binary(source_name)
     payload={"tre/"+installed_name:extension}
+    stub=Path(__file__).resolve().parents[1]/"tre.pyi"
+    if stub.is_file():
+        payload["tre/__init__.pyi"]=stub.read_bytes()
+        payload["tre/py.typed"]=b""
     dependencies=None
     if platform=="linux":
         verify_elf(extension,arch)

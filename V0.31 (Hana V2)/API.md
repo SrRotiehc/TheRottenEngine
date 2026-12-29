@@ -1,8 +1,8 @@
-# TheRottenEngine V0.30 · Hana API
+# TheRottenEngine V0.31 · Hana V2 API
 
-[Complete reference · 511 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
+[Complete reference · 540 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
 
-Hana preserves the 241 [base entries](../API.md). This page covers the other 270 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
+Hana preserves the 241 [base entries](../API.md). This page covers the other 299 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
 
 - Use `model.addPhysics("dynamic", "capsule")` for an upright character. The local Y dimension includes both hemispheres.
 - `a.hits(b)` returns each touched member of group `b` once. `a.hits(model)` still returns indices in `a`. `group.remove()` accepts a member or index.
@@ -103,7 +103,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="hud-anchor"></a>`Hud.anchor(x, y)` | Add fractions of the active resolution to the pixel position. Center a reticle with (.5,.5) and a negative half-size offset. |
 | <a name="hud-layer"></a>`Hud.layer(name)` | Queue background before world, hud above world, or overlay after all effects. Auto preserves immediate submission. Use explicit layers consistently. |
 | <a name="hud-region"></a>`Hud.region(x, y, width, height)` | Select normalized UVs. Regions sharing a texture can share a draw. |
-| <a name="tre-atlas"></a>`tre.atlas(image, columns, rows)` | Load a uniform-grid sprite sheet. Use padding around tiles with linear filtering. |
+| <a name="tre-atlas"></a>`tre.atlas(image, columns, rows, *, padding=0)` | Use a fixed grid. Set padding to the repeated edge width, in pixels per side, to exclude it from each sprite. |
 | <a name="atlas-sprite"></a>`Atlas.sprite(index, pos=(0,0), size=None)` | Return an independent HUD sprite referencing a tile numbered from zero in row-major order. |
 | <a name="tre-hudgroup"></a>`tre.hudGroup(items)` | Group HUD items without changing local positions. |
 | <a name="hudgroup-move"></a>`HudGroup.move(x, y)` | Accumulate a pixel offset. |
@@ -281,9 +281,9 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | <a name="rendertexture-resize"></a>`RenderTexture.resize(width, height)` | Reallocate target outside capture; clears completed texture. Inherited size/unload work as on other texture sources. |
 | <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="cpu")` | Inherit [scene lights](docs/REALTIME.md#shared-lighting) by default. Trace static untextured models with opacity, shadow transmission and reflections. Returns (width, height, top-down RGBA bytes). CPU supports 1/4/9/16 samples and 0–3 bounces. Desktop backends `gpu` (OpenGL), `vulkan`, `rtx` and `auto` use one sample and 0–2 bounces. See [limits and backend selection](docs/REALTIME.md). |
 | <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
-| <a name="tre-setupscaling"></a>`tre.setUpscaling(mode="bilinear", sharpness=0.25)` | Opt-in GPU adaptive edge reconstruction at final presentation of a lower internal `setResolution()` to a larger window. Sharpness finite 0–1. Default bilinear mode restores existing presentation/smoothing behavior. Engine-wide, resets on quit. No effect on equal-size/downsampled or direct window rendering. |
-| <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode="adaptive", sharpness=0.25)` | Create an independent GPU RGBA8 texture by alpha-aware bilinear or bounded adaptive edge filtering and sharpening. Full RGBA8 TextureSource only, not atlas regions. No downsampling. Equal size copies visible RGBA (RGB at zero alpha becomes zero). |
-| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=(0,0), cut=False)` | Explicit GPU intermediate RGBA8 frame from two matching full RGBA8 texture sources and app-supplied global displacement in pixels (right/down positive). Premultiplied interpolation in existing numeric RGBA8 color space; t=0/1 endpoints (RGB at zero alpha becomes zero). cut=True copies current including after resolution changes, ignoring previous. Independent output, no automatic history, FPS multiplier or per-pixel occlusion inference. |
+| <a name="tre-setupscaling"></a>`tre.setUpscaling(mode='bilinear', sharpness=0.25)` | Select bilinear (default), nearest for hard edges, fast for four taps or adaptive for a wider footprint. Sharpness ranges from 0 to 1. Presentation is per window. |
+| <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode='adaptive', sharpness=0.25)` | Enlarge full RGBA8 textures on the GPU using nearest, bilinear, fast or adaptive filtering. The output is independent of the source. |
+| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=[0.0, 0.0], cut=False, mode='blend')` | Blend full RGBA8 frames using optional global displacement in source pixels (right/down positive). Guarded mode rejects inconsistent samples. A cut selects the new source. |
 | <a name="tre-captureframe"></a>`tre.captureFrame()` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
 | <a name="tre-saveimage"></a>`tre.saveImage(path, width, height, rgba, *, quality=90)` | Atomically write top-down RGBA bytes to PNG or JPEG. PNG retains alpha; JPEG discards it and uses quality 1–100. No graphics context required. |
 | <a name="tre-screenshot"></a>`tre.screenshot(path, *, quality=90)` | Capture the current TRE frame and write PNG/JPEG. Call before flip after drawing. |
@@ -430,18 +430,55 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-setlightculling"></a>`tre.setLightCulling(on=True)` | Reject light volumes outside the camera view, prioritize intensity and projected influence, and restrict the shader to relevant cells of an 8×8 grid. Disable to compare with nearest-light selection. |
 | <a name="tre-settexturecache"></a>`tre.setTextureCache(ramMB, gpuMB=None, entries=1024)` | Limit the decoded image and shared GPU upload caches independently in MiB. If omitted, the GPU budget matches RAM. Each cache initially retains up to 64 MiB. Adjust on the graphics thread. |
 | <a name="tre-setmeshcache"></a>`tre.setMeshCache(ramMB, gpuMB=None, entries=1024)` | Limit imported CPU mesh data and generated modular sphere GPU geometry. Identically configured spheres share a mesh. The initial budget is 64 MiB for each cache. |
-| <a name="tre-setraytracing"></a>`tre.setRayTracing(enabled=True, *, backend="auto", width=None, height=None, bounces=1, reflectivity=.2)` | Enable or disable [global ray tracing](docs/REALTIME.md#global-ray-tracing) after startup and before drawing. Ordinary model draws form a scene. Choose auto, gpu, vulkan or rtx, 0–2 bounces and 0–1 default mirror weight. The grid follows the view unless overridden. Incompatible batches use raster together. |
-| <a name="tre-raytracinginfo"></a>`tre.rayTracingInfo()` | Return enabled, backend, device, fallback reason, ray width and height for the last global batch, plus cumulative geometryUpdates (model spans), dispatches and cacheHits. Read after flip or renderScene. Disabling resets the counters. |
+| <a name="tre-setraytracing"></a>`tre.setRayTracing(enabled=True, *, backend='auto', width=None, height=None, bounces=1, reflectivity=0.2, mode='strict', transfer='direct')` | Enable [global RT](docs/HANA_V2.pt-BR.md) before drawing. Strict uses the original eligibility rules. Hybrid enables up to four diffuse sampler combinations with optional cutouts on desktop GL. Vulkan offers direct or experimental pbo transfer. |
+| <a name="tre-raytracinginfo"></a>`tre.rayTracingInfo()` | Read the last backend, mode, size and fallback reason with zero-based model index. Includes geometryBuilds, refits, meshBuilds, materialUpdates, materialUploads, waitMs, readbackMs, uploadMs, transferBytes, dispatches and cacheHits. |
 | <a name="tre-setraytracingthreads"></a>`tre.setRayTracingThreads(count=0)` | Use 1–32 CPU workers, including the calling thread. Zero selects up to 16 using the available hardware. Starts with one. Tiny frames limit parallelism and the web build uses one worker. |
 | <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | Snapshot up to 512 static models, 600,000 vertices and 200,000 triangles. Set opacity before capture. Optional mirror weights are in [0,1], one per model. Acceleration is built on first use. Move the camera freely and recreate the scene after modifying a model. Expires at quit(). |
 | <a name="rayscene-render"></a>`RayScene.render(width, height, *, samples=1, bounces=1, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="cpu")` | Return (width, height, RGBA bytes) from the current camera. Use the current [scene lights](docs/REALTIME.md#shared-lighting) and the same backends as `raytraceImage`. Read `scene.backend` and `scene.device` after rendering. |
 | <a name="rayscene-rendertexture"></a>`RayScene.renderTexture(width=None, height=None, *, bounces=1, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="auto", present=False)` | Return a live TextureSource. Omit `lightDirection` to follow the [scene sun and object lights](docs/REALTIME.md#shared-lighting). Both dimensions default to the current `tre.resolution()` each frame. Supply one to preserve the view aspect or both for a fixed grid. `present=True` also fills the active view with corrected projection before overlays and `flip()`. `auto` tries Vulkan hardware then OpenGL. `rtx` requires an NVIDIA RTX adapter. `gpu` keeps the output in GL. Vulkan stages through mapped memory before upload. See [real-time rendering](docs/REALTIME.md). |
 | <a name="tre-setdynamicresolution"></a>`tre.setDynamicResolution(on, targetFPS=60, minScale=.5, maxScale=1.0)` | Adjust internal dimensions every 24 valid timing samples. Range 0.1–1.0 of the drawable dimensions. Smooths the larger of GPU time and host render time, excluding the final buffer swap and FPS cap. Disable to restore the previous resolution when no presentation option still needs a target. A successful manual setResolution call disables dynamic adjustment for that window, including when enabled by a compatibility profile. |
-| <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=(0,0), cut=False)` | Present an intermediate blend between consecutive completed frames, with optional global pixel motion in framebuffer coordinates (right/up positive). No extra simulation tick. Reset history with cut=True. A displayed window is required. Applies to the HUD as well. |
+| <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=[0.0, 0.0], cut=False, mode='blend')` | Present one additional intermediate frame per valid pair. Motion is global in framebuffer pixels (right/up positive). Guarded mode rejects abrupt camera changes. For teleports use cut=True. No extra simulation tick. |
 
 ### Reading timings
 
 `renderStats()` reports `objectLights`, `culledLights`, `interpolatedFrames` and cumulative `cacheEvictions`. `clearCache()` resets the cache counters. `lightingMs` times CPU light selection and tiling. `rayTracingMs` covers scene capture or tracing submitted in the frame. `upscaleMs` covers reconstruction and presentation work, including any intermediate swap. These three timers measure elapsed host time. Asynchronous GPU operations can complete later. `gpuMs` includes final reconstruction when supported. `networkMs` reports the last local tick or received snapshot processing time from the [optional multiplayer module](tools/networking/README.md). It excludes transport latency.
+
+
+## Hana V2 runtime
+
+[Português e exemplos](docs/HANA_V2.pt-BR.md)
+
+| Call | Behavior |
+| --- | --- |
+| <a name="inputmap-bind"></a>`inputMap.bind(name, keys, *, context=None)` | Replace the bindings for one action. Pass an empty list to unbind it. |
+| <a name="inputmap-clear"></a>`inputMap.clear()` | Forget all bindings and restore the game context. |
+| <a name="inputmap-context"></a>`inputMap.context(name)` | Select a named binding set, creating it if absent. |
+| <a name="inputmap-down"></a>`inputMap.down(name)` | Read the held state of the action. |
+| <a name="inputmap-pressed"></a>`inputMap.pressed(name)` | Read the rising edge of the action. |
+| <a name="inputmap-released"></a>`inputMap.released(name)` | Read the falling edge of the action. |
+| <a name="inputmap-save"></a>`inputMap.save(path)` | Write contexts, bindings and dead zone to a JSON file. |
+| <a name="inputmap-value"></a>`inputMap.value(name)` | Read the maximum normalized strength of the mapped inputs. |
+| <a name="preload-close"></a>`preload.close()` | Cancel queued work and discard its results. Already running worker jobs may finish privately. |
+| <a name="preload-progress"></a>`preload.progress()` | Report finished count, total, cancellation, input bytes and an RGBA estimate for completed images. |
+| <a name="preload-ready"></a>`preload.ready()` | True after completion, cancellation or failure. Retrieve the result to distinguish these outcomes. |
+| <a name="preload-result"></a>`preload.result()` | Return loaded resources by name. A cancelled, incomplete or failed job raises an exception. |
+| <a name="tre-actionaxis"></a>`tre.actionAxis(negative, positive)` | Return positive action strength minus negative strength, between −1 and 1. |
+| <a name="tre-actioncontext"></a>`tre.actionContext(name)` | Switch the global action map to a different group of bindings. |
+| <a name="tre-actiondown"></a>`tre.actionDown(name)` | Test whether an input bound to this action is held. |
+| <a name="tre-actionpressed"></a>`tre.actionPressed(name)` | Test the rising edge once per frame in the selected window. |
+| <a name="tre-actionreleased"></a>`tre.actionReleased(name)` | Test the falling edge of the combined action. |
+| <a name="tre-bindaction"></a>`tre.bindAction(name, keys, *, context=None)` | Bind an action to a key or list of keys, mouse buttons, controller inputs and touch regions. |
+| <a name="tre-changescene"></a>`tre.changeScene(name)` | Leave the current scene and run a registered factory. |
+| <a name="tre-inputmap"></a>`tre.inputMap(path=None, *, deadzone=0.18)` | Build independent action bindings, optionally reading a saved JSON file. |
+| <a name="tre-loadscene"></a>`tre.loadScene(name, factory=None)` | Optionally register a factory, then run the named scene. |
+| <a name="tre-own"></a>`tre.own(resource, cleanup=None, *, persistent=False)` | Register an object and its optional zero-argument cleanup for reverse-order release on scene exit or shutdown. |
+| <a name="tre-preload"></a>`tre.preload(source, *, perFrame=2, persistent=False)` | Load a directory, JSON manifest or list of assets with at most four pending workers. Process up to perFrame completions at each flip. |
+| <a name="tre-profilerreport"></a>`tre.profilerReport(path=None)` | Copy frame history including window counters, GPU path, percentiles and cache statistics. Optionally save to JSON. |
+| <a name="tre-registerscene"></a>`tre.registerScene(name, factory)` | Register a factory by name without entering the scene. |
+| <a name="tre-setprofiler"></a>`tre.setProfiler(enabled=True, *, frames=240, thresholdMs=16.67)` | Enable or reset a ring of 1–10000 frames and define a slow-frame threshold in milliseconds. |
+| <a name="tre-showprofiler"></a>`tre.showProfiler(enabled=True)` | Draw a green and orange chart, enabling collection if needed. Hiding the chart leaves collection active. |
+| <a name="tre-unloadscene"></a>`tre.unloadScene(name=None)` | Leave the active scene, checking the name when supplied. |
+| <a name="tre-warmup"></a>`tre.warmup(draw=None, *, upscaling=False, rayTracing=False)` | Compile selected desktop GPU paths. The optional draw callback renders raster materials in a temporary 64 × 64 target. |
 
 ## Alphabetical index
 
@@ -499,6 +536,14 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [HudGroup.move](#hudgroup-move)
 - [HudGroup.render](#hudgroup-render)
 - [HudGroup.shake](#hudgroup-shake)
+- [InputMap.bind](#inputmap-bind)
+- [InputMap.clear](#inputmap-clear)
+- [InputMap.context](#inputmap-context)
+- [InputMap.down](#inputmap-down)
+- [InputMap.pressed](#inputmap-pressed)
+- [InputMap.released](#inputmap-released)
+- [InputMap.save](#inputmap-save)
+- [InputMap.value](#inputmap-value)
 - [LiquidSurface.energy](#liquidsurface-energy)
 - [LiquidSurface.height](#liquidsurface-height)
 - [LiquidSurface.render](#liquidsurface-render)
@@ -532,11 +577,11 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [Model.onCollisionExit](#model-oncollisionexit)
 - [Model.onCollisionStay](#model-oncollisionstay)
 - [Model.opacity](#model-opacity)
+- [Model.reflectivity](#model-reflectivity)
 - [Model.region](#model-region)
 - [Model.remove](#model-remove)
 - [Model.removeLight](#model-removelight)
 - [Model.renderDistance](#model-renderdistance)
-- [Model.reflectivity](#model-reflectivity)
 - [Model.replaceMesh](#model-replacemesh)
 - [Model.resetDeformation](#model-resetdeformation)
 - [Model.reshapeSphere](#model-reshapesphere)
@@ -571,6 +616,10 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [Particles.spread](#particles-spread)
 - [Particles.velocity](#particles-velocity)
 - [Particles.wrap](#particles-wrap)
+- [Preload.close](#preload-close)
+- [Preload.progress](#preload-progress)
+- [Preload.ready](#preload-ready)
+- [Preload.result](#preload-result)
 - [Project.asset](#project-asset)
 - [Project.close](#project-close)
 - [RandomStream.choice](#randomstream-choice)
@@ -609,14 +658,21 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [SurfaceTransition.toWorld](#surfacetransition-toworld)
 - [TextureSource.textureFormat](#source-textureformat)
 - [Timer.cancel](#timer-cancel)
+- [tre.actionAxis](#tre-actionaxis)
+- [tre.actionContext](#tre-actioncontext)
+- [tre.actionDown](#tre-actiondown)
+- [tre.actionPressed](#tre-actionpressed)
+- [tre.actionReleased](#tre-actionreleased)
 - [tre.androidMedia](#tre-androidmedia)
 - [tre.appDirectory](#tre-appdirectory)
 - [tre.atlas](#tre-atlas)
 - [tre.audioInputDevices](#tre-audioinputdevices)
+- [tre.bindAction](#tre-bindaction)
 - [tre.bugReport](#tre-bugreport)
 - [tre.cacheStats](#tre-cachestats)
 - [tre.capabilities](#tre-capabilities)
 - [tre.captureFrame](#tre-captureframe)
+- [tre.changeScene](#tre-changescene)
 - [tre.clamp](#tre-clamp)
 - [tre.clearCache](#tre-clearcache)
 - [tre.controllerAxis](#tre-controlleraxis)
@@ -640,15 +696,17 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.extractProject](#tre-extractproject)
 - [tre.getWind2D](#tre-getwind2d)
 - [tre.getWind](#tre-getwind)
-- [tre.gradualAdd](#tre-gradualadd)
 - [tre.gpuCapabilities](#tre-gpucapabilities)
+- [tre.gradualAdd](#tre-gradualadd)
 - [tre.hudGroup](#tre-hudgroup)
+- [tre.inputMap](#tre-inputmap)
 - [tre.interpolateFrames](#tre-interpolateframes)
 - [tre.isOffscreen](#tre-isoffscreen)
 - [tre.isPaused](#tre-ispaused)
 - [tre.lerp](#tre-lerp)
 - [tre.loadAsync](#tre-loadasync)
 - [tre.loadGame](#tre-loadgame)
+- [tre.loadScene](#tre-loadscene)
 - [tre.loadSphere](#tre-loadsphere)
 - [tre.loadText3D](#tre-loadtext3d)
 - [tre.loadTexture](#tre-loadtexture)
@@ -661,8 +719,11 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.overlapBox](#tre-overlapbox)
 - [tre.overlapCone](#tre-overlapcone)
 - [tre.overlapSphere](#tre-overlapsphere)
+- [tre.own](#tre-own)
 - [tre.packProject](#tre-packproject)
 - [tre.pause](#tre-pause)
+- [tre.preload](#tre-preload)
+- [tre.profilerReport](#tre-profilerreport)
 - [tre.projectInfo](#tre-projectinfo)
 - [tre.rawDeltaTime](#tre-rawdeltatime)
 - [tre.raycast2D](#tre-raycast2d)
@@ -672,6 +733,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.rayTracingInfo](#tre-raytracinginfo)
 - [tre.rebaseOrigin](#tre-rebaseorigin)
 - [tre.recordVideo](#tre-recordvideo)
+- [tre.registerScene](#tre-registerscene)
 - [tre.remap](#tre-remap)
 - [tre.renderVolume](#tre-rendervolume)
 - [tre.restartScene](#tre-restartscene)
@@ -681,14 +743,15 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.saveWave](#tre-savewave)
 - [tre.screenshot](#tre-screenshot)
 - [tre.sensorData](#tre-sensordata)
-- [tre.setControllerSensor](#tre-setcontrollersensor)
 - [tre.setCompatibility](#tre-setcompatibility)
+- [tre.setControllerSensor](#tre-setcontrollersensor)
 - [tre.setDynamicResolution](#tre-setdynamicresolution)
 - [tre.setFrameInterpolation](#tre-setframeinterpolation)
 - [tre.setLightCulling](#tre-setlightculling)
 - [tre.setLightLimit](#tre-setlightlimit)
 - [tre.setMaterialSorting](#tre-setmaterialsorting)
 - [tre.setMeshCache](#tre-setmeshcache)
+- [tre.setProfiler](#tre-setprofiler)
 - [tre.setRayTracing](#tre-setraytracing)
 - [tre.setRayTracingThreads](#tre-setraytracingthreads)
 - [tre.setScene](#tre-setscene)
@@ -699,6 +762,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.setUpscaling](#tre-setupscaling)
 - [tre.setWind2D](#tre-setwind2d)
 - [tre.setWind](#tre-setwind)
+- [tre.showProfiler](#tre-showprofiler)
 - [tre.smoothstep](#tre-smoothstep)
 - [tre.spriteSheet](#tre-spritesheet)
 - [tre.startOffscreen](#tre-startoffscreen)
@@ -708,10 +772,12 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.timeScale](#tre-timescale)
 - [tre.touchGestures](#tre-touchgestures)
 - [tre.touchPoints](#tre-touchpoints)
+- [tre.unloadScene](#tre-unloadscene)
 - [tre.upscaleTexture](#tre-upscaletexture)
 - [tre.vectorCross](#tre-vectorcross)
 - [tre.vectorDistance](#tre-vectordistance)
 - [tre.vectorDot](#tre-vectordot)
 - [tre.vectorLength](#tre-vectorlength)
 - [tre.vectorNormalize](#tre-vectornormalize)
+- [tre.warmup](#tre-warmup)
 - [tre.windowVisible](#tre-windowvisible)

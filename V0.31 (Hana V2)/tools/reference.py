@@ -63,6 +63,35 @@ RESULTS = {
     "AppStorage.list": "list[(path, kind, size or None)]", "AppStorage.read": "bytes or str",
     "AppStorage.write": "int", "AppStorage.copy": "int", "AppStorage.move": "None",
     "AppStorage.space": "dict", "RayScene.render": "(w, h, RGBA bytes)",
+    "tre.inputMap": "InputMap",
+    "tre.bindAction": "None",
+    "tre.actionContext": "None",
+    "tre.actionDown": "bool",
+    "tre.actionPressed": "bool",
+    "tre.actionReleased": "bool",
+    "tre.actionAxis": "float",
+    "tre.own": "resource",
+    "tre.registerScene": "None",
+    "tre.changeScene": "None",
+    "tre.loadScene": "None",
+    "tre.unloadScene": "None",
+    "tre.preload": "Preload",
+    "tre.warmup": "None",
+    "tre.setProfiler": "None",
+    "tre.profilerReport": "dict",
+    "tre.showProfiler": "None",
+    "InputMap.clear": "None",
+    "InputMap.context": "None",
+    "InputMap.bind": "None",
+    "InputMap.save": "None",
+    "InputMap.value": "float",
+    "InputMap.down": "bool",
+    "InputMap.pressed": "bool",
+    "InputMap.released": "bool",
+    "Preload.progress": "dict",
+    "Preload.ready": "bool",
+    "Preload.result": "dict",
+    "Preload.close": "None",
     "LiquidSurface.height": "float or None",
 }
 
@@ -146,7 +175,7 @@ def render(tre):
         groups[owner].append((name, anchor, signature, result, description))
     order = sorted(groups, key=lambda key: (key != "tre", key.lower()))
     lines = [
-        "# TheRottenEngine V0.30 · Hana reference", "",
+        "# TheRottenEngine V0.31 · Hana V2 reference", "",
         "[Getting started](README.md) · [Keyboard and input](docs/INPUT.md) · "
         "[Guia em português](docs/GUIA.pt-BR.md) · [Frame timing](API.md#frame-and-coordinate-guide) · "
         "[Error codes](API.md#error-codes) · [Compatibility](tools/COMPATIBILITY.md)", "",
@@ -184,7 +213,7 @@ def main():
     engine = args.engine.resolve(strict=True)
     sys.path.insert(0, str(engine))
     import tre
-    if Path(tre.__file__).resolve().parent != engine or tre.__version__ != "0.30":
+    if Path(tre.__file__).resolve().parent != engine or tre.__version__ != "0.31":
         raise SystemExit("Select the Hana module directory with --engine")
     document = render(tre)
     if args.check:
