@@ -50,7 +50,16 @@ Cenário OpenGL de 255 cubos e uma esfera, 320 × 180, com leitura da imagem. P9
 
 As imagens de luz e cor coincidiram byte a byte. Na comparação das duas posições da bola, uma imagem coincidiu e a outra divergiu em 5 dos 57.600 pixels, em bordas de cubos. A maior diferença observada foi de 11 níveis em um canal de 8 bits. A troca de cor elimina trabalho geométrico, mas seu p95 total não caiu neste teste.
 
-Na CI, o Vulkan via Lavapipe produziu as mesmas imagens nas transferências direta e por PBO. Em 160 × 90 os p95 foram 1,01 e 1,04 ms. Em 256 × 144 foram 1,57 e 1,61 ms. É uma verificação curta de correção, com apenas cinco medições após aquecimento. A opção direta continua padrão. Hardware RTX, transferências a 720p e 1080p em GPU física e compartilhamento direto de memória entre APIs ainda precisam de avaliação. A opção PBO também usa memória de host.
+O [teste do pacote com Vulkan via Lavapipe](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52463944791) usou cinco aquecimentos e 60 quadros por configuração. As três imagens de conferência produziram o mesmo hash com os dois caminhos em cada resolução.
+
+| Resolução e caminho | p95 do quadro (ms) | p95 da espera Vulkan (ms) | p95 da cópia PBO (ms) | p95 de envio GL (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 720p direto | 19,98 | 11,19 | — | 0,82 |
+| 720p PBO | 21,70 | 12,38 | 0,54 | 0,90 |
+| 1080p direto | 36,89 | 24,34 | — | 2,21 |
+| 1080p PBO | 37,41 | 23,27 | 1,13 | 2,47 |
+
+Cada coluna é calculada separadamente. Os percentis não devem ser somados. O caminho direto incorpora a leitura da memória mapeada ao envio. A opção PBO também usa memória de host e ficou mais lenta neste teste. Por isso a opção direta continua padrão. Hardware RTX e compartilhamento direto de memória entre APIs ainda precisam de avaliação.
 
 ## HUD e rede
 
@@ -69,3 +78,6 @@ A suavização reduz os saltos e acrescenta atraso. A reconciliação é configu
 ## Escopo de validação
 
 A suíte exercita as 540 chamadas na distribuição portátil Linux. Os testes de versão cobrem dois contextos de janela no mesmo processo, troca de cena 100 vezes, restauração do editor, leitura de pacote em outra pasta, capturas de tela e artefatos por commit. Uma compilação Linux de desenvolvimento ligada ao Assimp do sistema apresentou erro ao ler a rotação de animação de `Scout.gltf`. O módulo portátil com a dependência fixada passou na mesma suíte. Para distribuição, use os módulos portáteis. Não houve estudo de usabilidade com iniciantes, medição de latência em monitor físico ou teste de sessão prolongada em Android físico.
+
+
+Os quatro alvos de desktop concluíram a compilação. O teste do jogo empacotado passou no Windows x64 com Mesa de teste e no Linux x86_64. O fluxo Android compilou para x86_64 e ARM64 e verificou a renderização em emuladores x86_64 nas APIs 24, 29, 33, 35 com páginas de 16 KB e 36. Uma execução anterior na API 35 registrou a queda dos serviços do emulador. O teste da revisão final do renderizador passou nos cinco perfis.
