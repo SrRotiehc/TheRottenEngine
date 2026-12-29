@@ -1,6 +1,6 @@
 # TheRottenEngine (TRE) V0.31 · Hana V2
 
-**Development branch** · [Guia prático em português](docs/HANA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_V2.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-portable.yml?query=branch%3Adev%2Fv0.31)
+[Download modules](Compilations/) · [Guia prático em português](docs/HANA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_V2.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-portable.yml?query=branch%3Adev%2Fv0.31)
 
 **New to TRE?** [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos em português](docs/PRIMEIROS_PASSOS.pt-BR.md)
 
@@ -1718,7 +1718,7 @@ Local builds normally link the system Assimp, WebP and TurboJPEG shared librarie
 
 This software is based in part on the work of the Independent JPEG Group. See [third-party notices](Compilations/THIRD_PARTY_NOTICES.txt).
 
-### Optional reconstruction (development)
+### Optional reconstruction
 
 ```python
 import tre as be

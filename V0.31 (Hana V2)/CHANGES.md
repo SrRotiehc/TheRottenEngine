@@ -1,6 +1,6 @@
 # TheRottenEngine V0.31 · Hana V2
 
-In development on `dev/v0.31`. [Portuguese migration notes](docs/HANA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_V2.pt-BR.md)
+Published on `main` on 29 December 2026. [Portuguese migration notes](docs/HANA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_V2.pt-BR.md)
 
 - Added opt-in `collider="mesh"` for 3D physics and scene queries. A local triangle BVH preserves holes and concave surfaces, tracks mesh edits and supports shared static geometry. Try `tools/examples/plataforma.py`.
 - Updated spatial queries, per-window performance reporting and an atlas tool with edge padding.

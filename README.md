@@ -2,46 +2,44 @@
 
 ### TheRottenEngine (TRE)
 
-**[V0.31 · Hana V2](V0.31%20%28Hana%20V2%29/)** · Desenvolvimento em `dev/v0.31` · [Guia em português](V0.31%20%28Hana%20V2%29/docs/HANA_V2.pt-BR.md) · [Medições](V0.31%20%28Hana%20V2%29/docs/MEDICOES_V2.pt-BR.md) · [API](V0.31%20%28Hana%20V2%29/REFERENCE.md)
-
-**V0.30 · Hana** · [MIT License](V0.30%20%28Hana%29/LICENSE)
+**[V0.31 · Hana V2](V0.31%20%28Hana%20V2%29/)** · [Downloads](V0.31%20%28Hana%20V2%29/Compilations/) · [Guia da V0.31](V0.31%20%28Hana%20V2%29/docs/HANA_V2.pt-BR.md) · [Medições](V0.31%20%28Hana%20V2%29/docs/MEDICOES_V2.pt-BR.md) · [MIT License](V0.31%20%28Hana%20V2%29/LICENSE)
 
 A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a native C++17 module for graphics, input, animation, physics and audio. Desktop modules target Linux and Windows on x64 and ARM64 using SDL2 and OpenGL 3.3. Android uses a separate embedded runtime and OpenGL ES.
 
 *This project was developed with the assistance of generative AI.*
 
-**New to TRE?** Start with the [beginner's guide](V0.30%20%28Hana%29/docs/GETTING_STARTED.md) or [primeiros passos em português](V0.30%20%28Hana%29/docs/PRIMEIROS_PASSOS.pt-BR.md).
+**New to TRE?** Start with the [beginner's guide](V0.31%20%28Hana%20V2%29/docs/GETTING_STARTED.md) or [primeiros passos em português](V0.31%20%28Hana%20V2%29/docs/PRIMEIROS_PASSOS.pt-BR.md).
 
-[Get the modules](V0.30%20%28Hana%29/Compilations/) · [V0.30 guide](V0.30%20%28Hana%29/README.md) · [All 511 functions and methods](V0.30%20%28Hana%29/REFERENCE.md) · [Keyboard and input](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) · [API by topic](API.md) · [Changes since V0.25](V0.30%20%28Hana%29/CHANGES.md) · [Project archive .tre](V0.30%20%28Hana%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.30%20%28Hana%29/FEEDBACK.md)
+[V0.31 guide](V0.31%20%28Hana%20V2%29/README.md) · [All 540 functions and methods](V0.31%20%28Hana%20V2%29/REFERENCE.md) · [Keyboard and input](V0.31%20%28Hana%20V2%29/docs/INPUT.md#key-names) · [Guia em português](V0.31%20%28Hana%20V2%29/docs/GUIA.pt-BR.md) · [API by topic](V0.31%20%28Hana%20V2%29/API.md) · [Changes](V0.31%20%28Hana%20V2%29/CHANGES.md) · [Project archive .tre](V0.31%20%28Hana%20V2%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.31%20%28Hana%20V2%29/FEEDBACK.md)
 
 ## Live rendering and multiplayer
 
-- [GPU ray tracing and NVIDIA RTX](V0.30%20%28Hana%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits. Call `tre.setRayTracing(True)` after startup to trace ordinary `model.render()` calls. Use `tre.rayTracingInfo()` after a frame to check the backend and resolution.
-- [Matchmaking, self-hosting and physics synchronization](V0.30%20%28Hana%29/tools/networking/README.md) includes room controls and a two-process demo.
-- [Exemplos em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md#ray-tracing-e-multiplayer) mostram como iniciar as duas demos.
+- [GPU ray tracing and NVIDIA RTX](V0.31%20%28Hana%20V2%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits. Call `tre.setRayTracing(True)` after startup to trace ordinary `model.render()` calls. Use `tre.rayTracingInfo()` after a frame to check the backend and resolution.
+- [Matchmaking, self-hosting and physics synchronization](V0.31%20%28Hana%20V2%29/tools/networking/README.md) includes room controls and a two-process demo.
+- [Exemplos em português](V0.31%20%28Hana%20V2%29/docs/GUIA.pt-BR.md#ray-tracing-e-multiplayer) mostram como iniciar as duas demos.
 
 ## Versions and debugging
 
-The version directories retain the major releases. For Hana's intermediate development versions, see [Development snapshots (M1–M5C and later)](V0.30%20%28Hana%29/VERSIONS.md): exact source revisions, matching desktop compilations, checksums, CI results and regression-debugging instructions.
+For the previous version, see [V0.30 · Hana](V0.30%20%28Hana%29/README.md), its [modules](V0.30%20%28Hana%29/Compilations/) and [development snapshots](V0.30%20%28Hana%29/VERSIONS.md).
 
 ## Install
 
-Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the files for your system from [Compilations](V0.30%20%28Hana%29/Compilations/) and put them beside your game script. Keep their filenames.
+Use standard 64-bit CPython with the GIL and an OpenGL 3.3 core driver. Download the files for your system from [Compilations](V0.31%20%28Hana%20V2%29/Compilations/) and put them beside your game script. Keep their filenames.
 
 | CPython | Windows x64 | Linux x86_64 |
 | --- | --- | --- |
-| 3.11 | [tre.cp311-win_amd64.pyd](V0.30%20%28Hana%29/Compilations/tre.cp311-win_amd64.pyd) and [SDL2.dll](V0.30%20%28Hana%29/Compilations/SDL2.dll) | [tre.cpython-311-x86_64-linux-gnu.so](V0.30%20%28Hana%29/Compilations/tre.cpython-311-x86_64-linux-gnu.so) |
-| 3.12, 3.13, 3.14, 3.15 | [tre.pyd](V0.30%20%28Hana%29/Compilations/tre.pyd) and [SDL2.dll](V0.30%20%28Hana%29/Compilations/SDL2.dll) | [tre.abi3.so](V0.30%20%28Hana%29/Compilations/tre.abi3.so) |
+| 3.11 | [tre.cp311-win_amd64.pyd](V0.31%20%28Hana%20V2%29/Compilations/tre.cp311-win_amd64.pyd) and [SDL2.dll](V0.31%20%28Hana%20V2%29/Compilations/SDL2.dll) | [tre.cpython-311-x86_64-linux-gnu.so](V0.31%20%28Hana%20V2%29/Compilations/tre.cpython-311-x86_64-linux-gnu.so) |
+| 3.12, 3.13, 3.14, 3.15 | [tre.pyd](V0.31%20%28Hana%20V2%29/Compilations/tre.pyd) and [SDL2.dll](V0.31%20%28Hana%20V2%29/Compilations/SDL2.dll) | [tre.abi3.so](V0.31%20%28Hana%20V2%29/Compilations/tre.abi3.so) |
 
-For a native **ARM64** interpreter use the [ARM64 folder](V0.30%20%28Hana%29/Compilations/arm64/) and [ARM64 checksums](V0.30%20%28Hana%29/Compilations/arm64/SHA256SUMS). On Python 3.11 select `tre.cp311-win_arm64.pyd` or `tre.cpython-311-aarch64-linux-gnu.so`. On 3.12–3.15 the filenames match x64 but the binaries are different. Match the Python process architecture, including the Windows SDL2 DLL. For phones use [Android packaging](V0.30%20%28Hana%29/README.md#android-apk-aab-and-xapk-export).
+For a native **ARM64** interpreter use the [ARM64 folder](V0.31%20%28Hana%20V2%29/Compilations/arm64/) and [ARM64 checksums](V0.31%20%28Hana%20V2%29/Compilations/arm64/SHA256SUMS). On Python 3.11 select `tre.cp311-win_arm64.pyd` or `tre.cpython-311-aarch64-linux-gnu.so`. On 3.12–3.15 the filenames match x64 but the binaries are different. Match the Python process architecture, including the Windows SDL2 DLL. For phones use [Android packaging](V0.31%20%28Hana%20V2%29/README.md#android-apk-aab-and-xapk-export).
 
 - **Windows** requires the Microsoft Visual C++ runtime for the selected architecture. Keep `SDL2.dll` in the same folder as the selected `.pyd`.
 - **Linux** requires SDL2 2.0.16 or newer and zlib. The `.so` modules include the model, image, font and sound decoders.
 - **Video** requires `ffmpeg` and `ffprobe` on PATH. Silent image sequences and ordinary sound effects run without them. The engine requires no additional Python packages.
 
-Compare your downloads with [SHA256SUMS](V0.30%20%28Hana%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. Hana's original engine code is available under the [MIT License](V0.30%20%28Hana%29/LICENSE): use, modify and redistribute it, including in commercial games, with the copyright and license notice retained. Your game stays yours. Keep the [engine license](V0.30%20%28Hana%29/Compilations/LICENSE.txt), [third-party notices](V0.30%20%28Hana%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.30%20%28Hana%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
+Compare your downloads with [SHA256SUMS](V0.31%20%28Hana%20V2%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. The [MIT License](V0.31%20%28Hana%20V2%29/LICENSE) permits use, modification and redistribution, including in commercial games, with the copyright and license notice retained. Your game stays yours. Keep the [engine license](V0.31%20%28Hana%20V2%29/Compilations/LICENSE.txt), [third-party notices](V0.31%20%28Hana%20V2%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.31%20%28Hana%20V2%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
 
-## Playable Hana demos
+## Playable Hana V2 demos
 
 **Coming soon:** Playable 2D and 3D demo games will be added in a future update.
 
@@ -67,15 +65,19 @@ tre.quit()
 
 | I want to… | Start here |
 | --- | --- |
-| Find a method, its arguments and return type | [Complete reference](V0.30%20%28Hana%29/REFERENCE.md) · [Hana by topic](V0.30%20%28Hana%29/API.md) |
-| Move a player, detect a tap, rebind keys | [Keyboard catalog](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Mouse](V0.30%20%28Hana%29/docs/INPUT.md#mouse) · [Controllers and touch](V0.30%20%28Hana%29/docs/INPUT.md#controllers) |
-| Try a complete 2D or 3D example in Portuguese | [Primeiro jogo, física e câmera](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md) |
-| Check timing, coordinates and common mistakes | [Frame and coordinate guide](V0.30%20%28Hana%29/API.md#frame-and-coordinate-guide) · [Error codes](V0.30%20%28Hana%29/API.md#error-codes) |
-| Run on a different machine | [Compatibility and distribution](V0.30%20%28Hana%29/tools/COMPATIBILITY.md) |
+| Find a method, its arguments and return type | [Complete reference](V0.31%20%28Hana%20V2%29/REFERENCE.md) · [Hana V2 by topic](V0.31%20%28Hana%20V2%29/API.md) |
+| Move a player, detect a tap, rebind keys | [Keyboard catalog](V0.31%20%28Hana%20V2%29/docs/INPUT.md#key-names) · [Mouse](V0.31%20%28Hana%20V2%29/docs/INPUT.md#mouse) · [Controllers and touch](V0.31%20%28Hana%20V2%29/docs/INPUT.md#controllers) |
+| Try a complete 2D or 3D example in Portuguese | [Primeiro jogo, física e câmera](V0.31%20%28Hana%20V2%29/docs/GUIA.pt-BR.md) |
+| Check timing, coordinates and common mistakes | [Frame and coordinate guide](V0.31%20%28Hana%20V2%29/API.md#frame-and-coordinate-guide) · [Error codes](V0.31%20%28Hana%20V2%29/API.md#error-codes) |
+| Run on a different machine | [Compatibility and distribution](V0.31%20%28Hana%20V2%29/tools/COMPATIBILITY.md) |
+
+### Moving from V0.30
+
+Replace the module beside your script with the [V0.31 build](V0.31%20%28Hana%20V2%29/Compilations/) for your interpreter. Check `tre.__version__` and `tre.__file__` to confirm that Python loaded the new module. See [mesh collisions](V0.31%20%28Hana%20V2%29/README.md#mesh-collisions), [temporal upscaling and frame interpolation](V0.31%20%28Hana%20V2%29/README.md#hana-v2-display-modes) and the [change log](V0.31%20%28Hana%20V2%29/CHANGES.md).
 
 ### Moving from V0.25
 
-Use the Hana extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana reference](V0.30%20%28Hana%29/API.md) adds 270 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
+Use the Hana V2 extension for your platform. Both Python import styles remain supported. The [base reference](API.md) covers the 241 original entry points. The [Hana V2 reference](V0.31%20%28Hana%20V2%29/API.md) adds 299 entries plus new overloads and settings for lighting and defaults. The [V0.25 package](V0.25%20%28Black%20Rainbows%29/Compilations/) remains available.
 
 ### Moving from BlueEngine V0.15
 
@@ -91,7 +93,7 @@ Lighting is enabled by default. To keep the older flat look, call `be.setLightin
 
 ## Examples
 
-While the playable games are in development, use the technical examples below and the [Hana getting started guide](V0.30%20%28Hana%29/docs/GETTING_STARTED.md).
+Start with the [Hana V2 examples](V0.31%20%28Hana%20V2%29/tools/examples/). In [plataforma.py](V0.31%20%28Hana%20V2%29/tools/examples/plataforma.py), press M to compare mesh and box collisions. In [bola.py](V0.31%20%28Hana%20V2%29/tools/examples/bola.py), press R for ray tracing, U for temporal upscaling and F for frame interpolation.
 
 ### Earlier examples
 
@@ -112,44 +114,44 @@ Browse the demos for [V0.25](Demos/V0.25/) or [V0.20](Demos/V0.20/). Each script
 
 | Topic | Guide |
 | --- | --- |
-| 2D | [HUD instances](V0.30%20%28Hana%29/README.md#hud-instances) · [2D physics](V0.30%20%28Hana%29/README.md#2d-physics) |
-| Media | [Video and animated images](V0.30%20%28Hana%29/README.md#video-and-animated-images) · [Editable text](V0.30%20%28Hana%29/README.md#editable-text) |
-| Placement | [Points along a direction](V0.30%20%28Hana%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.30%20%28Hana%29/README.md#attach-a-model-to-an-angle) · [Independent copies](V0.30%20%28Hana%29/README.md#independent-model-copies) |
-| Assets | [3D files and textures](V0.30%20%28Hana%29/README.md#load-models-and-textures) · [Built-in shapes](V0.30%20%28Hana%29/README.md#built-in-shapes) · [HUD and pivots](V0.30%20%28Hana%29/README.md#hud-shapes) · [Pixel art](V0.30%20%28Hana%29/README.md#pixel-art-and-image-filtering) |
-| Motion | [Animations and mesh editing](V0.30%20%28Hana%29/README.md#model-animation-and-editing) · [Physics](V0.30%20%28Hana%29/README.md#3d-physics) |
-| Graphics | [Camera effects and filters](V0.30%20%28Hana%29/README.md#camera-effects) · [Lights, normals and shadows](V0.30%20%28Hana%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.30%20%28Hana%29/README.md#skinning-instancing-and-hud-batching) |
-| Display | [Multiple windows](V0.30%20%28Hana%29/README.md#multiple-windows) · [Windows and monitors](V0.30%20%28Hana%29/README.md#window-controls) · [Internal resolution](V0.30%20%28Hana%29/README.md#internal-resolution) |
-| Audio | [Loading and controlling sounds](V0.30%20%28Hana%29/README.md#play-sounds) · [Spatial audio](V0.30%20%28Hana%29/README.md#spatial-audio) |
+| 2D | [HUD instances](V0.31%20%28Hana%20V2%29/README.md#hud-instances) · [2D physics](V0.31%20%28Hana%20V2%29/README.md#2d-physics) |
+| Media | [Video and animated images](V0.31%20%28Hana%20V2%29/README.md#video-and-animated-images) · [Editable text](V0.31%20%28Hana%20V2%29/README.md#editable-text) |
+| Placement | [Points along a direction](V0.31%20%28Hana%20V2%29/README.md#get-a-world-point-from-a-direction) · [Model attachments](V0.31%20%28Hana%20V2%29/README.md#attach-a-model-to-an-angle) · [Independent copies](V0.31%20%28Hana%20V2%29/README.md#independent-model-copies) |
+| Assets | [3D files and textures](V0.31%20%28Hana%20V2%29/README.md#load-models-and-textures) · [Built-in shapes](V0.31%20%28Hana%20V2%29/README.md#built-in-shapes) · [HUD and pivots](V0.31%20%28Hana%20V2%29/README.md#hud-shapes) · [Pixel art](V0.31%20%28Hana%20V2%29/README.md#pixel-art-and-image-filtering) |
+| Motion | [Animations and mesh editing](V0.31%20%28Hana%20V2%29/README.md#model-animation-and-editing) · [Physics](V0.31%20%28Hana%20V2%29/README.md#3d-physics) |
+| Graphics | [Camera effects and filters](V0.31%20%28Hana%20V2%29/README.md#camera-effects) · [Lights, normals and shadows](V0.31%20%28Hana%20V2%29/README.md#raster-lighting-and-shadows) · [Rendering performance](V0.31%20%28Hana%20V2%29/README.md#skinning-instancing-and-hud-batching) |
+| Display | [Multiple windows](V0.31%20%28Hana%20V2%29/README.md#multiple-windows) · [Windows and monitors](V0.31%20%28Hana%20V2%29/README.md#window-controls) · [Internal resolution](V0.31%20%28Hana%20V2%29/README.md#internal-resolution) |
+| Audio | [Loading and controlling sounds](V0.31%20%28Hana%20V2%29/README.md#play-sounds) · [Spatial audio](V0.31%20%28Hana%20V2%29/README.md#spatial-audio) |
 
 ### Game loop and input
 
 - Call `start()` once, create reusable assets, draw 3D models followed by the HUD and call `flip()` once per frame. For multiple views, call `useWindow(id)` before each view and `flip()` once after drawing all views. The engine clears the background with `windowColor((r,g,b))`, presents the frame, reads events and advances automatic simulation. `stop()` ends the loop and `quit()` releases resources.
-- Use [model groups](V0.30%20%28Hana%29/README.md#persistent-model-groups) to move clones together, give instances individual colliders and remove only members touching a target.
+- Use [model groups](V0.31%20%28Hana%20V2%29/README.md#persistent-model-groups) to move clones together, give instances individual colliders and remove only members touching a target.
 - `deltaTime()` returns seconds, initially 1/60 and capped at 0.1. `setFPS()` uses vsync, `setFPS(0)` removes the limit and a positive value sets a cap. Use `setGPU()` to list adapters. On Linux, call `setGPU("discrete")` before startup to prefer a dedicated GPU with automatic fallback, or `setGPU(index)` for an explicit request. On Windows with multiple GPUs, select the Python executable in Settings → System → Display → Graphics and restart the game. Read `gpuName()` after startup.
 - `keyDown("w")` checks whether a key is held. `keyPressed("space")` detects a new press. Use `mouseBTDown("left")` and `mouseBTPressed("left")` for buttons. Other names include `middle`, `right`, `x1` and `x2`.
 - `mousePos()` reads relative movement, `mousePosXY()` reads absolute HUD coordinates and `mouseScroll()` reads horizontal and vertical wheel motion. The cursor starts free. Use `setMouseGrab(True)` to keep it visible inside the window, `setMouseLock(True)` to lock to its center, `setMouseCap(True)` for mouse look or `setMouseCap(False)` to release it. Use `setMouseLock(False, restore=True)` to unlock to the previous position or `restore=False` to unlock at the center, on platforms that support cursor warping.
 
 ### Camera and objects
 
-- Use `camera.zoom(1.5)` to magnify the view and `camera.focus(8, range=3, blur=6)` to focus eight world units ahead. Select a preset with `camera.filter("sepia", 0.6)` or supply [your own filter](V0.30%20%28Hana%29/README.md#write-a-custom-filter).
+- Use `camera.zoom(1.5)` to magnify the view and `camera.focus(8, range=3, blur=6)` to focus eight world units ahead. Select a preset with `camera.filter("sepia", 0.6)` or supply [your own filter](V0.31%20%28Hana%20V2%29/README.md#write-a-custom-filter).
 - Use `setRenderDepth(20000)` to extend the camera's far clipping plane beyond the default 5000 world units. Call before drawing. Longer ranges automatically use logarithmic depth to separate nearby layers in the distance.
 - The camera starts at `(0, 0, 5)` with a 60-degree field of view. Use `camera.pos()`, `camera.yaw()`, `camera.pitch()` and `camera.fov()` as getters or pass a value to set them. `camera.rotate(yaw, pitch)` adds a relative turn. Positive pitch looks down and vertical movement stops at 89 degrees in either direction.
 - Absolute angles use degrees from 0 to 360, with 360 wrapping to zero. Relative rotation accepts signed values. A model supports `pos()`, `move()`, `rotation()`, `rotate()`, `scale()`, `transparent()` and `color()`. Positive model scales multiply, negative values divide by their magnitude and zero uses the original size.
-- Spheres and HUD circles with dynamic physics roll on surfaces with friction. See [rolling on a ramp](V0.30%20%28Hana%29/README.md#rolling-on-a-ramp) for 3D and 2D examples. Use `rotationLocked(False)` to let a box tip and `angularVelocity()` to read its spin in degrees per second.
+- Spheres and HUD circles with dynamic physics roll on surfaces with friction. See [rolling on a ramp](V0.31%20%28Hana%20V2%29/README.md#rolling-on-a-ramp) for 3D and 2D examples. Use `rotationLocked(False)` to let a box tip and `angularVelocity()` to read its spin in degrees per second.
 - A model’s `move()` follows its rotated axes. Use `player.move(z=-4, perSecond=True)` once per frame for four units per second along local −Z. Use `local=False` for the previous world axes. The position returned by `player.pos()` is always in world space.
 - For crisp pixel art, pass `smooth=False` to `loadHud()` or `loadModel()`. Call `sprite.smooth(True)` to switch back. Use `tre.setSmoothing(False)` for the whole game, including scaled internal resolutions.
 - HUD positions use pixels from the top left. Use `hud.size()`, `hud.imageSize()`, `hud.opacity()` and `hud.render()`. A model or HUD can release its resources early with `unload()`. The 3D controls `setShade((r,g,b))` and `setWireframe(True)` leave the HUD unchanged.
 
 ## Compile
 
-### TheRottenEngine V0.30
+### TheRottenEngine V0.31
 
-Follow the [build guide](V0.30%20%28Hana%29/README.md#build) for the compiler, dependencies and Python headers. Run the commands from the repository root. Each builder uses CPython 3.11 and 3.12 and writes the modules to `Compilations/` inside the version directory.
+Follow the [build guide](V0.31%20%28Hana%20V2%29/README.md#build) for the compiler, dependencies and Python headers. Run the commands from the repository root. Each builder uses CPython 3.11 and 3.12 and writes the modules to `Compilations/` inside the version directory.
 
 **Windows x64** with PowerShell 7 and Visual Studio 2022
 
 ```powershell
-cd "V0.30 (Hana)"
+cd "V0.31 (Hana V2)"
 py -3.12 -m pip install nanobind==3.1.0
 ./Build.ps1
 py -3.12 -ISB smoke.py --events
@@ -158,7 +160,7 @@ py -3.12 -ISB smoke.py --events
 **Linux x86_64**
 
 ```bash
-cd "V0.30 (Hana)"
+cd "V0.31 (Hana V2)"
 python3.12 -m pip install nanobind==3.1.0
 bash Build.sh
 python3.12 -ISB smoke.py --events
@@ -166,7 +168,7 @@ python3.12 -ISB smoke.py --events
 
 Both scripts validate the Python interpreters and nanobind, test the compiled modules and refresh `SHA256SUMS` for all binaries present in the version directory.
 
-The [V0.30 workflow](.github/workflows/v030.yml) checks the packaged modules and builds from source on Windows and Linux. It exercises CPython 3.11 through 3.15. See the [benchmark](V0.30%20%28Hana%29/README.md#benchmark) and [API checks](V0.30%20%28Hana%29/README.md#api-checks-and-diagnostics) for details.
+The [desktop build workflow](.github/workflows/hana-v2-portable.yml) compiles Windows and Linux modules for x64 and ARM64. The [distribution checks](.github/workflows/hana-v2-packaged.yml) test the packaged games and verify both sets of checksums. See the [benchmark](V0.31%20%28Hana%20V2%29/README.md#benchmark) and [API checks](V0.31%20%28Hana%20V2%29/README.md#api-checks-and-diagnostics) for details.
 
 ### TheRottenEngine V0.20
 

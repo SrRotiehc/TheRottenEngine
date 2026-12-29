@@ -1,6 +1,6 @@
 # Hana feedback and bug reports
 
-Report reproducible engine problems or feature requests in the [GitHub issue tracker](https://github.com/SrRotiehc/TheRottenEngine/issues). Search existing issues first. Hana is a development branch; include the tested commit or module build and platform.
+Report reproducible engine problems or feature requests in the [GitHub issue tracker](https://github.com/SrRotiehc/TheRottenEngine/issues). Search existing issues first. Include the tested engine version, commit or module build, and platform.
 
 ## Bug report
 

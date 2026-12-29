@@ -1,12 +1,12 @@
 # V0.31 · Hana V2
 
-Versão de desenvolvimento da TheRottenEngine na branch `dev/v0.31`. A série V0.30 continua na pasta anterior. Os comandos abaixo partem de `V0.31 (Hana V2)` e usam CPython 64 bits com GIL.
+A V0.31 da TheRottenEngine está publicada na branch `main`. A [V0.30](../../V0.30%20%28Hana%29/README.md) continua disponível. Os comandos abaixo partem de `V0.31 (Hana V2)` e usam CPython 64 bits com GIL.
 
 [Referência de 540 funções e métodos](../REFERENCE.md) · [Assinaturas para o editor](../tre.pyi) · [Teclas e dispositivos](INPUT.md) · [Começando](PRIMEIROS_PASSOS.pt-BR.md)
 
 ## Usar a versão correta
 
-A pasta [Compilations](../Compilations/) contém os arquivos deste desenvolvimento. O [pacote testado da revisão 1aa6641b](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52588833463/artifacts/18172198259) inclui os módulos e as assinaturas de tipos. O GitHub pode solicitar login e os artefatos expiram. Os mesmos módulos permanecem na branch. O [teste de distribuição](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-packaged.yml?query=branch%3Adev%2Fv0.31) reúne os dois sistemas e as duas arquiteturas no artefato `TRE-V0.31-Hana-V2-Builds` quando os testes dos pacotes passam.
+A pasta [Compilations](../Compilations/) contém os módulos da V0.31 para Linux e Windows. O [pacote testado da revisão 1aa6641b](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52588833463/artifacts/18172198259) inclui os módulos e as assinaturas de tipos. O GitHub pode solicitar login e os artefatos expiram. Os mesmos módulos permanecem na branch. O [teste de distribuição](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-packaged.yml?query=branch%3Adev%2Fv0.31) reúne os dois sistemas e as duas arquiteturas no artefato `TRE-V0.31-Hana-V2-Builds` quando os testes dos pacotes passam.
 
 No Linux x86_64 use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64 use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, acrescente a subpasta `arm64`. Se baixou a compilação Linux pelo GitHub Actions, a pasta de módulos do arquivo extraído se chama `raw`. É possível instalar a wheel compatível na pasta `wheels`. Os módulos nativos usam um arquivo específico para Python 3.11 e a ABI estável para 3.12–3.15. Mantenha `SDL2.dll` ao lado do módulo no Windows.
 
