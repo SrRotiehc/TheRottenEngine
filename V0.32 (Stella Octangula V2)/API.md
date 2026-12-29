@@ -1,8 +1,8 @@
 # TheRottenEngine V0.32 · Stella Octangula V2 API
 
-[Complete reference · 546 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
+[Complete reference · 547 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
 
-TRE preserves the 241 [base entries](../API.md). This page covers the other 305 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
+TRE preserves the 241 [base entries](../API.md). This page covers the other 306 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
 
 - Use `model.addPhysics("static", collider="mesh")` to follow triangle surfaces on imported or built-in geometry. Rigid transforms and vertex edits update collisions. For holes, stairs, rays, sensors and constraints see [mesh collisions](README.md#mesh-collisions).
 - Use `model.addPhysics("dynamic", "capsule")` for an upright character. The local Y dimension includes both hemispheres.
@@ -284,7 +284,7 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
 | <a name="tre-setupscaling"></a>`tre.setUpscaling(mode='bilinear', sharpness=0.25, *, history=0.625, cut=False)` | Choose bilinear (default), nearest, fast, adaptive or temporal per window. Temporal reprojects the last reconstructed frame only when enlarging. Sharpness and history are in [0,1]. Use cut=True on scene changes. |
 | <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode='adaptive', sharpness=0.25, *, previous=None, history=0.625)` | Enlarge a full RGBA8 texture on the GPU. Temporal accepts the previous real texture at the same input size. Omitting it uses adaptive spatial reconstruction. No hidden texture history. |
-| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=[0.0, 0.0], cut=False, mode='blend')` | Interpolate RGBA8 frames. Flow estimates local bidirectional motion. Pyramid searches three scales for larger displacements. The optional displacement in source pixels (right/down positive) seeds flow or directly offsets blend and guarded. A cut selects the current frame. |
+| <a name="tre-interpolateframes"></a>`tre.interpolateFrames(previous, current, t=0.5, motion=[0.0, 0.0], cut=False, mode='blend')` | Interpolate RGBA8 frames. Flow estimates local bidirectional motion. Pyramid searches three scales for larger displacements. Cascade also ranks bidirectional trajectories per tile, including diagonals. The optional displacement in source pixels (right/down positive) seeds flow or directly offsets blend and guarded. A cut selects the current frame. |
 | <a name="tre-captureframe"></a>`tre.captureFrame()` | Capture current TRE view before flip, including queued layers/effects. Returns (internal width, height, top-down RGBA bytes) with composited opaque alpha; not OS screen or previous frame. |
 | <a name="tre-saveimage"></a>`tre.saveImage(path, width, height, rgba, *, quality=90)` | Atomically write top-down RGBA bytes to PNG or JPEG. PNG retains alpha; JPEG discards it and uses quality 1–100. No graphics context required. |
 | <a name="tre-screenshot"></a>`tre.screenshot(path, *, quality=90)` | Capture the current TRE frame and write PNG/JPEG. Call before flip after drawing. |
@@ -438,7 +438,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="rayscene-render"></a>`RayScene.render(width, height, *, samples=1, bounces=1, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="cpu")` | Return (width, height, RGBA bytes) from the current camera. Use the current [scene lights](docs/REALTIME.md#shared-lighting) and the same backends as `raytraceImage`. Read `scene.backend` and `scene.device` after rendering. |
 | <a name="rayscene-rendertexture"></a>`RayScene.renderTexture(width=None, height=None, *, bounces=1, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="auto", present=False)` | Return a live TextureSource. Omit `lightDirection` to follow the [scene sun and object lights](docs/REALTIME.md#shared-lighting). Both dimensions default to the current `tre.resolution()` each frame. Supply one to preserve the view aspect or both for a fixed grid. `present=True` also fills the active view with corrected projection before overlays and `flip()`. `auto` tries Vulkan hardware then OpenGL. `rtx` requires an NVIDIA RTX adapter. `gpu` keeps the output in GL. Vulkan stages through mapped memory before upload. See [real-time rendering](docs/REALTIME.md). |
 | <a name="tre-setdynamicresolution"></a>`tre.setDynamicResolution(on, targetFPS=60, minScale=.5, maxScale=1.0)` | Adjust internal dimensions every 24 valid timing samples. Range 0.1–1.0 of the drawable dimensions. Smooths the larger of GPU time and host render time, excluding the final buffer swap and FPS cap. Disable to restore the previous resolution when no presentation option still needs a target. A successful manual setResolution call disables dynamic adjustment for that window, including when enabled by a compatibility profile. |
-| <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=[0.0, 0.0], cut=False, mode='blend', *, multiplier=2)` | Present 2–4 frames including the real one. With a positive FPS cap the active window spaces swaps and drops late slots. Flow and pyramid estimate local motion. Motion in framebuffer pixels (right/up positive) seeds flow or offsets blend and guarded. Guarded, flow and pyramid reset on camera jumps. Use cut=True on teleports. |
+| <a name="tre-setframeinterpolation"></a>`tre.setFrameInterpolation(on, motion=[0.0, 0.0], cut=False, mode='blend', *, multiplier=2)` | Present 2–4 frames including the real one. With a positive FPS cap the active window spaces swaps and drops late slots. Flow, pyramid and cascade estimate local motion. Cascade shares one additional trajectory pass across all intermediate frames. Motion in framebuffer pixels (right/up positive) seeds flow or offsets blend and guarded. Guarded, flow, pyramid and cascade reset on camera jumps. Use cut=True on teleports. |
 
 ### Reading timings
 
@@ -490,6 +490,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-loadscripts"></a>`tre.loadScripts(root, *names, shared=None, persistent=False)` | Import trusted scripts from a directory or open Project. Run start, update and render phases in registration order on real flips. Scene-owned unless persistent. |
 | <a name="scriptgroup-add"></a>`ScriptGroup.add(name)` | Register a module by dotted name or relative .py path and return it. Start on the next real flip. |
 | <a name="scriptgroup-close"></a>`ScriptGroup.close()` | Stop started modules in reverse order and remove the private package. Idempotent. |
+| <a name="scriptgroup-emit"></a>`ScriptGroup.emit(name, data=None)` | Queue a named event for active scripts of this group. Deliver on_event(game, name, data) in FIFO order after updates, before rendering, including while paused. Events from handlers wait for the next flip. |
 | <a name="scriptgroup-enable"></a>`ScriptGroup.enable(name, on=True)` | Disable or resume callbacks without resetting module state. |
 | <a name="scriptgroup-get"></a>`ScriptGroup.get(name)` | Return the registered module for direct calls. |
 | <a name="scriptgroup-remove"></a>`ScriptGroup.remove(name)` | Unregister callbacks immediately and stop the module if started. Its imports remain cached until close. |
@@ -656,6 +657,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [RenderTexture.resize](#rendertexture-resize)
 - [ScriptGroup.add](#scriptgroup-add)
 - [ScriptGroup.close](#scriptgroup-close)
+- [ScriptGroup.emit](#scriptgroup-emit)
 - [ScriptGroup.enable](#scriptgroup-enable)
 - [ScriptGroup.get](#scriptgroup-get)
 - [ScriptGroup.remove](#scriptgroup-remove)

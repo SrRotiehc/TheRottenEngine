@@ -7,6 +7,7 @@ def start(game):
     ball.addPhysics("dynamic", friction=.5, restitution=.3)
     ball.airDrag(.5)
     game.shared.update(ball=ball, ticks=0)
+    game.emit("player_spawned", ball)
 
 
 def update(game, dt):

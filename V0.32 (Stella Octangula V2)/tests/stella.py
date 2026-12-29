@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
+from itertools import product
 import time
 import tre as be
 
@@ -102,27 +103,80 @@ def stop(game): raise ValueError('stop failure')
     be.flip()
 
 
+def events(root):
+    (root / "sender.py").write_text("""
+def update(g, dt):
+    g.shared['log'].append('update')
+    g.emit('hit', 5)
+def render(g):
+    g.shared['log'].append('render')
+""")
+    (root / "listener.py").write_text("""
+def on_event(g, name, data):
+    g.shared['log'].append((name, data))
+    if name == 'hit':
+        g.emit('deferred')
+        g.shared['other'].emit('external')
+    if name == 'remove':
+        g.remove('sender')
+    if name == 'fault':
+        raise LookupError('event failure')
+""")
+    a = be.loadScripts(root, "sender", "listener", shared={"log": []})
+    b = be.loadScripts(root, "listener", shared={"log": []})
+    a.shared["other"] = b
+    fails(TypeError, a.emit, None)
+    fails(ValueError, a.emit, " ")
+    a.emit("before")
+    b.emit("local", 42)
+    be.flip()
+    assert a.shared["log"] == ["update", ("before", None), ("hit", 5), "render"]
+    assert b.shared["log"] == [("local", 42)]
+    a.shared["log"].clear()
+    be.pause(True)
+    a.emit("remove")
+    be.flip()
+    assert a.shared["log"] == [("deferred", None), ("remove", None)]
+    assert b.shared["log"][-1] == ("external", None)
+    be.pause(False)
+    a.enable("listener", False)
+    a.emit("ignored")
+    be.flip()
+    a.enable("listener")
+    a.emit("fault")
+    error = fails(LookupError, be.flip)
+    assert "listener.on_event" in error.__notes__[-1]
+    assert len(a.shared["log"]) == 3
+    a.close()
+    b.close()
+    fails(RuntimeError, a.emit, "closed")
+
+
 def presentation(tmp):
     # One scene update per flip, independent of how many swaps are requested.
     (tmp / "ticks.py").write_text("""
-def update(game,dt): game.shared['ticks'] += 1
+def update(game,dt):
+    game.shared['ticks'] += 1
+    game.emit('tick')
+def on_event(game, name, data):
+    if name == 'tick': game.shared['events'] += 1
 def render(game): game.shared['renders'] += 1
 def stop(game): game.shared['closed'] = True
 """)
-    counts = dict(ticks=0, renders=0)
+    counts = dict(ticks=0, renders=0, events=0)
     be.loadScripts(tmp, "ticks", shared=counts)
     be.setResolution(63, 47)
     be.setUpscaling("temporal")
     total = 0
-    for n in (2,3,4):
-        be.setFrameInterpolation(True, mode="pyramid", multiplier=n, cut=True)
+    for mode, n in product(("pyramid", "cascade"), (2,3,4)):
+        be.setFrameInterpolation(True, mode=mode, multiplier=n, cut=True)
         be.flip()
         assert be.renderStats()["historyResets"] == 1
         be.flip()
         info = be.renderStats()
         total += 2
-        assert counts["ticks"] == counts["renders"] == total
-        assert info["interpolatedFrames"] == n-1 and info["motionPasses"] == 3, info
+        assert counts["events"] == counts["ticks"] == counts["renders"] == total
+        assert info["interpolatedFrames"] == n-1 and info["motionPasses"] == (4 if mode == "cascade" else 3), info
         assert info["temporalFrames"] == 1 and info["skippedFrames"] == 0
         assert info["frameGenMs"] >= 0 and info["framePacingMs"] == 0
     for n in (0,1,5):
@@ -163,13 +217,13 @@ def combined():
     root = Path(__file__).resolve().parents[1]/"tools/examples/scripts"
     group = be.loadScripts(root,"world","actors.player","follow")
     real = 0
-    for mode, multiplier in (("blend",2),("guarded",3),("flow",4),("pyramid",2)):
+    for mode, multiplier in (("blend",2),("guarded",3),("flow",4),("pyramid",2),("cascade",4)):
         be.setFrameInterpolation(True,mode=mode,multiplier=multiplier,cut=True)
         for i in range(4):
             be.flip()
             real += 1
             stats = be.renderStats()
-            passes = 3 if mode == "pyramid" else 1
+            passes = {"pyramid":3, "cascade":4}.get(mode,1)
             assert stats["motionPasses"] == (passes if i else 0), stats
             assert stats["interpolatedFrames"] == (multiplier-1 if i else 0), stats
             assert stats["temporalFrames"] == int(i>0), stats
@@ -183,6 +237,7 @@ if __name__ == "__main__":
         try:
             be.setFPS(0)
             scripts(Path(tmp))
+            events(Path(tmp))
             counts = presentation(Path(tmp))
         finally:
             be.quit()

@@ -106,3 +106,62 @@ void prepareFlow(){
     auto u=[](const char* name){return gl.GetUniformLocation(flowProgram,name);};
     flowLocations={u("aImage"),u("bImage"),u("opaqueSource"),u("motion"),u("parentMap"),u("level"),u("coarseRadius"),u("tapCount")};
 }
+
+// Collect two distinct trajectories per six-pixel tile. A fast object can
+// cross an unchanged background, even on a diagonal. Share these candidates
+// across all pixels and fractions but validate endpoints at the actual time.
+constexpr const char* trajectoryFragment=R"GLSL(#version 330 core
+uniform sampler2D fieldMap;
+out vec4 result;
+const ivec2 axis[8]=ivec2[8](
+    ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1),
+    ivec2(1,1),ivec2(-1,-1),ivec2(1,-1),ivec2(-1,1));
+ivec2 limit;
+vec4 lookup(ivec2 cell){
+    return (floor(texelFetch(fieldMap,clamp(cell,ivec2(0),limit),0)*255.0+.5)-128.0)*.5;
+}
+vec2 first,second;
+float best,nextBest;
+void consider(ivec2 cell,vec2 offset,vec2 velocity,bool reverse){
+    if(dot(velocity,velocity)<100.0)return;
+    // Reject motion pointing away from the tile. Score the segment's
+    // closest approach, with a penalty for inconsistent round trips.
+    float t=dot(-offset,velocity)/dot(velocity,velocity);
+    if(t<.05 || t>.95)return;
+    vec2 miss=offset+velocity*t;
+    float score=dot(miss,miss);
+    if(score>=nextBest)return;
+    vec4 other=lookup(cell+ivec2(round(velocity/6.0)));
+    vec2 error=velocity+(reverse?other.xy:other.zw);
+    score+=min(64.0,4.0*dot(error,error));
+    vec2 dir=reverse?-velocity:velocity;
+    if(score<best){
+        if(any(notEqual(dir,first))){nextBest=best;second=first;}
+        first=dir;best=score;
+    }else if(score<nextBest && any(notEqual(dir,first))){
+        second=dir;nextBest=score;
+    }
+}
+void main(){
+    limit=textureSize(fieldMap,0)-1;
+    ivec2 tile=ivec2(gl_FragCoord.xy);
+    first=second=vec2(0.0);
+    best=nextBest=180.0;
+    for(int i=0;i<16;i++){
+        ivec2 off=axis[i%8]*(i<8?2:4);
+        ivec2 cell=tile+off;
+        if(any(lessThan(cell,ivec2(0))) || any(greaterThan(cell,limit)))continue;
+        vec4 v=lookup(cell);
+        consider(cell,vec2(off)*6.0,v.xy,false);
+        consider(cell,vec2(off)*6.0,v.zw,true);
+    }
+    result=(vec4(first,second)*2.0+128.0)/255.0;
+}
+)GLSL";
+inline GLuint trajectoryProgram=0;
+inline GLint trajectoryField=-1;
+void prepareTrajectories(){
+    if(trajectoryProgram)return;
+    trajectoryProgram=Pipeline::makeProgram(vertex,trajectoryFragment);
+    trajectoryField=gl.GetUniformLocation(trajectoryProgram,"fieldMap");
+}

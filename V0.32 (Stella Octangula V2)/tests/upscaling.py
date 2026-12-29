@@ -128,16 +128,29 @@ try:
         right=crossing(dx,dy)
         ideal=visible(crossing(dx//2,dy//2))
         errors={}
-        for mode in ("blend","flow","pyramid"):
+        for mode in ("blend","flow","pyramid","cascade"):
             pixels=visible(e.interpolateFrames(left,right,mode=mode))
             errors[mode]=sum(abs(a-b) for p,q in zip(pixels,ideal) for a,b in zip(p,q))/(4*128*96)
             assert pixels[:128*4]==ideal[:128*4]
-        assert errors["pyramid"]<errors["flow"]*.65,errors
+        assert max(errors["pyramid"],errors["cascade"])<errors["flow"]*.65,errors
         print("TRE_PYRAMID_MAE",dx,dy,errors)
     for t,exact in ((0,left),(1,right)):
         assert visible(e.interpolateFrames(left,right,t,mode="pyramid"))==visible(exact)
     assert visible(e.interpolateFrames(left,right,cut=True,mode="pyramid"))==visible(right)
     assert visible(e.interpolateFrames(a,a,mode="pyramid"))==visible(a)
+    # Non-axis-aligned trajectory, unchanged HUD, subframes and endpoints.
+    diagonal=crossing(40,16)
+    for t in (.25,.5,.75):
+        ideal=visible(crossing(int(40*t),int(16*t)))
+        result=visible(e.interpolateFrames(left,diagonal,t,mode="cascade"))
+        assert result[:128*4]==ideal[:128*4]
+        error=sum(abs(a-b) for p,q in zip(result,ideal) for a,b in zip(p,q))/(4*128*96)
+        print("TRE_CASCADE_MAE",t,error)
+        assert error<7, error
+    for t,exact in ((0,left),(1,right)):
+        assert visible(e.interpolateFrames(left,right,t,mode="cascade"))==visible(exact)
+    assert visible(e.interpolateFrames(left,right,cut=True,mode="cascade"))==visible(right)
+    assert visible(e.interpolateFrames(a,a,mode="cascade"))==visible(a)
     # On a shallow ramp, past samples should influence a compatible frame.
     # A disoccluded solid and a transparent background reject stale RGB.
     def ramp(offset):

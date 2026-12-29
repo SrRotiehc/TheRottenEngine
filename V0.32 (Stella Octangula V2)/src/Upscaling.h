@@ -108,15 +108,36 @@ void candidate(vec2 pos,vec2 v,inout float best,inout vec4 result){
     vec4 f=vectors(p),g=vectors(q);
     float mismatch=min(length(f.xy-v),length(g.zw+v));
     cost+=min(.15,mismatch*.025);
-    if(operation==8){
+    if(operation==8 || operation==9){
         // Favor pairs that move back to the same surface in both frames.
         cost+=min(.08,.01*length(f.xy+g.zw));
     }
     if(cost<best){best=cost;result=mix(a,b,timeFraction);}
 }
+bool bridge(vec2 pos,vec2 dir,vec4 newer,out vec4 value){
+    if(dot(dir,dir)<100.0)return false;
+    vec2 p=pos-dir*timeFraction,q=pos+dir*(1.0-timeFraction);
+    if(!inside(p)||!inside(q))return false;
+    if(length(vectors(p).xy-dir)>1.5 || length(vectors(q).zw+dir)>1.5)return false;
+    vec4 a=bilinear(aImage,p),b=bilinear(bImage,q);
+    if(distanceRGBA(a,b)<.04 && distanceRGBA(a,newer)>.05 &&
+       distanceRGBA(a,bilinear(bImage,p))>.05 && distanceRGBA(b,bilinear(aImage,q))>.05){
+        value=mix(a,b,timeFraction);
+        return true;
+    }
+    return false;
+}
 vec4 between(vec2 pos){
     vec4 newer=bilinear(bImage,pos);
     float delta=distanceRGBA(bilinear(aImage,pos),newer);
+    if(delta<.012 && operation==9){
+        ivec2 tile=clamp(ivec2(floor((pos+.5)/6.0)),ivec2(0),textureSize(historyImage,0)-1);
+        vec4 paths=(floor(texelFetch(historyImage,tile,0)*255.0+.5)-128.0)*.5;
+        vec4 sampleColor;
+        if(bridge(pos,paths.xy,newer,sampleColor))return sampleColor;
+        if(bridge(pos,paths.zw,newer,sampleColor))return sampleColor;
+        return newer;
+    }
     if(delta<.012 && operation!=8)return newer;
     vec4 result=newer;
     float best=min(delta,.25);
@@ -129,14 +150,8 @@ vec4 between(vec2 pos){
             vec2 off=(i%4)<2?vec2(d,0):vec2(0,d);
             vec4 n=vectors(pos+((i%2)==0?off:-off));
             vec2 dir=dot(n.xy,n.xy)>dot(n.zw,n.zw)?n.xy:-n.zw;
-            if(dot(dir,dir)<100.0)continue;
-            vec2 p=pos-dir*timeFraction,q=pos+dir*(1.0-timeFraction);
-            if(!inside(p)||!inside(q))continue;
-            if(length(vectors(p).xy-dir)>1.5 || length(vectors(q).zw+dir)>1.5)continue;
-            vec4 a=bilinear(aImage,p),b=bilinear(bImage,q);
-            if(distanceRGBA(a,b)<.04 && distanceRGBA(a,newer)>.05 &&
-               distanceRGBA(a,bilinear(bImage,p))>.05 && distanceRGBA(b,bilinear(aImage,q))>.05)
-                return mix(a,b,timeFraction);
+            vec4 sampleColor;
+            if(bridge(pos,dir,newer,sampleColor))return sampleColor;
         }
         return newer;
     }
@@ -177,10 +192,10 @@ vec4 reconstruct(vec2 pos){
 void main(){
     vec2 pos=uv*sourceSize-.5;
     vec4 outColor;
-    bool temporal=operation==2 || operation==4 || operation==6 || operation==8;
+    bool temporal=operation==2 || operation==4 || operation==6 || operation==8 || operation==9;
     if(temporal && (timeFraction==0.0 || timeFraction==1.0)){
         outColor=timeFraction==0.0?bilinear(aImage,pos):bilinear(bImage,pos);
-    }else if(operation==6 || operation==8)outColor=between(pos);
+    }else if(operation==6 || operation==8 || operation==9)outColor=between(pos);
     else if(operation==7)outColor=reconstruct(pos);
     else if(temporal){
         vec2 p=pos-motion*timeFraction;
@@ -212,8 +227,12 @@ void main(){
 )GLSL";
 
 #include "MotionFlow.h"
-constexpr int Flow=6,Temporal=7,Pyramid=8;
+constexpr int Flow=6,Temporal=7,Pyramid=8,Cascade=9;
+bool hierarchical(int op){return op==Pyramid || op==Cascade;}
+bool usesFlow(int op){return op==Flow || hierarchical(op);}
 void shutdown(){
+    if(trajectoryProgram&&g_glAlive)gl.DeleteProgram(trajectoryProgram);
+    trajectoryProgram=0;
     if(flowProgram&&g_glAlive)gl.DeleteProgram(flowProgram);
     flowProgram=0;
     if(program&&g_glAlive)gl.DeleteProgram(program);
@@ -254,7 +273,8 @@ int interpolation(const std::string& mode){
     if(mode=="guarded")return 4;
     if(mode=="flow")return Flow;
     if(mode=="pyramid")return Pyramid;
-    throw py::value_error("TRE interpolation mode must be blend, guarded, flow or pyramid.");
+    if(mode=="cascade")return Cascade;
+    throw py::value_error("TRE interpolation mode must be blend, guarded, flow, pyramid or cascade.");
 }
 
 // State is local to this GPU pass. Framebuffer resize and the shader must not
@@ -332,6 +352,16 @@ std::shared_ptr<Canvas> estimate(GLuint a,GLuint b,int w,int h,std::array<float,
         parent=std::move(map);
     }
 }
+std::shared_ptr<Canvas> trajectories(const Canvas& field){
+    prepareTrajectories();
+    auto paths=outputPool::acquire(field.width,field.height);
+    beginPass(trajectoryProgram,field.image->id,field.image->id,true);
+    glDisable(GL_DITHER);
+    gl.Uniform1i(trajectoryField,0);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    ++stats.motionPasses;
+    return paths;
+}
 void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
           std::array<float,2> motion={0,0},bool opaque=false,GLuint field=0,GLuint history=0,float weight=0,bool pyramid=false){
     prepare();
@@ -342,7 +372,7 @@ void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
         gl.Uniform1i(locations.field,2);
         gl.Uniform1i(locations.history,3);
         gl.Uniform1f(locations.weight,weight);
-        gl.Uniform1f(locations.vectorScale,pyramid || operation==Pyramid?.5f:.25f);
+        gl.Uniform1f(locations.vectorScale,pyramid || hierarchical(operation)?.5f:.25f);
         if(operation==Temporal)++stats.temporalFrames;
     }else{
         gl.Uniform1i(locations.field,0);
@@ -378,14 +408,15 @@ std::shared_ptr<Canvas> generate(const std::shared_ptr<Canvas>& a,const std::sha
                                  int w,int h,int op,float sharpness,float t,std::array<float,2> motion,float weight=0){
     checkTextureThread();requireWindowView("reconstruct texture");
     flushHud();
-    const bool needFlow=op==Temporal || ((op==Flow || op==Pyramid) && t>0 && t<1);
+    const bool needFlow=op==Temporal || (usesFlow(op) && t>0 && t<1);
     State state(needFlow);
     MeasureStage timer{stats.upscaleMs};
     const GLuint x=a->image->id,y=b?b->image->id:x;
     std::shared_ptr<Canvas> map;
-    if(needFlow)map=estimate(op==Temporal?y:x,op==Temporal?x:y,a->width,a->height,motion,false,op==Pyramid);
+    if(needFlow)map=estimate(op==Temporal?y:x,op==Temporal?x:y,a->width,a->height,motion,false,hierarchical(op));
+    auto paths=map && op==Cascade?trajectories(*map):nullptr;
     auto result=outputPool::acquire(w,h);
-    draw(x,y,a->width,a->height,op,sharpness,t,motion,false,map?map->image->id:0,0,weight);
+    draw(x,y,a->width,a->height,op,sharpness,t,motion,false,map?map->image->id:0,paths?paths->image->id:0,weight);
     if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE GPU reconstruction failed.");
     return result;
 }

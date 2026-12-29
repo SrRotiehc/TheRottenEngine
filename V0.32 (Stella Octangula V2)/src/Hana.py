@@ -3664,6 +3664,7 @@ class ScriptGroup:
         self.shared = {} if shared is None else shared
         self._entries = {}
         self._closed = self._closing = False
+        self._events = []
         self._prefix = f"_tre_scripts_{id(self):x}"
         pkg = types.ModuleType(self._prefix)
         pkg.__package__ = self._prefix
@@ -3702,16 +3703,25 @@ class ScriptGroup:
             raise ValueError(f"TRE script already registered: {key}")
         module = importlib.import_module("." + key, self._prefix)
         hooks = {}
-        for stage in ("start", "update", "render", "stop"):
+        for stage in ("start", "update", "on_event", "render", "stop"):
             fn = getattr(module, stage, None)
             if fn is not None:
                 if not callable(fn):
                     raise TypeError(f"TRE expected callable {key}.{stage}")
                 hooks[stage] = fn
         if not hooks:
-            raise ValueError(f"TRE {key} has no start, update, render or stop hook")
+            raise ValueError(f"TRE {key} has no start, update, on_event, render or stop hook")
         self._entries[key] = _Script(module, hooks)
         return module
+
+    def emit(self, name, data=None):
+        """Queue a group-local event for the next dispatch before rendering."""
+        self._check()
+        if not isinstance(name, str):
+            raise TypeError("TRE event name must be a string")
+        if not name.strip():
+            raise ValueError("TRE event name cannot be empty")
+        self._events.append((name, data))
 
     def get(self, name):
         if not self._closing:
@@ -3754,6 +3764,7 @@ class ScriptGroup:
             self._closed = True
             self._closing = False
             self._entries.clear()
+            self._events.clear()
             for name in tuple(sys.modules):
                 if name == self._prefix or name.startswith(self._prefix + "."):
                     sys.modules.pop(name, None)
@@ -3792,6 +3803,23 @@ def loadScripts(root, *names, shared=None, persistent=False):
         raise
 
 
+def _dispatchScriptEvents(groups):
+    # Freeze all queues together. A handler may enqueue into any group,
+    # but cannot trigger a recursive handler chain during this flip.
+    batches = []
+    for group, entries in groups:
+        if group._events:
+            batches.append((group, entries, group._events))
+            group._events = []
+    for group, entries, events in batches:
+        for name, data in events:
+            if group._closed:
+                break
+            for key, item in entries:
+                if item.started and item.enabled and group._entries.get(key) is item:
+                    item.call(key, "on_event", group, name, data)
+
+
 def _runScripts():
     global _script_dispatch
     if _script_dispatch:
@@ -3800,26 +3828,27 @@ def _runScripts():
     try:
         # Snapshot registration, not enabled state. A removed/replaced item
         # cannot render after an update or after a change of scene.
-        items = []
+        groups = []
         for group in _script_groups:
             group._check()
-            items.extend((group, key, item) for key, item in group._entries.items())
+            groups.append((group, tuple(group._entries.items())))
         for stage in ("start", "update", "render"):
-            if stage == "update" and isPaused():
-                continue
-            for group, key, item in items:
-                if not item.enabled or group._entries.get(key) is not item:
-                    continue
-                if stage == "start":
-                    if not item.started:
-                        item.started = True
-                        item.call(key, stage, group)
-                elif item.started:
-                    if stage == "update":
-                        if isPaused():
-                            break
-                        item.call(key, stage, group, deltaTime())
-                    else:
-                        item.call(key, stage, group)
+            if stage == "render":
+                _dispatchScriptEvents(groups)
+            for group, entries in groups:
+                for key, item in entries:
+                    if not item.enabled or group._entries.get(key) is not item:
+                        continue
+                    if stage == "start":
+                        if not item.started:
+                            item.started = True
+                            item.call(key, stage, group)
+                    elif item.started:
+                        if stage == "update":
+                            if isPaused():
+                                break
+                            item.call(key, stage, group, deltaTime())
+                        else:
+                            item.call(key, stage, group)
     finally:
         _script_dispatch = False

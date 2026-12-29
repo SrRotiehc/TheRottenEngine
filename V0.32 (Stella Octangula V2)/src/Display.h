@@ -28,8 +28,8 @@ void displayFrame(bool primary=true){
     const auto rect=presentation(w,h);
     const bool temporal=requested && rect.w>=w_x && rect.h>=w_y &&
                         (rect.w>w_x || rect.h>w_y);
-    const bool pyramid=d.interpolate && d.interpolation==reconstruction::Pyramid;
-    const bool flow=d.interpolate && (pyramid || d.interpolation==reconstruction::Flow);
+    const bool pyramid=d.interpolate && reconstruction::hierarchical(d.interpolation);
+    const bool flow=d.interpolate && reconstruction::usesFlow(d.interpolation);
     if(!temporal){
         d.releaseResolved();
         if(!d.interpolate){d.releaseHistory();presentScene(smoothing);return;}
@@ -55,7 +55,7 @@ void displayFrame(bool primary=true){
         d.lastRoll=g_camera.roll;d.lastFov=g_camera.fov;d.lastZoom=g_camera.zoom;
         d.drawableW=w;d.drawableH=h;
         const bool accumulate=temporal && d.valid && d.history>0;
-        std::shared_ptr<Canvas> field;
+        std::shared_ptr<Canvas> field,paths;
         const int count=d.multiplier;
         auto late=[&](int slot){
             // Skip a stale slot when less than half of its interval remains.
@@ -78,13 +78,19 @@ void displayFrame(bool primary=true){
             }
         };
         if(d.valid && d.interpolate){
+            // Gather once per real pair, never for temporal-only frames.
+            if(field && d.interpolation==reconstruction::Cascade && !late(count-1)){
+                MeasureStage generation{stats.frameGenMs};
+                paths=reconstruction::trajectories(*field);
+            }
             for(int slot=1;slot<count;++slot){
                 if(late(slot) || (flow && !field)){++stats.skippedFrames;continue;}
                 {
                     MeasureStage generation{stats.frameGenMs};
                     output();
                     reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,d.interpolation,
-                                         0,float(slot)/count,d.motion,true,flow?field->image->id:0);
+                                         0,float(slot)/count,d.motion,true,flow?field->image->id:0,
+                                         paths?paths->image->id:0);
                 }
                 if(paceEnabled(primary)){
                     glFlush();
@@ -218,7 +224,8 @@ void bindDisplay(py::module_& m){
         if(on){
             reconstruction::State state;
             reconstruction::prepare();
-            if(op==reconstruction::Flow || op==reconstruction::Pyramid)reconstruction::prepareFlow();
+            if(reconstruction::usesFlow(op))reconstruction::prepareFlow();
+            if(op==reconstruction::Cascade)reconstruction::prepareTrajectories();
         }
         if(cut || on!=d.interpolate || (on && d.interpolation!=op))d.valid=false;
         if(on!=d.interpolate || multiplier!=d.multiplier || op!=d.interpolation)d.resetRates();

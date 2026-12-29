@@ -17,7 +17,7 @@ ROW = re.compile(r'^\| <a name="([^"]+)"></a>(.+?) \| (.*) \|$')
 RESULTS = {
     "tre.loadScripts": "ScriptGroup", "ScriptGroup.add": "ModuleType",
     "ScriptGroup.get": "ModuleType", "ScriptGroup.enable": "None",
-    "ScriptGroup.remove": "None", "ScriptGroup.close": "None",
+    "ScriptGroup.emit": "None", "ScriptGroup.remove": "None", "ScriptGroup.close": "None",
     "Camera.axes": "(right, up, forward)", "Model.axes": "(local X, local Y, local Z)",
     "tre.start": "None", "tre.setGPU": "list", "tre.timer": "Timer",
     "tre.gradualAdd": "callable", "tre.lerp": "number or tuple", "tre.setScene": "None", "tre.restartScene": "None",

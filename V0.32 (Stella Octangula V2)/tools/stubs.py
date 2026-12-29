@@ -19,6 +19,7 @@ SHAPES = {
 }
 PARAMS = {
     "tre.loadScripts":{"root":"str | PathLike[str] | Project","shared":"dict | None","persistent":"bool"},
+    "ScriptGroup.emit":{"name":"str"},
     "ScriptGroup.add":{"name":"str"}, "ScriptGroup.get":{"name":"str"},
     "ScriptGroup.enable":{"name":"str","on":"bool"}, "ScriptGroup.remove":{"name":"str"},
     "tre.own":{"resource":"_T","cleanup":"Callable[[],Any] | None","persistent":"bool"},

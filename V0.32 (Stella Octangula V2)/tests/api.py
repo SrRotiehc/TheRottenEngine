@@ -36,6 +36,7 @@ def window():
         module = call(scripts.add,"logic")
         assert module is call(scripts.get,"logic.py")
         call(scripts.enable,"logic")
+        call(scripts.emit,"ready")
         e.flip()
         assert scripts.shared["ready"]
         call(scripts.remove,"logic")
