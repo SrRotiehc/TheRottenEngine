@@ -1,6 +1,6 @@
 # TheRottenEngine (TRE) V0.31 · Hana V2
 
-[Download modules](Compilations/) · [Guia prático em português](docs/HANA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_V2.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-portable.yml?query=branch%3Adev%2Fv0.31)
+**[Features](FEATURES.md)** / [Recursos](docs/FEATURES.pt-BR.md) · [Download modules](Compilations/) · [Guia prático em português](docs/HANA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_V2.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-portable.yml?query=branch%3Adev%2Fv0.31)
 
 **New to TRE?** [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos em português](docs/PRIMEIROS_PASSOS.pt-BR.md)
 

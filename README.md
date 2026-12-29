@@ -2,7 +2,7 @@
 
 ### TheRottenEngine (TRE)
 
-**[V0.31 · Hana V2](V0.31%20%28Hana%20V2%29/)** · [Downloads](V0.31%20%28Hana%20V2%29/Compilations/) · [Guia da V0.31](V0.31%20%28Hana%20V2%29/docs/HANA_V2.pt-BR.md) · [Medições](V0.31%20%28Hana%20V2%29/docs/MEDICOES_V2.pt-BR.md) · [MIT License](V0.31%20%28Hana%20V2%29/LICENSE)
+**[V0.31 · Hana V2](V0.31%20%28Hana%20V2%29/)** · **[Features](V0.31%20%28Hana%20V2%29/FEATURES.md)** / [Recursos](V0.31%20%28Hana%20V2%29/docs/FEATURES.pt-BR.md) · [Downloads](V0.31%20%28Hana%20V2%29/Compilations/) · [Guia da V0.31](V0.31%20%28Hana%20V2%29/docs/HANA_V2.pt-BR.md) · [Medições](V0.31%20%28Hana%20V2%29/docs/MEDICOES_V2.pt-BR.md) · [MIT License](V0.31%20%28Hana%20V2%29/LICENSE)
 
 A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a native C++17 module for graphics, input, animation, physics and audio. Desktop modules target Linux and Windows on x64 and ARM64 using SDL2 and OpenGL 3.3. Android uses a separate embedded runtime and OpenGL ES.
 
