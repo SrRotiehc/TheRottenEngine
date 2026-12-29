@@ -1,0 +1,171 @@
+name: Hana V2 Android compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/v0.31]
+    paths:
+      - 'V0.31 (Hana V2)/tools/android/**'
+      - 'V0.31 (Hana V2)/tre.cpp'
+      - 'V0.31 (Hana V2)/src/**'
+      - 'V0.31 (Hana V2)/cmake/**'
+      - 'V0.31 (Hana V2)/tools/tre_doctor.py'
+      - '.github/workflows/hana-v2-android.yml'
+permissions:
+  contents: read
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Reuse only identical native probe inputs
+        uses: actions/cache@v5
+        id: probe
+        with:
+          path: V0.31 (Hana V2)/mobile-out/tre-android-*
+          key: hana-v2-android-probe-v1-${{ hashFiles('V0.31 (Hana V2)/src/**', 'V0.31 (Hana V2)/tre.cpp', 'V0.31 (Hana V2)/cmake/**', 'V0.31 (Hana V2)/tools/android/**', 'V0.31 (Hana V2)/tools/tre_doctor.py', 'V0.31 (Hana V2)/tests/android_project_builder.py') }}
+      - name: Verify hosts and compile both graphics profiles
+        if: steps.probe.outputs.cache-hit != 'true'
+        working-directory: V0.31 (Hana V2)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y acl libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          python3 -ISB tests/android_project_builder.py
+          for p in gles30 gles32; do
+            TRE_GLES_PROFILE=$p LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DIR="$RUNNER_TEMP/$p" python3 -ISB tools/android/gles_probe.py
+          done
+          bash tools/android/ci_cross.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-compatibility-probe
+          path: V0.31 (Hana V2)/mobile-out/tre-android-*
+          if-no-files-found: error
+  emulator:
+    needs: cross
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 24, image: default }
+          - { api: 29, image: google_apis }
+          - { api: 33, image: google_apis }
+          - { api: 35, image: google_apis_ps16k }
+          - { api: 36, image: google_apis }
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-compatibility-probe
+      - name: Boot and verify real rendered pixels
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image='system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64'
+          sdkmanager "emulator" "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n hana -k "$image" -p "$ANDROID_AVD_HOME/hana.avd" --force
+          test -f "$ANDROID_AVD_HOME/hana.avd/config.ini"
+          if ! test -f "$ANDROID_AVD_HOME/hana.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/hana.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" '${{ matrix.api }}' >"$ANDROID_AVD_HOME/hana.ini"
+          fi
+          emulator -list-avds | grep -x hana
+          if ! command -v setfacl; then sudo apt-get update -qq; sudo apt-get install -y acl; fi
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          emulator -avd hana -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 >avd.log 2>&1 &
+          pid=$!
+          trap 'tail -40 avd.log; kill "$pid" 2>/dev/null || true' EXIT
+          adb start-server
+          for n in {1..150}; do
+            kill -0 "$pid" 2>/dev/null || exit 1
+            if timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          if [[ "$image" == *ps16k* ]]; then adb shell getconf PAGE_SIZE | grep 16384; fi
+          # sys.boot_completed can precede the first HOME launch. Wait for
+          # the desktop so it cannot replace SDL while it creates its surface.
+          adb shell input keyevent KEYCODE_WAKEUP
+          if (( ${{ matrix.api }} >= 26 )); then adb shell wm dismiss-keyguard; fi
+          timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+          adb install tre-android-probe.apk
+          if [[ "$image" == *ps16k* ]]; then
+            # The API 35 16K image can restart system_server while assigning
+            # default roles after install. Only launch once Android is ready.
+            # Never retry the game or clear its logs after a launch failure.
+            previous=""
+            stable=0
+            for n in {1..60}; do
+              kill -0 "$pid" 2>/dev/null || exit 1
+              server=$(timeout 5 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
+              if [[ "$server" =~ ^[0-9]+$ && "$server" == "$previous" ]] &&
+                  timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1' &&
+                  timeout 5 adb shell pm path org.tre.probe 2>/dev/null | grep -q '^package:'; then
+                stable=$((stable+1))
+                if (( stable >= 10 )); then break; fi
+              else
+                echo "Waiting for Android services after installation (system_server=$server)"
+                stable=0
+              fi
+              previous="$server"
+              sleep 2
+            done
+            if (( stable < 10 )); then
+              adb logcat -d -b crash | tail -80 || true
+              exit 1
+            fi
+            echo "Android services ready (system_server=$server)"
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+          fi
+          game_pid() {
+            if (( ${{ matrix.api }} < 26 )); then
+              adb shell ps | tr -d '\r' | awk '$NF=="org.tre.probe:tre" {print $2}'
+            else
+              adb shell pidof org.tre.probe:tre | tr -d '\r'
+            fi
+          }
+          # Keep the launch PID so exit information remains available after
+          # a very early failure, even when another service also crashed.
+          adb shell am start -W -n org.tre.probe/.TreActivity
+          launch_pid=$(game_pid || true)
+          for i in {1..45}; do
+            adb logcat -d -s TREProbe >activity.log
+            if grep -q TRE_ANDROID_RENDER_OK activity.log; then
+              cat activity.log
+              game=$(game_pid)
+              test -n "$game"
+              adb shell settings put system font_scale 1.15
+              for n in {1..15}; do
+                adb logcat -d -s TREProbe >config.log
+                if grep -q 'TRE_ANDROID_CONFIG fontScale=1.15' config.log; then
+                  sleep 2
+                  test "$(game_pid)" = "$game"
+                  grep 'TRE_ANDROID_CONFIG fontScale=1.15' config.log
+                  echo 'TRE_ANDROID_SAME_PROCESS_OK'
+                  exit 0
+                fi
+                sleep 1
+              done
+              cat config.log
+              break
+            fi
+            sleep 2
+          done
+          cat activity.log
+          adb shell dumpsys activity activities | head -100 || true
+          adb logcat -d -s AndroidRuntime linker SDL ActivityTaskManager ActivityManager | grep -E 'org.tre.probe|TRE|SDL|FATAL|Exception' | tail -120 || true
+          if (( ${{ matrix.api }} >= 30 )); then
+            adb shell dumpsys activity exit-info org.tre.probe | head -120 || true
+          fi
+          if [[ "$launch_pid" =~ ^[0-9]+$ ]]; then
+            adb logcat -d -b main -b system -b crash --pid="$launch_pid" | tail -120 || true
+          fi
+          adb logcat -d -b crash | grep -C 8 'org.tre.probe' | tail -100 || true
+          adb logcat -d -b crash | tail -80 || true
+          exit 1
