@@ -365,7 +365,7 @@ struct RenderStats {
     std::uint64_t gpuPoses=0,cpuPoses=0,poseBytes=0;
     std::uint64_t visibleModels=0,culledModels=0,triangles=0,staticUploads=0,collisionChecks=0;
     int objectLights=0;
-    double cpuMs=0,gpuMs=0,upscaleMs=0,lightingMs=0,rayTracingMs=0;
+    double cpuMs=0,gpuMs=0,upscaleMs=0,intermediateSwapMs=0,lightingMs=0,rayTracingMs=0;
     int culledLights=0,interpolatedFrames=0,historyResets=0;
     unsigned textureBreaks=0,stateBreaks=0,capacityBreaks=0;
 } stats,lastStats;
@@ -4021,6 +4021,7 @@ NB_MODULE(tre,m){
         d["hudStateBreaks"]=s.stateBreaks;
         d["hudCapacityBreaks"]=s.capacityBreaks;
         d["upscaleMs"]=s.upscaleMs;
+        d["intermediateSwapMs"]=s.intermediateSwapMs;
         d["lightingMs"]=s.lightingMs;
         d["rayTracingMs"]=s.rayTracingMs;
         d["visibleModels"]=s.visibleModels;

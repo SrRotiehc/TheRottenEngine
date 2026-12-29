@@ -51,6 +51,19 @@ def check(folder):
     capture(model)
     assert be.rayTracingInfo()["fallbackIndex"]==16
     assert be.profilerReport()["frames"][-1]["windows"][0]["ray"]["fallbackIndex"]==16
+    primary=be.currentWindow()
+    secondary=be.createWindow(96,64,"Profiler")
+    for i in range(16):
+        plain.render()
+    model.render()
+    be.useWindow(secondary)
+    plain.render()
+    be.flip()
+    windows={row["window"]:row for row in be.profilerReport()["frames"][-1]["windows"]}
+    assert windows[primary]["ray"]["fallbackIndex"]==16
+    assert windows[secondary]["ray"]["fallbackIndex"]==-1
+    be.useWindow(primary)
+    be.closeWindow(secondary)
     be.setRayTracing(False)
     be.showProfiler(True)
     be.flip()

@@ -2,7 +2,7 @@
 // Optional spatial reconstruction and bounded, application-driven frame interpolation.
 // No implicit temporal history, third-party SDK or extra simulation/presentation.
 namespace reconstruction {
-inline GLuint program=0;
+inline GLuint program=0,linearSampler=0;
 inline int presentationFilter=0;
 inline float presentationSharpness=0.25f;
 
@@ -34,6 +34,9 @@ vec4 samplePixel(sampler2D s,vec2 xy){
     return premult(value);
 }
 vec4 bilinear(sampler2D s,vec2 pos){
+    // Completed scene targets carry composited RGB. The sampler can
+    // interpolate in hardware. RGBA assets still require premultiplication.
+    if(opaqueSource!=0)return vec4(textureLod(s,(pos+.5)/sourceSize,0.0).rgb,1.0);
     vec2 i=floor(pos), f=fract(pos);
     vec4 a=samplePixel(s,i),b=samplePixel(s,i+vec2(1,0));
     vec4 c=samplePixel(s,i+vec2(0,1)),d=samplePixel(s,i+vec2(1,1));
@@ -97,14 +100,14 @@ void main(){
         // separate layers or application-specific motion fields.
         if(operation==4){
             // Reject a disocclusion instead of blending unrelated surfaces.
-            vec4 newer=bilinear(bImage,pos);
+            bool stationary=all(equal(motion,vec2(0.0)));
+            vec4 newer=stationary?b:bilinear(bImage,pos);
             if(!inside(p)||!inside(q))outColor=newer;
             else{
                 vec4 delta=abs(a-b);
                 float difference=max(max(delta.r,delta.g),max(delta.b,delta.a));
                 float confidence=1.0-smoothstep(.07,.30,difference);
-                vec4 stable=bilinear(aImage,pos);
-                if(contrast(stable,newer)<.005 && difference>.02)confidence=0.0;
+                if(!stationary && difference>.02 && contrast(bilinear(aImage,pos),newer)<.005)confidence=0.0;
                 outColor=mix(newer,mix(a,b,timeFraction),confidence);
             }
         }else if(!inside(p)&&inside(q))outColor=b;
@@ -119,14 +122,22 @@ void main(){
 
 void shutdown(){
     if(program&&g_glAlive)gl.DeleteProgram(program);
+    if(linearSampler&&g_glAlive)gl.DeleteSamplers(1,&linearSampler);
+    linearSampler=0;
     program=0;presentationFilter=0;presentationSharpness=.25f;
 }
 struct Uniforms {
     GLint a,b,size,operation,sharpness,time,opaque,motion;
 } locations{};
 void prepare(){
-    if(program)return;
-    program=Pipeline::makeProgram(vertex,fragment);
+    if(program && linearSampler)return;
+    if(!program)program=Pipeline::makeProgram(vertex,fragment);
+    gl.GenSamplers(1,&linearSampler);
+    if(!linearSampler)throw std::runtime_error("TRE could not allocate interpolation sampler");
+    gl.SamplerParameteri(linearSampler,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    gl.SamplerParameteri(linearSampler,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    gl.SamplerParameteri(linearSampler,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    gl.SamplerParameteri(linearSampler,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     auto u=[](const char* name){return gl.GetUniformLocation(program,name);};
     locations={u("aImage"),u("bImage"),u("sourceSize"),u("operation"),u("sharpness"),
                u("timeFraction"),u("opaqueSource"),u("motion")};
@@ -194,7 +205,7 @@ void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
     glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     gl.UseProgram(program);gl.BindVertexArray(g_hudQuad.vao);
     for(int i=0;i<2;++i){
-        gl.ActiveTexture(GL_TEXTURE0+i);gl.BindSampler(i,0);glBindTexture(GL_TEXTURE_2D,i?b:a);
+        gl.ActiveTexture(GL_TEXTURE0+i);gl.BindSampler(i,opaque?linearSampler:0);glBindTexture(GL_TEXTURE_2D,i?b:a);
     }
     gl.Uniform1i(locations.a,0);
     gl.Uniform1i(locations.b,1);

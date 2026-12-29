@@ -2,7 +2,11 @@ name: Hana V2 validation
 on:
   push:
     branches: [dev/v0.31]
-    paths: ['V0.31 (Hana V2)/**', '.github/workflows/hana-v2.yml']
+    paths:
+      - 'V0.31 (Hana V2)/**'
+      - '!V0.31 (Hana V2)/**/*.md'
+      - '!V0.31 (Hana V2)/Compilations/**'
+      - '.github/workflows/hana-v2.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,6 +46,9 @@ jobs:
           SDL_AUDIODRIVER: dummy
         run: |
           export PYTHONPATH="$PWD/build:$PWD/tests:$PWD/tools:$PWD/tools/networking"
+          # A checkout can contain portable binaries. Exercise the module just built.
+          rm -f Compilations/tre*.so
+          xvfb-run -a python -B tools/benchmark_display.py --quick --output display.json
           python -B tools/reference.py --engine build --check
           python -B tools/stubs.py --engine build --check
           xvfb-run -a python -B tests/upscaling.py
@@ -63,6 +70,7 @@ jobs:
           name: performance-${{ github.sha }}
           path: |
             V0.31 (Hana V2)/report.json
+            V0.31 (Hana V2)/display.json
             V0.31 (Hana V2)/frames
           if-no-files-found: ignore
   queries:
@@ -101,3 +109,34 @@ jobs:
             /tmp/check 2>&1 | tee /tmp/result
             if grep -Eq 'Validation Error|VUID-' /tmp/result; then exit 1; fi
           done
+  transfer:
+    needs: linux
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: hana-v2-linux
+          path: module
+      - name: Compare staged and direct transfers against the same frames
+        run: |
+          apt-get -o Acquire::Retries=3 update -qq
+          apt-get install -y --no-install-recommends python3 libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri libgl1 libegl1 libassimp5 libsdl2-2.0-0 libturbojpeg0 libwebp-dev xvfb xauth
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          export PYTHONPATH="$PWD/module" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          cd "V0.31 (Hana V2)"
+          xvfb-run -a python3 tools/benchmark_display.py --quick --transfer vulkan --output transfer.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: transfer-${{ github.sha }}
+          path: V0.31 (Hana V2)/transfer.json
+          if-no-files-found: error

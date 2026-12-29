@@ -532,5 +532,39 @@ try:
 finally:
     e.quit()
     e.setCompatibility(None)
+e.start(128,96)
+try:
+    call(e.setProfiler,frames=5)
+    call(e.showProfiler,True)
+    call(e.warmup,upscaling=True)
+    call(e.actionContext,"play")
+    call(e.bindAction,"jump",["space","gamepad_a"])
+    for fn in (e.actionPressed,e.actionDown,e.actionReleased):
+        call(fn,"jump")
+    call(e.actionAxis,"left","right")
+    bindings=call(e.inputMap)
+    call(bindings.context,"menu")
+    call(bindings.bind,"select",["return","mouse:left"])
+    for fn in (bindings.value,bindings.down,bindings.pressed,bindings.released):
+        call(fn,"select")
+    with tempfile.TemporaryDirectory() as directory:
+        call(bindings.save,str(Path(directory)/"controls.json"))
+        call(bindings.clear)
+        task=call(e.preload,directory)
+        assert call(task.ready) and not call(task.result)
+        assert call(task.progress)["total"]==0
+        call(task.close)
+    released=[]
+    call(e.registerScene,"test",lambda:None)
+    call(e.loadScene,"test")
+    call(e.own,object(),lambda:released.append(True))
+    call(e.changeScene,"test")
+    assert released==[True]
+    call(e.unloadScene,"test")
+    e.flip()
+    assert call(e.profilerReport)["frames"]
+    e.setProfiler(False)
+finally:
+    e.quit()
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

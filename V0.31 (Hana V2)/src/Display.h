@@ -31,7 +31,10 @@ void displayFrame(){
             glViewport(rect.x,rect.y,rect.w,rect.h);
             if(rect.w!=w || rect.h!=h)glClear(GL_COLOR_BUFFER_BIT);
             reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,d.interpolation,0,.5f,d.motion,true);
-            SDL_GL_SwapWindow(g_window);
+            {
+                MeasureStage swapTime{stats.intermediateSwapMs};
+                SDL_GL_SwapWindow(g_window);
+            }
             ++stats.interpolatedFrames;
         }
         gl.BindFramebuffer(GL_READ_FRAMEBUFFER,sceneTarget.fbo);
@@ -78,7 +81,7 @@ void adjustDisplay(){
     }
     // Some software drivers time only the queued GPU work, while the
     // final blit blocks on the CPU. Do not count overlapping work twice.
-    const double sample=std::max(lastStats.gpuMs,lastStats.cpuMs);
+    const double sample=std::max(lastStats.gpuMs,lastStats.cpuMs-lastStats.intermediateSwapMs);
     if(!(sample>0) || !std::isfinite(sample))return;
     d.average=d.average>0?d.average*.88+sample*.12:sample;
     if(++d.frames<24)return;
