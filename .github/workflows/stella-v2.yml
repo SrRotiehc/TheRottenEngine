@@ -54,6 +54,7 @@ jobs:
           python -B tools/stubs.py --engine build --check
           xvfb-run -a python -B tests/upscaling.py
           xvfb-run -a python -B tests/stella.py
+          SDL_VIDEODRIVER=offscreen EGL_PLATFORM=surfaceless python -B tests/documentation.py --engine build
           xvfb-run -a python -B tools/examples/scripts/main.py --smoke
           xvfb-run -a python -B tools/benchmark_framegen.py --quick --output framegen.json
           python -B cmake/BuildChecks.py manifest build

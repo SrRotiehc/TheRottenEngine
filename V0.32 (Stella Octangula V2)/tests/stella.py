@@ -153,6 +153,30 @@ def stop(game): game.shared['closed'] = True
     return counts
 
 
+def combined():
+    # Exercise the multi-file ball scene with a shared field across frame gen
+    # and temporal upscaling, regardless of the interpolation multiplier.
+    be.setFPS(0)
+    be.setResolution(160,90)
+    be.setUpscaling("temporal")
+    be.setRayTracing(True,backend="gpu",reflectivity=.25)
+    root = Path(__file__).resolve().parents[1]/"tools/examples/scripts"
+    group = be.loadScripts(root,"world","actors.player","follow")
+    real = 0
+    for mode, multiplier in (("blend",2),("guarded",3),("flow",4),("pyramid",2)):
+        be.setFrameInterpolation(True,mode=mode,multiplier=multiplier,cut=True)
+        for i in range(4):
+            be.flip()
+            real += 1
+            stats = be.renderStats()
+            passes = 3 if mode == "pyramid" else 1
+            assert stats["motionPasses"] == (passes if i else 0), stats
+            assert stats["interpolatedFrames"] == (multiplier-1 if i else 0), stats
+            assert stats["temporalFrames"] == int(i>0), stats
+            assert be.rayTracingInfo()["backend"] == "gpu"
+            assert group.shared["ticks"] == real
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         be.start(128,96,"Stella Octangula V2")
@@ -163,4 +187,9 @@ if __name__ == "__main__":
         finally:
             be.quit()
         assert counts["closed"]
+    be.start(256,144,"Stella RT")
+    try:
+        combined()
+    finally:
+        be.quit()
     print("TRE_STELLA_OK")

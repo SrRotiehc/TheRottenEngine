@@ -81,8 +81,23 @@ def run_example(name, number, script):
     tre.running = lambda: saved["running"]() and frame < 5
     tre.flip, tre.keyPressed, tre.keyDown, tre.mouseBTPressed = flip, pressed, held, click
     scope = {"__name__": "__main__"}
+    # Display configuration snippets are explicitly inserted after start().
+    # Supply that context and drive real presentation through history warmup.
+    display_options = script.lstrip().startswith(("be.setResolution(", "be.setFrameInterpolation("))
     try:
+        if display_options:
+            tre.start(800,450,"Display options")
+            tre.setFPS(0)
+            scope["be"] = tre
         exec(compile(script, f"{name} example {number}", "exec"), scope)
+        if display_options:
+            for _ in range(3):
+                tre.flip()
+            info = tre.renderStats()
+            if "be.setFrameInterpolation(True" in script:
+                assert info["interpolatedFrames"] == 1, info
+            elif "be.setFrameInterpolation(False)" in script:
+                assert info["interpolatedFrames"] == 0, info
         if "tre.start(" in script or "be.start(" in script:
             assert frame == 5 and not saved["running"](), (name,number,frame)
         if "binding" in scope or "stick_and_jump" in scope:
@@ -104,8 +119,28 @@ def run_example(name, number, script):
             tre.quit()
 
 
+def multi_file_example():
+    import tempfile
+    scripts = blocks("STELLA_V2.pt-BR.md", "python")
+    with tempfile.TemporaryDirectory() as directory:
+        for file, source in zip(("main.py","jogador.py","visao.py"), scripts, strict=False):
+            (Path(directory)/file).write_text(source, encoding="utf-8")
+        entry = Path(directory)/"main.py"
+        saved = tre.running
+        ticks = iter([True]*5 + [False])
+        tre.running = lambda: next(ticks)
+        try:
+            exec(compile(scripts[0],str(entry),"exec"), {"__name__":"__main__","__file__":str(entry)})
+            assert next(ticks,None) is None and not saved()
+        finally:
+            tre.running = saved
+            if tre.gpuCapabilities() is not None:
+                tre.quit()
+
+
 check_keys()
-count = 0
+multi_file_example()
+count = 1
 for name in ("INPUT.md", "GUIA.pt-BR.md", "REALTIME.md", "GETTING_STARTED.md", "PRIMEIROS_PASSOS.pt-BR.md"):
     for number, script in enumerate(blocks(name, "python"), 1):
         run_example(name, number, script)
