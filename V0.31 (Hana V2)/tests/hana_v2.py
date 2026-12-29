@@ -167,4 +167,6 @@ if __name__=="__main__":
             check(Path(tmp))
     finally:
         be.quit()
+    import mesh_collision
+    mesh_collision.check()
     print("HANA_V2_OK")

@@ -2,13 +2,14 @@
 
 In development on `dev/v0.31`. [Portuguese migration notes](docs/HANA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_V2.pt-BR.md)
 
+- Added opt-in `collider="mesh"` for 3D physics and scene queries. A local triangle BVH preserves holes and concave surfaces, tracks mesh edits and supports shared static geometry. Try `tools/examples/plataforma.py`.
 - Updated spatial queries, per-window performance reporting and an atlas tool with edge padding.
 - Added an action map, scoped scenes, bounded asset preloading, GPU warmup and adaptive physics playback.
 - Added separate ray material updates, mesh acceleration reuse, OpenGL diffuse maps with cutouts and experimental Vulkan PBO uploads.
 - Added nearest and four-tap spatial filtering, guarded temporal interpolation and separate intermediate swap timing.
 - Added opt-in `temporal` upscaling and `flow` frame interpolation. A shared GPU motion field supports local movement in both directions. Per-window history resets on cuts, size changes and camera jumps.
 - Added motion and temporal counters, pixel regression tests, a `--temporal` benchmark and U/F toggles in the ball example.
-- Added three Python examples, a generated module stub, packaging checks, a layered tile map, editor history and benchmarks.
+- Added four Python examples, a generated module stub, packaging checks, a layered tile map, editor history and benchmarks.
 
 # TheRottenEngine V0.30 · Hana
 

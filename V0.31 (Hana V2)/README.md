@@ -894,10 +894,27 @@ model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True,
 | `body="dynamic"` | Gravity, force and impacts change velocity. Mass must be positive. |
 | `body="static"` | Fixed solid such as a floor or wall. You can reposition it directly. |
 | `body="kinematic"` | Moves by velocity and can push dynamic bodies. Ignores forces and gravity. |
-| `collider="auto"` | Uses a sphere for a complete built-in sphere and an oriented bounding box for partial spheres and other models. Re-evaluated on `reshapeSphere()` and `replaceMesh()`. Override with `"sphere"`, `"box"` or `"capsule"`. |
-| `size`, `offset` | Optional local triples. Size sets full positive dimensions. Offset sets the center relative to the model origin. Defaults use the mesh bounds, including off-center imported geometry. A sphere uses the largest scaled dimension as its diameter. Zero-thickness geometry gets a thickness of 0.02 world units. |
+| `collider="auto"` | Uses a sphere for a complete built-in sphere and an oriented bounding box for partial spheres and other models. Re-evaluated on `reshapeSphere()` and `replaceMesh()`. Override with `"sphere"`, `"box"`, `"capsule"` or `"mesh"`. |
+| `collider="mesh"` | Match the indexed triangles of the 3D model. Applies to individual models and groups. |
+| `size`, `offset` | Optional local triples for primitive colliders. Size sets full positive dimensions. Offset sets the center relative to the model origin. Defaults use the mesh bounds, including off-center imported geometry. A sphere uses the largest scaled dimension as its diameter. Zero-thickness geometry gets a thickness of 0.02 world units. |
 | `friction`, `restitution` | Values from 0 to 1. Pair friction is the geometric mean. The greater restitution sets bounce. Slow impacts settle. |
 | `sensor=True` | Detect overlap without blocking movement. Use a static sensor for a stationary pickup or goal. |
+
+### Mesh collisions
+
+```python
+stage = be.loadModel("stage.obj")
+stage.addPhysics("static", collider="mesh")
+ball = be.loadModel("sphere", pos=(0, 3, 0))
+ball.addPhysics("dynamic", collider="sphere")
+```
+
+Use this for openings, ramps and concave surfaces. Run `python tools/examples/plataforma.py` and press M to compare a mesh with its enclosing box. Space resets the balls. Only the middle ball passes through the opening in mesh mode.
+
+- The broad phase rejects distant bodies with bounds. Final contacts, sensors, grounding, overlap queries and rays use the actual triangles. Contact works with boxes, spheres, capsules and other triangle surfaces. Both sides of a face are active. A body completely inside a closed mesh and clear of every surface has no contact. A ray cast there hits the first surface along its path.
+- Set position, rotation and scale on the model. `size` and `offset` are invalid for mesh colliders. Topology or vertex edits, `reshapeSphere` and `replaceMesh` update the collider. The engine ignores zero-area faces. An initial mesh needs at least one valid triangle. Edits that collapse every triangle temporarily disable surface contacts.
+- The engine builds a local triangle tree on demand. Unmodified static clones can share it. A rigid transform reuses the tree. Batch edits with `setVertices` to limit rebuilds. Collision uses the base geometry, independent of visual LOD, skin animation, shader displacement and transparent pixels in textures.
+- Static, kinematic and dynamic bodies are supported. Prefer simple colliders on moving actors when possible. Two detailed meshes can be expensive. The solver resolves a representative contact per pair on each iteration. Dynamic meshes start with rotation locked and use box inertia when unlocked. Thin surfaces can be skipped at extreme speeds.
 
 ### Control movement and query contacts
 
@@ -919,7 +936,7 @@ model.addPhysics(body="dynamic", collider="auto", mass=1.0, gravity=True,
 
 The solver estimates both the initial speed and the speed after force and gravity when choosing collision substeps. The normal `flip()` advances physics once after presentation for the next frame. It uses the engine's capped frame delta and a fixed 1/120 s accumulator. For deterministic stepping, call `be.setPhysicsAuto(False)` and then `be.stepPhysics(dt)` with 0 to 1 second per call. Use `be.setPhysicsAuto(True)` to resume. A manual step suppresses automatic advancement at the next `flip()` even if auto mode is enabled. Rendering a model twice never steps it twice.
 
-The native solver uses solid sphere, disk and box inertia. It applies normal and friction impulses at a representative contact point. Dynamic sphere and circle colliders start free to rotate. Dynamic boxes start locked to keep characters upright. Unlock them for off-center impacts. Rotation is about the collider center, including any offset. Box contacts use a single point, so a pile of rotating boxes can wobble. Concave meshes use simple proxy colliders. Explicit capsules use a swept sphere along local Y. The solver takes up to 16 subdivisions per tick for speed. Extreme speeds or teleporting with `pos()` or `move()` can still skip thin obstacles. Use velocity for continuous movement.
+The native solver uses solid sphere, disk and box inertia. It applies normal and friction impulses at a representative contact point. Dynamic sphere and circle colliders start free to rotate. Dynamic boxes start locked to keep characters upright. Unlock them for off-center impacts. Rotation is about the collider center, including any offset. Box contacts use a single point, so a pile of rotating boxes can wobble. Concave models use simple proxies by default. Choose `collider="mesh"` for triangle contacts. Explicit capsules use a swept sphere along local Y. The solver takes up to 16 subdivisions per tick for speed. Extreme speeds or teleporting with `pos()` or `move()` can still skip thin obstacles. Use velocity for continuous movement.
 
 ## Raster lighting and shadows
 

@@ -64,5 +64,59 @@ int main(){
         if(kind!=Type::Static)assert(std::abs(ts[1].pos[0]-3.)<1e-6);
         for(auto& b:bodies)w.detach(b);
     }
+    // Independent triangle tests on a plane with every third tile removed.
+    // Nonuniform scale, world rotation and a very large translation exercise
+    // the local BVH. Cast rays from both sides and sample away from seams.
+    {
+        constexpr int n=128;
+        std::vector<float> vertices;
+        std::vector<std::uint32_t> indices;
+        for(int x=0;x<n;++x)for(int z=0;z<n;++z){
+            if((x+z)%3==0)continue;
+            const auto i=std::uint32_t(vertices.size()/3);
+            for(auto p:std::array<std::array<int,2>,4>{{{0,0},{1,0},{1,1},{0,1}}})
+                vertices.insert(vertices.end(),{float(x+p[0]),0.f,float(z+p[1])});
+            indices.insert(indices.end(),{i,i+1,i+2,i,i+3,i+2});
+        }
+        Transform t;
+        t.scale={1.25f,.4f,2.f};t.rot={15,32,83};t.pos={1e6,2e6,-1e6};
+        Body floor(t,{},Type::Static,false,1,false,.5,0,false);
+        floor.useMesh(buildCollider(vertices,3,indices));
+        World world;world.attach(floor);
+        Transform q;
+        Body sphere(q,{{},{.3,.3,.3}},Type::Dynamic,true,1,false,0,0,false);
+        Vec axis=t.axes()[1];
+        for(int x=0;x<n;++x)for(int z=0;z<n;++z){
+            auto p=t.toWorld({(x+.4)*t.scale[0],0,(z+.6)*t.scale[2]});
+            double sign=(x%2)?-1.:1.;
+            Vec origin{},direction{};
+            for(int i=0;i<3;++i){
+                p[i]+=t.pos[i];
+                origin[i]=p[i]+sign*axis[i]*3;
+                direction[i]=-sign*axis[i];
+                q.pos[i]=p[i]+sign*axis[i]*.1;
+            }
+            const bool expected=(x+z)%3!=0;
+            auto result=world.raycast(origin,direction,5,~0u);
+            assert(bool(result.first)==expected);
+            if(expected)assert(std::abs(result.second-3.)<1e-7);
+            assert(sphere.touches(floor)==expected);
+            assert(floor.touches(sphere)==expected);
+        }
+        std::cout<<"MESH_TILES_OK "<<n*n<<" tests "<<indices.size()/3<<" triangles\n";
+    }
+    // Coplanar triangles may share a bounding box while separated in-plane.
+    {
+        Transform a,b;
+        Body one(a,{},Type::Static,false,1,false,0,0,false);
+        Body two(b,{},Type::Kinematic,false,1,false,0,0,false);
+        one.useMesh(buildCollider({0,0,0,3,0,0,0,0,3},3,{0,1,2}));
+        two.useMesh(buildCollider({3,0,3,3,0,1,1,0,3},3,{0,1,2}));
+        assert(!one.touches(two));
+        b.pos={-1,0,-1};
+        assert(one.touches(two));
+        assert(!coneHit(Shape(one),{2.9,1,2.9},{0,-1,0},5,2));
+        assert(coneHit(Shape(one),{1.1,1,1.1},{0,-1,0},5,2));
+    }
     std::cout<<"ORACLE_OK "<<checks<<" "<<hits<<" PAUSE_OK 9"<<std::endl;
 }

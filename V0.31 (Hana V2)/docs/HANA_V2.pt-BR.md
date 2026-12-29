@@ -13,6 +13,7 @@ No Linux x86_64 use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64 u
 ```sh
 python -c "import tre; print(tre.__version__, tre.__file__)"
 python tools/examples/bola.py
+python tools/examples/plataforma.py
 python tools/examples/arena.py
 python tools/examples/sala.py
 ```
@@ -20,10 +21,11 @@ python tools/examples/sala.py
 Confira se aparece `0.31`. Se houver uma cópia antiga de `tre` ao lado do script, ela pode ter preferência sobre o módulo novo. Para o preenchimento automático, mantenha `tre.pyi` junto do módulo ou copie a assinatura da raiz para a pasta do projeto. As wheels geradas pela versão já incorporam os tipos.
 
 - [Bola](../tools/examples/bola.py) usa WASD, espaço, controle e toque. R alterna o RT global, U alterna o upscaling temporal e F alterna a interpolação por movimento. A luz e a câmera acompanham a mesma cena.
+- [Plataforma](../tools/examples/plataforma.py) compara a colisão por malha com a caixa que envolve a plataforma. M muda o colisor e espaço solta as três bolas de novo.
 - [Arena](../tools/examples/arena.py) usa as setas, um atlas e células sólidas. Os blocos laranja delimitam a arena.
 - [Sala](../tools/examples/sala.py) abre um servidor local e conecta dois clientes. Use WASD e as setas para os dois jogadores. O encerramento libera as conexões.
 
-Os três exemplos aceitam `--smoke` para executar uma verificação curta. Use os arquivos na estrutura da versão, pois a arena importa `tilemap.py` e a sala importa `networking`.
+Os quatro exemplos aceitam `--smoke` para executar uma verificação curta. Use os arquivos na estrutura da versão, pois a arena importa `tilemap.py` e a sala importa `networking`.
 
 ## Renderização e apresentação
 
@@ -100,6 +102,26 @@ Consulte `be.renderStats()` após `flip()`. `motionPasses` conta os cálculos de
 - Com `backend="auto"` o lote texturizado compatível usa OpenGL. Ao exigir `"vulkan"` ou `"rtx"`, uma textura incompatível devolve o lote ao raster. `rayTracingInfo()` informa o backend efetivo e `fallbackIndex`, contado a partir de zero na ordem da fila 3D. O valor −1 indica ausência de um objeto responsável.
 - Trocar apenas a cor mantém a geometria. Mover um corpo rígido reaproveita a árvore OpenGL e ajusta os limites. Vulkan reutiliza a estrutura de aceleração de cada malha (BLAS) e atualiza as instâncias na estrutura de nível superior (TLAS). `meshBuilds`, `geometryBuilds`, `materialUpdates`, `materialUploads`, `refits` e `cacheHits` ajudam a distinguir o trabalho feito.
 - Vulkan usa `transfer="direct"` por padrão. `transfer="pbo"` alterna dois buffers de envio OpenGL e apresenta o quadro atual. Ainda há memória de host. `waitMs` mede a espera da submissão Vulkan. `readbackMs` mede a cópia para o buffer no caminho PBO. O caminho direto combina essa leitura com `uploadMs`. No OpenGL puro `uploadMs` mede a atualização dos dados das malhas. Os tempos são medidos no host e não equivalem a consultas individuais de tempo da GPU.
+
+## Colisão pela malha do modelo
+
+Use `collider="mesh"` quando o formato exato de uma superfície importar para o jogo. Uma bola pode cair no buraco de uma plataforma, subir uma rampa inclinada ou atravessar uma porta aberta. Aberturas precisam existir na geometria. Um desenho transparente na textura continua tendo a superfície por baixo.
+
+```python
+# Depois de be.start(), crie os dois corpos uma vez.
+cenario = be.loadModel("cenario.obj")
+cenario.addPhysics("static", collider="mesh")
+
+bola = be.loadModel("sphere", pos=(0, 3, 0))
+bola.addPhysics("dynamic", collider="sphere", restitution=.3)
+```
+
+No [exemplo da plataforma](../tools/examples/plataforma.py), a bola vermelha passa pela abertura entre as duas bolas amarelas. Aperte **M** para alternar entre `mesh` e `box` e **espaço** para repetir. Para trocar o colisor de um modelo que já tem física, chame `removePhysics()` e depois `addPhysics()`. Isso cria um novo corpo. Reaplique os parâmetros e a velocidade que quiser preservar.
+
+- **Forma.** A malha usa os triângulos do modelo pelos dois lados. Mova, gire e redimensione o próprio modelo. Não passe `size` nem `offset`. A caixa externa ajuda a descartar objetos distantes. O teste final usa os triângulos.
+- **Contatos.** Aceita caixas, esferas, cápsulas e outras malhas. Funciona com `static`, `kinematic`, `dynamic`, grupos, sensores, máscaras, eventos, `isGrounded()`, `raycast()`, `raycastBatch()` e consultas de sobreposição. O colisor representa a superfície. Um objeto totalmente dentro de uma malha fechada só toca nela ao alcançar uma face.
+- **Edições.** `setMesh()`, `setVertices()`, `replaceMesh()` e deformações explícitas atualizam o colisor. Para várias alterações prefira `setVertices()` a muitas chamadas de `setVertex()`. Objetos animados usam a malha base. A física não acompanha as poses individuais dos ossos, o nível de detalhe visual ou o deslocamento de um shader.
+- **Custo.** A engine organiza os triângulos em uma árvore espacial local que pode ser reutilizada por cópias do mesmo modelo. Mover o corpo preserva a árvore. Editar a geometria exige reconstrução. Use malhas detalhadas principalmente no cenário. Uma esfera para a bola e uma cápsula para o personagem costumam ser mais baratas. Corpos dinâmicos com malha começam com a rotação travada e usam uma aproximação de caixa para a inércia quando destravados. Movimentos muito rápidos podem atravessar superfícies finas.
 
 ## Física, cenas e diagnóstico
 

@@ -160,6 +160,9 @@ def read_tables():
             if path.parent == ROOT.parent:
                 description = description.replace("V0.30%20%28Hana%29/", "")
                 description = description.replace("](#", "](../API.md#")
+            if anchor in ("model-addphysics", "modelgroup-addphysics"):
+                description += (' Hana V2 also supports `collider="mesh"` using the model’s indexed triangle '
+                                'surfaces. Omit `size` and `offset`. See [mesh collisions](README.md#mesh-collisions).')
             entries[anchor] = signature, description
     return entries
 

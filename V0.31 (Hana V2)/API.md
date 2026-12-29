@@ -4,6 +4,7 @@
 
 Hana preserves the 241 [base entries](../API.md). This page covers the other 299 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
 
+- Use `model.addPhysics("static", collider="mesh")` to follow triangle surfaces on imported or built-in geometry. Rigid transforms and vertex edits update collisions. For holes, stairs, rays, sensors and constraints see [mesh collisions](README.md#mesh-collisions).
 - Use `model.addPhysics("dynamic", "capsule")` for an upright character. The local Y dimension includes both hemispheres.
 - `a.hits(b)` returns each touched member of group `b` once. `a.hits(model)` still returns indices in `a`. `group.remove()` accepts a member or index.
 - `tre.defaults.smooth(False)`, `tre.defaults.castShadow(False)` and `tre.defaults.transparent(True)` set defaults. Pass `None` to `transparent` to recover automatic live-source alpha. Per-object settings take precedence.
@@ -123,7 +124,7 @@ In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", 
 | <a name="model-oncollisionenter"></a>`Model.onCollisionEnter()` | Drain new contacts. The first poll on each new body includes current contacts. Attached colliders follow their parents before sampling. Poll each step. |
 | <a name="model-oncollisionstay"></a>`Model.onCollisionStay()` | Drain contacts retained since the last simulation step. |
 | <a name="model-oncollisionexit"></a>`Model.onCollisionExit()` | Drain ended contacts whose models are still alive. If a peer replaces its body between samples, the old contact exits and an overlapping replacement enters. |
-| <a name="tre-raycast"></a>`tre.raycast(origin, direction, distance, mask=0xffffffff)` | Return the nearest (model, distance, position) or None. An origin inside hits at zero. |
+| <a name="tre-raycast"></a>`tre.raycast(origin, direction, distance, mask=0xffffffff)` | Return the nearest (model, distance, position) or None. Rays inside a primitive hit at zero. Mesh colliders return the nearest triangle surface in the ray direction. |
 | <a name="tre-overlapsphere"></a>`tre.overlapSphere(position, radius, mask=0xffffffff)` | List bodies touching a sphere. The mask selects candidate layers independently of their contact masks. |
 | <a name="tre-overlapbox"></a>`tre.overlapBox(position, size, mask=0xffffffff)` | List bodies in an axis-aligned box specified by center and full dimensions. The mask selects candidate layers as in raycast. |
 | <a name="tre-overlapcone"></a>`tre.overlapCone(position, direction, angle, distance, mask=0xffffffff)` | List bodies intersecting a finite cone. Supply the half-angle in degrees between 0 and 90 and axial length. |
