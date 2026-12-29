@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from collections import deque
 import threading
 import time
 
@@ -41,19 +42,39 @@ def _blend(a, b, dim, alpha, snap):
     return result
 
 
+def _playback(history, now, tick_rate, last):
+    """Estimate simulation time from host ticks. No synchronized clocks needed."""
+    intervals = [(b[2]-a[2])/tick_rate for a,b in zip(history,history[1:])]
+    jitter = sum(abs((b[0]-a[0])-dt) for a,b,dt in zip(history,history[1:],intervals))/max(1,len(intervals))
+    delay = min(.25,max(1/tick_rate, sum(intervals)/max(1,len(intervals)))+2*jitter)
+    newest = history[-1]
+    target = min(newest[2],max(last,newest[2]+(now-newest[0]-delay)*tick_rate))
+    for a,b in zip(history,history[1:]):
+        if target<=b[2]:
+            return a[1],b[1],max(0.,(target-a[2])/(b[2]-a[2])),target,delay,jitter
+    return newest[1],newest[1],1.,target,delay,jitter
+
+
 class PhysicsSync:
     """One publisher per Server, any number of client-side presentation bindings.
 
     A repeating engine timer runs after native physics during flip(). The same
     API also supports manual updates in fixed-step loops without a timer.
     """
-    def __init__(self, endpoint, *, automatic=True, interpolate=True, snap=100.0):
+    def __init__(self, endpoint, *, automatic=True, interpolate=True, snap=100.0, adaptive=False, tick_rate=60):
         if not isinstance(endpoint, (Server, Client)) or hasattr(endpoint, "rooms"):
             raise TypeError("use a Server, host.room(id) or Client")
         if type(automatic) is not bool or type(interpolate) is not bool:
             raise TypeError("automatic and interpolate must be bool")
         if type(snap) not in (float, int) or not 0 < snap <= 1e9:
             raise ValueError("snap must be a positive distance up to 1e9")
+        if type(adaptive) is not bool or type(tick_rate) is not int or not 1<=tick_rate<=1000:
+            raise ValueError("adaptive requires a bool and a host tick_rate of 1..1000")
+        self.adaptive, self.tick_rate = adaptive, tick_rate
+        self._playhead = self._delay = self._jitter = 0.
+        self._errors = deque(maxlen=512)
+        self._snaps = 0
+        self._reconcile = {}
         self.endpoint = endpoint
         self.publisher = isinstance(endpoint, Server)
         self.interpolate, self.snap = interpolate, snap
@@ -82,7 +103,13 @@ class PhysicsSync:
         if self._closed:
             raise RuntimeError("closed physics binding")
 
-    def track(self, name, body):
+    def stats(self):
+        errors=sorted(self._errors)
+        return {"delayMs":self._delay*1000, "jitterMs":self._jitter*1000,
+                "correctionP95":errors[math.ceil(.95*len(errors))-1] if errors else 0.,
+                "samples":len(errors), "snaps":self._snaps, "playhead":self._playhead}
+
+    def track(self, name, body, *, reconcile=1.0):
         self._thread()
         if type(name) is not str or not 1 <= len(name.encode("utf-8")) <= 64:
             raise ValueError("body names must use 1..64 UTF-8 bytes")
@@ -95,6 +122,9 @@ class PhysicsSync:
             raise ValueError("expected a 2D or 3D body")
         if self.publisher:
             _read(body, dim)
+        if type(reconcile) not in (float,int) or not 0<reconcile<=1:
+            raise ValueError("reconcile must be in (0,1]")
+        self._reconcile[name]=reconcile
         self._tracked[name] = (body, dim)
         self._next = 0
         return body
@@ -102,6 +132,7 @@ class PhysicsSync:
     def untrack(self, name):
         self._thread()
         self._next = 0
+        self._reconcile.pop(name,None)
         return self._tracked.pop(name)[0]
 
     def update(self):
@@ -128,14 +159,19 @@ class PhysicsSync:
         with endpoint._history_lock:
             history = tuple(endpoint._physics_history)
         if not history:
+            self._playhead = 0.
             return
-        stamp, latest = history[-1]
-        previous_time, previous = history[0]
+        if self.adaptive and self.interpolate:
+            previous,latest,alpha,self._playhead,self._delay,self._jitter = _playback(
+                history,now,self.tick_rate,self._playhead)
+        else:
+            stamp, latest = history[-1][:2]
+            previous_time, previous = history[-2 if len(history)>1 else -1][:2]
+            alpha = 1.0
+            if self.interpolate and stamp > previous_time:
+                alpha = min(1.0, max(0.0, (now-stamp)/(stamp-previous_time)))
         if any(type(data) is not dict or len(data)>LIMIT for data in (latest, previous)):
             raise ProtocolError("invalid replicated physics snapshot")
-        alpha = 1.0
-        if self.interpolate and stamp > previous_time:
-            alpha = min(1.0, max(0.0, (now-stamp)/(stamp-previous_time)))
         # Validate the whole update before touching the first object.
         pending = []
         for key,(body,dim) in self._tracked.items():
@@ -145,6 +181,15 @@ class PhysicsSync:
             values = _values(latest[key], length)
             if key in previous and alpha < 1:
                 values = _blend(_values(previous[key],length), values, dim, alpha, self.snap)
+            if self.adaptive or self._reconcile[key]<1:
+                local = _values(body.pos(),dim)
+                error = math.dist(local,values[:dim])
+                self._errors.append(error)
+                if error>=self.snap:
+                    self._snaps+=1
+                elif self._reconcile[key]<1:
+                    for i in range(dim):
+                        values[i]=local[i]+(values[i]-local[i])*self._reconcile[key]
             pending.append((body, dim, values))
         for body,dim,values in pending:
             half = len(values)//2

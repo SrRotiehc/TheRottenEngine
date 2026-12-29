@@ -82,7 +82,7 @@ done
 python3.12 cmake/BuildChecks.py manifest "$output/raw"
 for v in 3.11 3.12; do
     python3.12 tools/build_wheel.py --platform linux --arch "$target" --python-version "$v" \
-      --compilations "$output/raw" --output "$RUNNER_TEMP" --version 0.30 --revision "$GITHUB_SHA"
+      --compilations "$output/raw" --output "$RUNNER_TEMP" --version 0.31.dev1 --revision "$GITHUB_SHA"
 done
 for wheel in "$RUNNER_TEMP/"*.whl; do
     auditwheel repair --plat "manylinux_2_28_$arch" --wheel-dir "$output/wheels" "$wheel"

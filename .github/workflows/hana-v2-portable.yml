@@ -1,0 +1,147 @@
+name: Hana V2 portable builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/v0.31]
+    paths:
+      - '.github/workflows/hana-v2-portable.yml'
+      - 'V0.31 (Hana V2)/tools/manylinux.sh'
+      - 'V0.31 (Hana V2)/tre.cpp'
+      - 'V0.31 (Hana V2)/src/**'
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, host: ubuntu-24.04 }
+          - { arch: aarch64, host: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build both Python ABIs and audit distribution wheels
+        working-directory: V0.31 (Hana V2)
+        run: |
+          docker run --rm -e GITHUB_SHA -v "$PWD:/src" -w /src \
+            quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash tools/manylinux.sh
+      - uses: actions/setup-python@v6
+        with:
+          python-version: |
+            3.11
+            3.12
+      - name: Test both installed wheels with system OpenGL
+        working-directory: V0.31 (Hana V2)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 xvfb xauth
+          for minor in 11 12; do
+            dst="$RUNNER_TEMP/wheel-$minor"
+            python3.$minor -m pip install --no-index --no-deps --target "$dst" portable/wheels/*-cp3$minor-*.whl
+            xvfb-run -a python3.$minor -ISBu tests/compatibility.py --engine "$dst" --driver x11 --no-audio
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: portable-linux-${{ matrix.arch }}
+          path: V0.31 (Hana V2)/portable/
+          if-no-files-found: error
+  windows-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        id: py311
+        with:
+          architecture: arm64
+          python-version: '3.11'
+      - uses: actions/setup-python@v6
+        id: py312
+        with:
+          architecture: arm64
+          python-version: '3.12'
+      - name: Build and import ARM64 modules
+        working-directory: V0.31 (Hana V2)
+        run: |
+          python -m pip install nanobind==3.1.0
+          ./Build.ps1 -Arch ARM64 -Python311 '${{ steps.py311.outputs.python-path }}' -Python312 '${{ steps.py312.outputs.python-path }}'
+          Copy-Item Compilations/THIRD_PARTY_NOTICES.txt Compilations/arm64
+          foreach ($v in '3.11','3.12') {
+            python tools/build_wheel.py --arch arm64 --platform windows --python-version $v --compilations Compilations/arm64 --output Compilations/arm64 --version 0.31.dev1 --revision $env:GITHUB_SHA
+            if ($LASTEXITCODE) { throw 'ARM64 wheel validation failed' }
+          }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: portable-windows-arm64
+          path: V0.31 (Hana V2)/Compilations/arm64/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: V0.31 (Hana V2)
+    env:
+      PYTHONUTF8: "1"
+      LP_NUM_THREADS: "3"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v5
+        id: deps
+        with:
+          path: ${{ runner.temp }}/tre-win
+          key: windows-x64-vs2022-${{ hashFiles('**/cmake/Windows.ps1') }}
+      - name: Compile pinned Windows libraries
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          choco install nasm --no-progress -y
+          $env:PATH += ";$env:ProgramFiles/NASM"
+          nasm -v
+          ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -DependenciesOnly
+      - uses: actions/cache/save@v5
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/tre-win
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - uses: actions/setup-python@v6
+        id: py311
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - uses: actions/setup-python@v6
+        id: py312
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build both Python extension modules
+        run: |
+          python -m pip install nanobind==3.1.0
+          ./Build.ps1 -Prefix "$env:RUNNER_TEMP/tre-win" -Python311 '${{ steps.py311.outputs.python-path }}' -Python312 '${{ steps.py312.outputs.python-path }}'
+          if ((Get-Content Compilations/SHA256SUMS).Count -lt 3) { throw 'Missing platform hashes' }
+          # Artifacts contain only the current platform. The checkout includes both.
+          $files = 'tre.cp311-win_amd64.pyd','tre.pyd','SDL2.dll','SDL2-LICENSE.txt','THIRD_PARTY_NOTICES.txt'
+          $files | ForEach-Object { (Get-FileHash "Compilations/$_").Hash.ToLower() + '  ' + $_ } |
+            Set-Content Compilations/SHA256SUMS -Encoding ascii
+          Get-Content Compilations/SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TRE-V0.31-Windows-x64
+          path: |
+            V0.31 (Hana V2)/Compilations/tre*.pyd
+            V0.31 (Hana V2)/Compilations/SDL2.dll
+            V0.31 (Hana V2)/Compilations/SDL2-LICENSE.txt
+            V0.31 (Hana V2)/Compilations/SHA256SUMS
+            V0.31 (Hana V2)/Compilations/THIRD_PARTY_NOTICES.txt
+            V0.31 (Hana V2)/Compilations/LICENSE.txt
+          if-no-files-found: error

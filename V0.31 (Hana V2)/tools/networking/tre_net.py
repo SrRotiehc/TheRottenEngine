@@ -814,7 +814,7 @@ class Client:
     def __init__(self, sock, welcome, options):
         self.id = welcome["id"]
         self.room_id = welcome.get("room")
-        self._physics_history = deque(maxlen=2)
+        self._physics_history = deque(maxlen=12)
         self._heartbeat = welcome["heartbeat"]
         self._options = options
         self._history = deque(maxlen=2)
@@ -934,7 +934,7 @@ class Client:
                     self._history.append((time.monotonic(),self._baseline))
         if "__tre_physics" in msg["state"]:
             with self._history_lock:
-                self._physics_history.append((time.monotonic(), copy.deepcopy(msg["state"]["__tre_physics"])))
+                self._physics_history.append((time.monotonic(), copy.deepcopy(msg["state"]["__tre_physics"]), msg["tick"]))
         else:
             with self._history_lock:
                 self._physics_history.clear()

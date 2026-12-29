@@ -3266,6 +3266,9 @@ class InputMap:
                 for name, keys in bindings.items():
                     self.bind(name, keys, context=group)
             self.context(data["active"])
+            self.deadzone = float(data.get("deadzone",deadzone))
+            if not 0 <= self.deadzone < 1:
+                raise ValueError("deadzone must be in [0,1)")
 
     def clear(self):
         self._contexts = {"game": {}}
@@ -3295,14 +3298,14 @@ class InputMap:
         self._state.clear()
 
     def save(self, path):
-        saveGame(path, {"version":1, "contexts":self._contexts, "active":self._active})
+        saveGame(path, {"version":1, "deadzone":self.deadzone, "contexts":self._contexts, "active":self._active})
 
     def _sample(self, name):
         key = (currentWindow(), name)
         prev = self._state.get(key)
         if prev and prev[0] == _input_epoch:
             return prev
-        was = bool(prev and prev[1])
+        was = bool(prev and prev[1] and prev[0]+1 == _input_epoch)
         v, edge = 0., False
         if windowFocused():
             pads = None
@@ -3325,7 +3328,7 @@ class InputMap:
                             v = max(v, float(controllerDown(pad,token[8:])))
                             edge |= controllerPressed(pad,token[8:])
                 elif token.startswith("mouse:"):
-                    button = int(token[6:])
+                    button = int(token[6:]) if token[6:].isdigit() else token[6:]
                     v = max(v, float(mouseBTDown(button)))
                     edge |= mouseBTPressed(button)
                 else:
@@ -3427,7 +3430,7 @@ def loadScene(name, factory=None):
 
 def unloadScene(name=None):
     global _scene
-    if name is not None and _scene_registry.get(name) is not _scene:
+    if name is not None and (name not in _scene_registry or _scene_registry[name] is not _scene):
         raise ValueError("Only the active scene can be unloaded")
     _scene = None
     _leave()
@@ -3445,7 +3448,7 @@ class Preload:
         self._closed = False
         self._count = len(entries)
         self._budget = budget
-        self._bytes = 0
+        self._bytes = self._decoded = 0
         import os
         names = set()
         for e in self._queue:
@@ -3471,7 +3474,12 @@ class Preload:
         try:
             available = [p for p in self._active if p[1].ready()]
             for item in available[:self._budget]:
-                self._results[item[0]] = item[1].result()
+                asset = item[1].result()
+                self._results[item[0]] = asset
+                if hasattr(asset,"size") and callable(asset.size):
+                    size = asset.size()
+                    if isinstance(size,tuple) and len(size)==2:
+                        self._decoded += int(size[0]*size[1]*4)
                 self._active.remove(item)
             self._fill()
         except Exception as exc:
@@ -3481,7 +3489,7 @@ class Preload:
 
     def progress(self):
         return {"finished":len(self._results),"total":self._count,
-                "sourceBytes":self._bytes,"cancelled":self._closed}
+                "sourceBytes":self._bytes,"estimatedRgbaBytes":self._decoded,"cancelled":self._closed}
 
     def ready(self):
         return self._closed or self._error is not None or len(self._results)==self._count
@@ -3515,16 +3523,17 @@ def preload(source, *, perFrame=2, persistent=False):
             kinds = {"png":"texture","jpg":"texture","jpeg":"texture","webp":"texture",
                      "obj":"model","gltf":"model","glb":"model","ttf":"font",
                      "wav":"sound","ogg":"sound","mp3":"sound"}
-            source = [{"kind":kinds[p.suffix[1:].lower()],"path":str(p)}
+            source = [{"kind":kinds[p.suffix[1:].lower()],"path":str(p),"name":p.relative_to(path).as_posix()}
                       for p in sorted(path.rglob("*")) if p.is_file() and p.suffix[1:].lower() in kinds]
         else:
-            source = [dict(row,path=str(path.parent/row["path"])) for row in loadGame(path)]
+            source = [dict(row,name=row.get("name",row["path"]),path=str(path.parent/row["path"])) for row in loadGame(path)]
     return Preload([dict(row) for row in source], perFrame, persistent)
 
 
 def setProfiler(enabled=True, *, frames=240, thresholdMs=16.67):
-    global _profile
-    import collections
+    global _profile, _profile_time
+    import collections, time
+    _profile_time = time.perf_counter()
     if type(frames) is not int or not 1<=frames<=10000 or not 0<thresholdMs<1e6:
         raise ValueError("Use 1..10000 frames and a positive finite threshold")
     if not enabled:
@@ -3535,9 +3544,14 @@ def setProfiler(enabled=True, *, frames=240, thresholdMs=16.67):
 def _profile_update():
     history, limit = _profile
     stats = renderStats()
-    ms = rawDeltaTime()*1000
+    global _profile_time
+    import time
+    now = time.perf_counter()
+    ms = (now-_profile_time)*1000
+    _profile_time = now
     history.append({"frame":_input_epoch, "window":currentWindow(), "ms":ms,
                     "slow":ms>limit, "resolution":resolution(), "render":stats,
+                    "hint":"Use atlas() for alternating HUD textures" if stats["hudTextureBreaks"]>=32 else "",
                     "ray":rayTracingInfo(), "cache":cacheStats()})
 
 

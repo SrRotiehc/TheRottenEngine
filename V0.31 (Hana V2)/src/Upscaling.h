@@ -100,9 +100,11 @@ void main(){
             vec4 newer=bilinear(bImage,pos);
             if(!inside(p)||!inside(q))outColor=newer;
             else{
-                float confidence=1.0-smoothstep(.07,.30,contrast(a,b));
+                vec4 delta=abs(a-b);
+                float difference=max(max(delta.r,delta.g),max(delta.b,delta.a));
+                float confidence=1.0-smoothstep(.07,.30,difference);
                 vec4 stable=bilinear(aImage,pos);
-                if(contrast(stable,newer)<.005 && contrast(a,b)>.02)confidence=0.0;
+                if(contrast(stable,newer)<.005 && difference>.02)confidence=0.0;
                 outColor=mix(newer,mix(a,b,timeFraction),confidence);
             }
         }else if(!inside(p)&&inside(q))outColor=b;
