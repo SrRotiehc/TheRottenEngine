@@ -1,3 +1,13 @@
+# TheRottenEngine V0.31 · Hana V2
+
+In development on `dev/v0.31`. [Portuguese migration notes](docs/HANA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_V2.pt-BR.md)
+
+- Updated spatial queries, per-window performance reporting and an atlas tool with edge padding.
+- Added an action map, scoped scenes, bounded asset preloading, GPU warmup and adaptive physics playback.
+- Added separate ray material updates, mesh acceleration reuse, OpenGL diffuse maps with cutouts and experimental Vulkan PBO uploads.
+- Added nearest and four-tap spatial filtering, guarded temporal interpolation and separate intermediate swap timing.
+- Added three Python examples, a generated module stub, packaging checks, a layered tile map, editor history and benchmarks.
+
 # TheRottenEngine V0.30 · Hana
 
 Released on 27 December 2026. Hana follows [V0.25](../V0.25%20%28Black%20Rainbows%29/README.md). See the [guide](README.md), [new API](API.md) and [base reference](../API.md).

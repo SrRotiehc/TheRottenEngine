@@ -1,10 +1,12 @@
-# TheRottenEngine (TRE) V0.30 · Hana
+# TheRottenEngine (TRE) V0.31 · Hana V2
+
+**Development branch** · [Guia prático em português](docs/HANA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_V2.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-portable.yml?query=branch%3Adev%2Fv0.31)
 
 **New to TRE?** [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos em português](docs/PRIMEIROS_PASSOS.pt-BR.md)
 
-[Modules](Compilations/) · [Complete reference](REFERENCE.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Hana by topic](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Development snapshots](VERSIONS.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/v030.yml) · [Feedback / bugs](FEEDBACK.md)
+[Modules](Compilations/) · [Complete reference](REFERENCE.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Hana by topic](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Development snapshots](VERSIONS.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/hana-v2.yml) · [Feedback / bugs](FEEDBACK.md)
 
-Hana is the V0.30 release following [Black Rainbows](../V0.25%20%28Black%20Rainbows%29/README.md). The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
+Hana V2 builds on [V0.30 · Hana](../V0.30%20%28Hana%29/README.md). The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
 
 ## Playable demos
 
@@ -18,7 +20,7 @@ A model attached with `rotation="copy"` or `rotation="face"` stores `lookAt(targ
 
 ## Input and timing
 
-Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 511 public calls](REFERENCE.md) for parameter defaults and return types.
+Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 540 public calls](REFERENCE.md) for parameter defaults and return types.
 
 ### Gradual addition
 
@@ -77,7 +79,13 @@ Light selection considers the visible volume, intensity, range and distance. Eac
 
 `be.setFrameInterpolation(True)` enables an additional presentation between frames. It uses global motion or a crossfade. Independently moving objects can leave trails. A synchronized swap can reduce simulation throughput. Use `be.setFrameInterpolation(True, cut=True)` at a camera cut. Disable it to minimize input latency. The manual `interpolateFrames` function still works independently.
 
+### Hana V2 display modes
+
+Use `be.setUpscaling("fast")` for a four-sample spatial pass or `be.setUpscaling("nearest")` for pixel art. Try `be.setFrameInterpolation(True, mode="guarded")` to reject large color changes. Supply `cut=True` once on a teleport. The intermediate frame uses global motion and the composited HUD. Measure real frame time alongside presentation count with [benchmark_display.py](tools/benchmark_display.py).
+
 ### Global ray tracing
+
+Hana V2 adds `mode="hybrid"` for opaque and cutout diffuse textures on OpenGL desktop. See [supported material combinations](docs/REALTIME.md#global-ray-tracing).
 
 Call `be.setRayTracing(True)` before drawing. Continue using `model.render()` for each visible game object and `be.flip()` once at the end of the frame. Obtain the actual backend, resolution, cache hits and fallback reason with `be.rayTracingInfo()`. The [global RT guide](docs/REALTIME.md#global-ray-tracing) covers compatible materials, live lighting, optional resolution overrides and a moving ball example. Use `be.setRayTracing(False)` to restore raster.
 
@@ -1588,7 +1596,7 @@ The [TRE multiplayer guide](tools/networking/README.md) covers self-hosting,
 matchmaking by mode, region and skill, per-room controls, mutual TLS, compressed
 snapshots and automatic 2D and 3D physics synchronization. Run the
 [host and client demo](tools/networking/physics_demo.py) in two processes.
-Network code stays separate from the 511 native and embedded Python entry points.
+Network code stays separate from the 540 native and embedded Python entry points.
 
 [Application storage and diagnostics](tools/SYSTEM_HELPERS.md) are desktop
 APIs for app-scoped safe relative file operations and non-identifying CPU,
@@ -1629,7 +1637,7 @@ no driver package is published automatically.
 
 ## Build
 
-Run `Build.sh` or `Build.ps1` inside `V0.30 (Hana)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.
+Run `Build.sh` or `Build.ps1` inside `V0.31 (Hana V2)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.
 
 ### Windows x64
 
@@ -1655,7 +1663,7 @@ Use a compiler with C++17 floating-point `std::from_chars`, CMake 3.26+, pkg-con
 
 The first configure downloads the four pinned [dr_libs](https://github.com/mackron/dr_libs) and [stb_vorbis](https://github.com/nothings/stb) source files to `.build/audio-codecs/`. CMake verifies their SHA-256 checksums. For an offline build, cache those files in that directory and pass an existing FreeType source tree to CMake with `FETCHCONTENT_SOURCE_DIR_TRE_FREETYPE`. Both Python modules include the audio decoders. Games require no additional audio libraries beyond SDL2.
 
-From the V0.30 directory, run the following with both Python interpreters available.
+From the V0.31 directory, run the following with both Python interpreters available.
 
 ```bash
 python3.12 -m pip install nanobind==3.1.0
@@ -1677,7 +1685,7 @@ You can also pass two interpreter paths to `bash Build.sh /path/to/python3.11 /p
 
 The audio test opens a small window and captures SDL output to a temporary file. It checks spatial direction, distance, independent emitters, pause continuity, channel reuse and cleanup. Use a display or Xvfb on Linux. CI also generates five short tone fixtures with FFmpeg for the decoder tests. Standalone sounds use the embedded decoders. Streamed video also requires FFmpeg and ffprobe at runtime.
 
-Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/v030.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
+Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/hana-v2.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 
 This software is based in part on the work of the Independent JPEG Group. See [third-party notices](Compilations/THIRD_PARTY_NOTICES.txt).
 

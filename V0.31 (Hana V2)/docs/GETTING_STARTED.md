@@ -1,13 +1,13 @@
 # Getting started with TheRottenEngine (TRE)
 
-**V0.30 · Hana** | [Português](PRIMEIROS_PASSOS.pt-BR.md) | [Full guide](../README.md)
+**V0.31 · Hana V2** | [Português](PRIMEIROS_PASSOS.pt-BR.md) | [Full guide](../README.md)
 
 New to TRE? Start here. You only need basic Python. You do not have to learn C++ or compile the engine.
 
 ## 1. Set up your game folder
 
 1. Install standard 64-bit Python 3.12, 3.13, 3.14 or 3.15. Python 3.11 also works with a version-specific module.
-2. Download `TRE-V0.30-Hana-Builds.zip` from the [releases page](https://github.com/SrRotiehc/TheRottenEngine/releases/latest) and extract it.
+2. Use [Compilations](../Compilations/) from this branch or download your platform artifact from the [V0.31 builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-portable.yml?query=branch%3Adev%2Fv0.31). The Linux archive includes modules in `raw`.
 3. Create a folder named `MyGame`. Copy only the files appropriate for your system:
 
 | System (x64) | Python 3.12–3.15 | Python 3.11 |

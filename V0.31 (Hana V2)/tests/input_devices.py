@@ -63,17 +63,27 @@ def verify(e=be,call=lambda f,*a,**k:f(*a,**k),record=lambda name:None):
         assert call(e.controllerAxis,ident,"leftx")==0
         assert not call(e.controllerDown,ident,"a")
         assert not call(e.controllerPressed,ident,"a")
+        actions=e.inputMap(deadzone=.1)
+        actions.bind("jump",["space","gamepad_a","touch:0,0,.4,.6"])
+        actions.bind("right","axis:+leftx")
+        assert not actions.down("jump")
         assert setaxis(handle,0,16383)==0
         assert setbutton(handle,0,1)==0
         e.flip()
         assert .49<call(e.controllerAxis,ident,"leftx")<.51
         assert call(e.controllerDown,ident,"a")
         assert call(e.controllerPressed,ident,"a")
+        if e.windowFocused():
+            assert actions.pressed("jump") and actions.down("jump")
+            assert .43<actions.value("right")<.46
         e.flip()
+        assert not actions.pressed("jump")
         assert not e.controllerPressed(ident,"a") and e.controllerDown(ident,"a")
         assert setaxis(handle,0,-32768)==0
         assert setbutton(handle,0,0)==0
         e.flip()
+        if e.windowFocused():
+            assert actions.released("jump") and not actions.down("jump")
         assert e.controllerAxis(ident,"leftx")==-1 and not e.controllerDown(ident,"a")
         # Virtual devices may not provide rumble: the portable contract is bool.
         assert isinstance(call(e.controllerRumble,ident,0,0,0),bool)
@@ -106,6 +116,10 @@ def verify(e=be,call=lambda f,*a,**k:f(*a,**k),record=lambda name:None):
         finger_event(0x700,1,.25,.5,wid)  # SDL_FINGERDOWN
         finger_event(0x700,2,.5,.75,wid)
         e.flip()
+        if e.windowFocused():
+            assert actions.pressed("jump")
+            actions.context("menu")
+            assert not actions.down("jump")
         assert call(e.touchPoints)==[(123456789,1,.25,.5,.75),(123456789,2,.5,.75,.75)]
         finger_event(0x702,1,.75,.25,wid) # SDL_FINGERMOTION
         finger_event(0x701,2,.5,.75,wid)  # SDL_FINGERUP

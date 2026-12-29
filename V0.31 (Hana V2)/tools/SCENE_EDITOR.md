@@ -1,9 +1,6 @@
-# Optional V0.35 experiment: TRE scene editor
+# Hana V2 scene and tile editors
 
-`scene_editor.py` is a small proof of an editor built *inside TRE*: the
-viewport, object selection, editable objects, inspector HUD, and rendering
-are all implemented using the public engine API. It is not a production IDE
-or a new V0.30 core feature.
+The optional 3D editor uses the public TRE API for selection, rendering and its inspector.
 
 ## Run
 
@@ -28,6 +25,8 @@ automatic save or file upload.
 | Left click in viewport / Tab / Shift+Tab | Select by physics raycast / cycle selection |
 | 1, 2, 3, 4, 5, 6 | Add cube, sphere, cylinder, cone, capsule, pyramid |
 | Delete | Remove selected object |
+| U / I | Undo or redo up to 64 edits |
+| N | Snap selection to a half-unit grid |
 | W/A/S/D | Translate in world X/Z |
 | Q/E | Translate down/up in Y |
 | R/F | Rotate around Y |
@@ -46,17 +45,18 @@ intersection. Simulation is disabled; the editor is not a physics sandbox.
 
 ## Scene data
 
-The versioned JSON schema uses `schema: 1`, a selected object index (or
-null), and up to 64 objects. Each object stores a name, whitelisted primitive,
+The versioned JSON schema uses `schema: 2`, a selected object index (or
+null), and up to 64 objects. Legacy version 1 files receive IDs when first loaded. Each object stores a stable ID, name, whitelisted primitive,
 world position, positive scale, XYZ rotation, and integer RGB color. Loads
 validate the full schema before replacing the old scene; an invalid file
 cannot substitute a filesystem path for a primitive. Model creation failures
 roll back the staged objects and retain the current scene.
 
-This proof intentionally has no external asset importer, material/node
-editor, undo stack, scripting console, timeline, project compiler or
-multi-user support. Those would be separate editor features. No arbitrary
-mesh editing is implied by these transform tools.
+In a running game import `Scene` from `scene_editor`, call `scene.load(path)`, draw `item.model.render()` for each item in `scene.items` and finish with `scene.close()`. The class recreates static primitive colliders. Use `item.id` to reconnect external data after loading or undoing.
+
+## Tile editor
+
+Run `python tilemap.py map.json`. Use 1–4 to pick the tile, Q/E to change the layer, the left/right buttons to paint/erase, U/I to undo/redo and F5 to save. Tile 4 is solid. The top left marks the brush and layer. In a game, load `TileMap.load(path)`, query `board.solid(x,y,layer)` and call `board.render(sprites)`. Edits invalidate one sector at a time. See [arena](examples/arena.py).
 
 ## Synthetic test
 
@@ -72,6 +72,6 @@ from the 3D viewport and generated HUD; and exercises a changed inspector
 label. Files are written only to a temporary directory. The expected result
 is `TRE_SCENE_EDITOR_SMOKE_OK`.
 
-Verified on the Linux V0.30 M4 build with the software GL/offscreen path.
+Verified on the Linux V0.31 build with the software GL/offscreen path.
 Interactive mouse/keyboard operation with a physical display and Windows
 operation have not been manually tested.

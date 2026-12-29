@@ -53,15 +53,20 @@ def test_atlas(tmp):
     assert be.renderStats()["hudDraws"]==1, be.renderStats()
 
 
-def packaged(tmp,engine):
+def packaged(tmp,engine,mesa=None):
     src=tmp/"project"
     src.mkdir()
-    shutil.copyfile(ROOT/"tools/examples/bola.py",src/"main.py")
+    source=(ROOT/"tools/examples/bola.py").read_text(encoding="utf-8")
+    if mesa:
+        source=source.replace("import tre as be",f'import tre as be\nbe.setGPU("mesa",path={str(mesa.resolve())!r})')
+    (src/"main.py").write_text(source,encoding="utf-8")
     archive=tmp/"game.tre"
     be.packProject(src,archive)
     shutil.rmtree(src)
     cmd=[sys.executable,"-ISB",str(ROOT/"tools/tre_doctor.py"),"--engine",str(engine),
-         "--archive",str(archive),"--smoke","--runtime"]
+         "--archive",str(archive),"--smoke"]
+    if not mesa:
+        cmd.append("--runtime")
     result=subprocess.run(cmd,cwd=tmp,capture_output=True,text=True)
     assert not result.returncode,(result.stdout,result.stderr)
     report=json.loads(result.stdout)
@@ -71,7 +76,11 @@ def packaged(tmp,engine):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--engine",type=Path,required=True)
-    engine=parser.parse_args().engine.resolve()
+    parser.add_argument("--mesa",type=Path,help="Trusted test-only opengl32.dll on Windows")
+    args=parser.parse_args()
+    engine=args.engine.resolve()
+    if args.mesa:
+        be.setGPU("mesa",path=str(args.mesa.resolve(strict=True)))
     assert Path(be.__file__).resolve().parent==engine
     with tempfile.TemporaryDirectory() as directory:
         tmp=Path(directory)
@@ -82,5 +91,5 @@ if __name__=="__main__":
             test_atlas(tmp)
         finally:
             be.quit()
-        packaged(tmp,engine)
+        packaged(tmp,engine,args.mesa)
     print("TRE_TOOLS_OK")

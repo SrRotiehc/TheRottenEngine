@@ -1,0 +1,71 @@
+# Hana V2 · Medições e limites
+
+[Como reproduzir](HANA_V2.pt-BR.md#reprodução-das-medições) · [Validação do código nativo](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52462240469) · [Compilações de desktop](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52462240424) · [Android](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52462240439)
+
+Linux x86_64, CPython 3.12.16, SDL offscreen, Mesa llvmpipe com LLVM 19.1.7 e quatro threads de rasterização. A referência é a V0.30 da revisão `3825dbbf`. Os testes de física e RT usaram builds intermediárias da V0.31 com as respectivas mudanças. A comparação de apresentação usa `33e98bf5`. As medições locais usam a biblioteca de desenvolvimento na V0.31 e a portátil na V0.30. Contenção de CPU e bibliotecas podem alterar tempos. Nenhum número abaixo prevê FPS de uma RTX, atraso físico da tela ou fluidez em um celular.
+
+## Consultas de física
+
+Cada amostra inclui 512 raios verticais alternando acerto e erro. Cada resposta foi conferida, inclusive a distância do corpo editado. Foram cinco aquecimentos, 25 amostras e três processos por caso. A tabela mostra a mediana dos três p95, em milissegundos. No caso misto há 256 cinemáticos e 768 estáticos e o primeiro corpo muda de posição entre amostras.
+
+| Caso | V0.30 | Hana V2 |
+| --- | ---: | ---: |
+| 4.096 caixas, chamadas individuais | 19,362 | 0,203 |
+| 4.096 caixas, um lote | 0,204 | 0,174 |
+| 1.024 caixas, lote misto | 0,809 | 0,193 |
+| 4.096 caixas, edição estática | 0,705 | 0,196 |
+
+A suíte nativa também confronta 90 mil consultas com a busca de referência. Os ganhos acima são locais às consultas. A parcela de um jogo gasta em física depende da cena.
+
+## Upscaling e interpolação
+
+O teste desenha um cubo móvel em 1280 × 720 e apresenta em 1920 × 1080. Cada processo descarta cinco interações iniciais e mede 60 chamadas de desenho e `flip()` por configuração. São três processos por versão. O p95 e a mediana abaixo agregam por mediana entre processos. As opções novas só existem na V0.31. Com interpolação, 60 passos de simulação geraram 120 apresentações solicitadas.
+
+| Filtro e interpolação | Mediana V0.30 (ms) | p95 V0.30 (ms) | Mediana V0.31 (ms) | p95 V0.31 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Bilinear sem interpolação | 3,15 | 3,76 | 2,59 | 3,03 |
+| Bilinear + blend | 12,01 | 13,16 | 8,31 | 9,37 |
+| Bilinear + guarded | — | — | 9,32 | 11,07 |
+| Nearest sem interpolação | — | — | 3,50 | 4,55 |
+| Fast sem interpolação | — | — | 7,16 | 7,85 |
+| Fast + blend | — | — | 13,28 | 14,50 |
+| Fast + guarded | — | — | 13,80 | 14,77 |
+| Adaptive sem interpolação | 9,88 | 12,08 | 10,36 | 12,31 |
+| Adaptive + blend | 20,53 | 23,33 | 17,60 | 19,58 |
+| Adaptive + guarded | — | — | 18,19 | 19,31 |
+
+O modo `fast` reduziu o custo comparado a `adaptive` neste teste. O bilinear foi o mais barato. O modo `adaptive` sozinho teve uma pequena piora. Em software, os envios extras custaram mais que os ganhos em número de apresentações. O recurso permanece opcional. Teste com e sem sincronização vertical no hardware de destino antes de habilitá-lo por padrão no jogo.
+
+Em uma borda sintética alinhada aos eixos, o erro absoluto médio por canal foi 16,0 no bilinear e 4,81 no adaptativo. Na passagem de uma região vermelha para preta sem vetor de movimento, o pixel de fundo do teste teve vermelho em torno de 128 no `blend` e 0 em `guarded`. O teste também confere deslocamento conhecido, identidade das pontas da interpolação, troca de tamanho e corte. Esses padrões não cobrem todas as oclusões de jogos reais.
+
+## Ray tracing
+
+Cenário OpenGL de 255 cubos e uma esfera, 320 × 180, com leitura da imagem. P95 em ms com três processos, 25 amostras por processo e cinco aquecimentos.
+
+| Mudança por quadro | V0.30 | V0.31 | Resultado |
+| --- | ---: | ---: | --- |
+| Posição da esfera | 12,04 | 10,91 | Reajuste de limites com a mesma topologia |
+| Cor da esfera | 12,06 | 12,44 | De 25 atualizações geométricas para zero |
+| Cor do sol | 12,62 | 11,23 | Geometria reutilizada |
+
+As imagens de luz e cor coincidiram byte a byte. Na comparação das duas posições da bola, uma imagem coincidiu e a outra divergiu em 5 dos 57.600 pixels, em bordas de cubos. A maior diferença observada foi de 11 níveis em um canal de 8 bits. A troca de cor elimina trabalho geométrico, mas seu p95 total não caiu neste teste.
+
+Na CI, o Vulkan via Lavapipe produziu as mesmas imagens nas transferências direta e por PBO. Em 160 × 90 os p95 foram 1,01 e 1,04 ms. Em 256 × 144 foram 1,57 e 1,61 ms. É uma verificação curta de correção, com apenas cinco medições após aquecimento. A opção direta continua padrão. Hardware RTX, transferências a 720p e 1080p em GPU física e compartilhamento direto de memória entre APIs ainda precisam de avaliação. A opção PBO também usa memória de host.
+
+## HUD e rede
+
+No teste dos 2.048 sprites, incluindo sobreposição e transparência, as imagens com duas texturas separadas e com atlas foram idênticas. O atlas com agrupamento ativo usou uma chamada de desenho.
+
+A [simulação de rede](../tools/networking/benchmark_playback.py) usa servidor a 60 Hz, cliente a 120 Hz, 60 segundos úteis e variação adicional de 0 a 18 ms. Mede distância em relação à posição atual do servidor, incluindo o atraso de reprodução. Conta um salto quando a mudança entre amostras excede em mais de 0,08 unidade o deslocamento físico máximo daquela trajetória. Os números descrevem uma simulação determinística.
+
+| Atraso base | Erro p95 padrão | Erro p95 adaptativo | Saltos/min padrão | Saltos/min adaptativo |
+| --- | ---: | ---: | ---: | ---: |
+| 0 ms | 0,198 | 0,259 | 245 | 7 |
+| 50 ms | 0,507 | 0,570 | 245 | 7 |
+| 120 ms | 0,945 | 1,007 | 233 | 9 |
+
+A suavização reduz os saltos e acrescenta atraso. A reconciliação é configurável por corpo. Teste as réplicas remotas separadamente do jogador local.
+
+## Escopo de validação
+
+A suíte exercita as 540 chamadas na distribuição portátil Linux. Os testes de versão cobrem dois contextos de janela no mesmo processo, troca de cena 100 vezes, restauração do editor, leitura de pacote em outra pasta, capturas de tela e artefatos por commit. Uma compilação Linux de desenvolvimento ligada ao Assimp do sistema apresentou erro ao ler a rotação de animação de `Scout.gltf`. O módulo portátil com a dependência fixada passou na mesma suíte. Para distribuição, use os módulos portáteis. Não houve estudo de usabilidade com iniciantes, medição de latência em monitor físico ou teste de sessão prolongada em Android físico.

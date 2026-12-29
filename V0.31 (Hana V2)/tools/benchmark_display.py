@@ -57,10 +57,14 @@ def transfer(scene,backend,width,height,frames):
 def display(scene,width,height,frames):
     output={}
     be.setResolution(width,height)
-    for up in ("bilinear","nearest","fast","adaptive"):
+    legacy=be.__version__=="0.30"
+    for up in (("bilinear","adaptive") if legacy else ("bilinear","nearest","fast","adaptive")):
         be.setUpscaling(up)
-        for mode in ("off","blend","guarded"):
-            be.setFrameInterpolation(mode!="off",mode="blend" if mode=="off" else mode,cut=True)
+        for mode in (("off","blend") if legacy else ("off","blend","guarded")):
+            if legacy:
+                be.setFrameInterpolation(mode!="off",cut=True)
+            else:
+                be.setFrameInterpolation(mode!="off",mode="blend" if mode=="off" else mode,cut=True)
             samples=[]
             extra=0
             for n in range(-5,frames):
@@ -95,6 +99,8 @@ def main():
         report=dict(gpu=be.gpuName(),engine=be.__version__,system=platform.platform(),
                     commit=os.getenv("GITHUB_SHA"),window=be.resolution())
         if args.transfer:
+            if be.__version__=="0.30":
+                p.error("The transfer comparison needs the V0.31 module")
             for width,height in sizes:
                 report[f"transfer{height}"]=transfer(scene,args.transfer,width,height,frames)
         report["display"]=display(scene,*sizes[0],frames)

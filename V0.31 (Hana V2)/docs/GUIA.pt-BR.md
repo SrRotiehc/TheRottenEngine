@@ -1,4 +1,6 @@
-# TheRottenEngine V0.30 · Hana em português
+# TheRottenEngine V0.31 · Hana V2 em português
+
+[Novidades, exemplos e uso da V0.31](HANA_V2.pt-BR.md)
 
 **Nunca usou a TRE?** Comece pelo [guia simplificado de primeiros passos](PRIMEIROS_PASSOS.pt-BR.md).
 
@@ -253,7 +255,7 @@ Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recu
 
 ## Ray tracing e multiplayer
 
-Use a compilação atualizada da Hana. Abra o terminal na pasta `V0.30 (Hana)` e deixe o módulo acessível ao Python. Em Linux x86_64, use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64, use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, troque a pasta por `Compilations/arm64`.
+Use a compilação atualizada da Hana. Abra o terminal na pasta `V0.31 (Hana V2)` e deixe o módulo acessível ao Python. Em Linux x86_64, use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64, use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, troque a pasta por `Compilations/arm64`.
 
 ### Ativar o ray tracing no jogo inteiro
 
@@ -338,4 +340,4 @@ Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.p
 | Colisão não ocorre | Confira `hasPhysics()`, as camadas e as máscaras dos dois corpos. Um modelo visual sem corpo não entra no raycast. |
 | O jogo abre localmente e falha ao distribuir | Na pasta da Hana, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
 
-[Referência das 511 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
+[Referência das 540 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
