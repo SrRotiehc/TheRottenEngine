@@ -1,0 +1,59 @@
+name: Hana V2 packaged games
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/v0.31]
+    paths:
+      - 'V0.31 (Hana V2)/Compilations/*'
+      - '.github/workflows/hana-v2-packaged.yml'
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: V0.31 (Hana V2)
+jobs:
+  packaged:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      SDL_AUDIODRIVER: dummy
+      LP_NUM_THREADS: '4'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install pillow
+          python -ISB tests/packaged.py
+      - name: Run portable Linux module including packaged game from a clean folder
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl1 libopenal1 libsdl2-2.0-0 ffmpeg fonts-dejavu-core xvfb xauth
+          export PYTHONPATH="$PWD/Compilations:$PWD/tools:$PWD/tests"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a python -B tests/hana_tools.py --engine Compilations
+          SDL_VIDEODRIVER=offscreen EGL_PLATFORM=surfaceless python -B tests/api.py
+      - name: Test the Windows game using Mesa only on this GPU-less runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = "$env:RUNNER_TEMP/mesa.7z"
+          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'Unexpected Mesa checksum' }
+          7z x $archive "-o$env:RUNNER_TEMP/mesa" "x64/*" -y
+          $mesa = "$env:RUNNER_TEMP/mesa/x64/opengl32.dll"
+          $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"
+          python -B tests/hana_tools.py --engine Compilations --mesa $mesa
+          if ($LASTEXITCODE) { throw 'Windows packaged game test failed' }
+          python -B tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/hana_v2.py
+          if ($LASTEXITCODE) { throw 'Windows rendering test failed' }
