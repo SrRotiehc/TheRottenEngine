@@ -3,6 +3,8 @@
 #include "RayHardware.h"
 #include <cstring>
 #include <memory>
+#include <unordered_map>
+#include <unordered_set>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -69,6 +71,13 @@ struct Context {
         VkDeviceAddress address=0;
     };
     struct Acceleration { VkAccelerationStructureKHR handle{}; Buffer data; };
+    struct MeshAccel { Acceleration structure; Buffer vertices,scratch; };
+    std::unordered_map<std::uint64_t,MeshAccel> meshes;
+    uint64_t geometryId=0;
+    void drop(MeshAccel& m){
+        if(m.structure.handle)DestroyAccelerationStructureKHR(device,m.structure.handle,nullptr);
+        release(m.structure.data);release(m.vertices);release(m.scratch);
+    }
     Acceleration blas,tlas;
     Buffer vertices,instances,materials,blasScratch,tlasScratch,output,lamps;
     void release(Buffer& b){
@@ -79,6 +88,8 @@ struct Context {
     }
     void clear(){
         revision=0;
+        for(auto& item:meshes)drop(item.second);
+        meshes.clear();geometryId=0;
         for(auto a:{&tlas,&blas}){
             if(a->handle)DestroyAccelerationStructureKHR(device,a->handle,nullptr);
             a->handle={};
@@ -268,7 +279,7 @@ struct Context {
         check(QueueSubmit(queue,1,&si,fence),"submit");
         check(WaitForFences(device,1,&fence,VK_TRUE,UINT64_MAX),"wait");
     }
-    void build(Acceleration& a,const VkAccelerationStructureGeometryKHR& geometry,uint32_t count,bool top){
+    void build(Acceleration& a,const VkAccelerationStructureGeometryKHR& geometry,uint32_t count,bool top,Buffer* localScratch=nullptr){
         VkAccelerationStructureBuildGeometryInfoKHR bi{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
         bi.type=top?VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR:VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
         bi.flags=VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -283,7 +294,7 @@ struct Context {
             ci.buffer=a.data.handle;ci.size=a.data.size;ci.type=bi.type;
             check(CreateAccelerationStructureKHR(device,&ci,nullptr,&a.handle),"acceleration structure");
         }
-        auto& scratch=top?tlasScratch:blasScratch;
+        auto& scratch=localScratch?*localScratch:(top?tlasScratch:blasScratch);
         allocate(scratch,sizes.buildScratchSize+alignment,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
         bi.scratchData.deviceAddress=(scratch.address+alignment-1)&~(VkDeviceAddress(alignment)-1);
         bi.dstAccelerationStructure=a.handle;
@@ -292,7 +303,57 @@ struct Context {
         CmdBuildAccelerationStructuresKHR(cmd,1,&bi,&ranges);
         barrier(true);
     }
-    void upload(const std::vector<rt::Triangle>& scene,uint64_t id){
+    void uploadInstances(Plan& plan,VkBufferUsageFlags input){
+        // The previous command buffer completed before this point. Never
+        // destroy a BLAS or resize scratch referenced by the current build.
+        std::unordered_set<uint64_t> live;
+        for(auto& m:plan.instances)if(m.count)live.insert(m.mesh);
+        for(auto it=meshes.begin();it!=meshes.end();){
+            if(!live.count(it->first)){drop(it->second);it=meshes.erase(it);}
+            else ++it;
+        }
+        allocate(instances,plan.instances.size()*sizeof(VkAccelerationStructureInstanceKHR),input,true);
+        begin();recording=true;
+        uint32_t n=0;
+        for(auto& m:plan.instances){
+            if(!m.count)continue;
+            auto& item=meshes[m.mesh];
+            if(!item.structure.handle){
+                allocate(item.vertices,m.count*3*sizeof(Row),input,true);
+                for(size_t j=0;j<m.count*3;++j){
+                    auto p=m.vertices+5*size_t(m.indices[j]);
+                    Row v{p[0],p[1],p[2],0};
+                    std::memcpy(static_cast<char*>(item.vertices.mapped)+sizeof(Row)*j,v.data(),sizeof(Row));
+                }
+                VkAccelerationStructureGeometryKHR g{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+                g.geometryType=VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+                auto& tris=g.geometry.triangles;
+                tris.sType=VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+                tris.vertexFormat=VK_FORMAT_R32G32B32_SFLOAT;tris.vertexStride=sizeof(Row);
+                tris.vertexData.deviceAddress=item.vertices.address;tris.indexType=VK_INDEX_TYPE_NONE_KHR;
+                tris.maxVertex=uint32_t(m.count*3-1);
+                build(item.structure,g,uint32_t(m.count),false,&item.scratch);
+                ++plan.meshBuilds;
+            }
+            VkAccelerationStructureDeviceAddressInfoKHR ai{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+            ai.accelerationStructure=item.structure.handle;
+            VkAccelerationStructureInstanceKHR entry{};
+            std::memcpy(entry.transform.matrix,m.transform.data(),sizeof(entry.transform.matrix));
+            entry.instanceCustomIndex=uint32_t(m.first);
+            entry.mask=255;
+            entry.accelerationStructureReference=GetAccelerationStructureDeviceAddressKHR(device,&ai);
+            if(!entry.accelerationStructureReference)throw std::runtime_error("TRE mesh BLAS address unavailable.");
+            std::memcpy(static_cast<char*>(instances.mapped)+n*sizeof(entry),&entry,sizeof(entry));++n;
+        }
+        VkAccelerationStructureGeometryKHR group{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+        group.geometryType=VK_GEOMETRY_TYPE_INSTANCES_KHR;
+        group.geometry.instances.sType=VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+        group.geometry.instances.data.deviceAddress=instances.address;
+        build(tlas,group,n,true);
+        geometryId=plan.geometry;
+        ++plan.builds;
+    }
+    void upload(const std::vector<rt::Triangle>& scene,uint64_t id,Plan* plan){
         if(id && id==revision)return;
         // Previous dispatch completed at its fence. Keep capacity, record
         // BLAS, TLAS and trace in one submission with separate scratch ranges.
@@ -300,14 +361,21 @@ struct Context {
         opaque=true;
         if(scene.size()>primitiveLimit)throw std::runtime_error("TRE scene exceeds adapter primitive limit.");
         const auto input=VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-        allocate(vertices,scene.size()*3*sizeof(Row),input,true);
+        if(!plan)allocate(vertices,scene.size()*3*sizeof(Row),input,true);
         allocate(materials,scene.size()*8*sizeof(Row),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true);
         for(size_t i=0;i<scene.size();++i){
             Row face[8];pack(scene[i],face);
             opaque&=scene[i].material.casts && scene[i].material.opacity==1;
-            std::memcpy(static_cast<char*>(vertices.mapped)+i*3*sizeof(Row),face,3*sizeof(Row));
+            if(!plan)std::memcpy(static_cast<char*>(vertices.mapped)+i*3*sizeof(Row),face,3*sizeof(Row));
             std::memcpy(static_cast<char*>(materials.mapped)+i*sizeof(face),face,sizeof(face));
         }
+        if(plan){
+            ++plan->materialUploads;
+            if(geometryId!=plan->geometry)uploadInstances(*plan,input);
+            revision=id;
+            return;
+        }
+        geometryId=0;
         VkAccelerationStructureGeometryKHR g{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
         g.geometryType=VK_GEOMETRY_TYPE_TRIANGLES_KHR;
         auto& tris=g.geometry.triangles;
@@ -333,7 +401,7 @@ struct Context {
         build(tlas,group,1,true);
         revision=id;
     }
-    const void* render(const rt::Camera& c,const rt::Settings& s){
+    const void* render(const rt::Camera& c,const rt::Settings& s,Plan* plan){
         allocate(output,VkDeviceSize(s.width)*s.height*4,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true);
         VkWriteDescriptorSetAccelerationStructureKHR structure{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
         structure.accelerationStructureCount=1;structure.pAccelerationStructures=&tlas.handle;
@@ -358,7 +426,9 @@ struct Context {
         CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);
         CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
         CmdDispatch(cmd,(s.width+7)/8,(s.height+7)/8,1);
+        auto start=Clock::now();
         finish();
+        if(plan)plan->waitMs=elapsed(start);
         return output.mapped;
     }
 };
@@ -367,7 +437,7 @@ bool skipAuto=false;
 }
 void reset(){active.reset();skipAuto=false;}
 const void* dispatch(const std::vector<rt::Triangle>& triangles,uint64_t revision,const rt::Camera& camera,
-                     const rt::Settings& s,const std::string& request,std::string& backend,std::string& device){
+                     const rt::Settings& s,const std::string& request,std::string& backend,std::string& device,Plan* plan){
     if(request=="auto" && skipAuto)return nullptr;
     try{
         if(!active || (request=="rtx" && active->backend!="rtx") || (request=="auto" && active->software)){
@@ -375,8 +445,8 @@ const void* dispatch(const std::vector<rt::Triangle>& triangles,uint64_t revisio
             next->open(request);
             active=std::move(next);
         }
-        active->upload(triangles,revision);
-        auto pixels=active->render(camera,s);
+        active->upload(triangles,revision,plan);
+        auto pixels=active->render(camera,s,plan);
         backend=active->backend;device=active->name;
         return pixels;
     }catch(const std::runtime_error&){

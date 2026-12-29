@@ -6,7 +6,7 @@ struct Config {
     std::optional<int> width,height;
     int bounces=1;
     double mirror=.2;
-    std::string backend="auto";
+    std::string backend="auto",mode="strict";
 };
 struct ObjectKey {
     std::uint64_t mesh,material;
@@ -15,8 +15,11 @@ struct ObjectKey {
     double mirror;
     float opacity;
     bool lit,casts,receives;
+    std::uint64_t texture=0;
+    std::array<float,4> uv{};
+    GLuint sampler=0;
     bool operator==(const ObjectKey& o) const {
-        return mesh==o.mesh && material==o.material && pose.pos==o.pose.pos &&
+        return texture==o.texture && uv==o.uv && sampler==o.sampler && mesh==o.mesh && material==o.material && pose.pos==o.pose.pos &&
             pose.rot==o.pose.rot && pose.scale==o.pose.scale && color==o.color &&
             mirror==o.mirror && opacity==o.opacity && lit==o.lit &&
             casts==o.casts && receives==o.receives;
@@ -24,6 +27,10 @@ struct ObjectKey {
 };
 struct Global {
     Config cfg;
+    blue::hardware::Plan plan;
+    rayGpu::Maps maps;
+    int fallbackIndex=-1;
+    std::uint64_t materialChanges=0;
     std::vector<ObjectKey> objects;
     std::vector<rt::Triangle> triangles;
     rt::Vec anchor{};
@@ -54,14 +61,24 @@ inline Global current;
 inline void resetGlobal(){globalEnabled=false;current=Global{};}
 
 inline const char* unsupported(){
+    auto& g=current;
+    g.fallbackIndex=-1;
+    g.maps.used=0;g.maps.ranges.clear();
     if(g_wireframe)return "wireframe";
     if(scene.size()>rt::maxModels)return "model limit";
     std::size_t vertices=0,triangles=0;
     for(const auto& q:scene){
         const auto& m=q.model;
+        ++g.fallbackIndex;
         if(q.stream || m.skin)return "instance stream or skin";
         if(m.distanceLimit<0)return "shadow-only distance range";
-        if(m.source() || m.normalOverride)return "texture or normal map";
+        if(m.normalOverride)return "normal map";
+        if(q.image || m.source()){
+            if(g.cfg.mode!="hybrid")return "texture or normal map";
+            if(g.cfg.backend!="gpu" && g.cfg.backend!="auto")return "textured RT requires OpenGL";
+            if(!q.image || !q.image->id || m.transparent || m.opacity<1)return "non-opaque diffuse map";
+            if(!g.maps.slot(q.image->id,q.sampler))return "diffuse map limit";
+        }
         if(m.additive || (m.blend && m.opacity>=1) || m.cutoff>=0 || m.emission!=0 ||
            m.specular>=0 || m.shininess>=0 || m.facingMode || m.lods)return "raster material or LOD";
         for(const auto& b:m.material->batches)
@@ -70,6 +87,7 @@ inline const char* unsupported(){
         triangles+=m.mesh->indexCount/3;
         if(vertices>rt::maxVertices || triangles>rt::maxTriangles)return "geometry limit";
     }
+    g.fallbackIndex=-1;
     return nullptr;
 }
 
@@ -80,7 +98,10 @@ inline void syncGeometry(const phys::Vec& eye){
     if(rebase)g.anchor=eye;
     bool dirty=rebase || g.objects.size()!=scene.size();
     std::size_t vertices=0,faces=0;
+    bool geometry=dirty,topology=dirty;
     g.objects.resize(scene.size());
+    g.plan.instances.resize(scene.size());
+    g.maps.ranges.clear();
     // A topology change shifts following spans. A transform or tint edit
     // only replaces the affected model's existing range.
     bool shifted=rebase;
@@ -91,20 +112,41 @@ inline void syncGeometry(const phys::Vec& eye){
         for(int k=0;k<3;++k)color[k]=std::clamp(color[k]*q.shade[k],0.,255.);
         ObjectKey key{m.mesh->revision,m.material->revision,m,color,
                       m.reflectivity<0?g.cfg.mirror:m.reflectivity,m.opacity,m.lit,m.castShadow,m.receiveShadow};
-        shifted|=key.mesh!=g.objects[i].mesh;
+        auto& old=g.objects[i];
+        key.texture=q.image?q.image->revision:0;
+        key.uv=m.uv;key.sampler=q.sampler;
+        shifted|=key.mesh!=old.mesh;
+        topology|=shifted;
+        bool moved=shifted || key.pose.pos!=old.pose.pos || key.pose.rot!=old.pose.rot || key.pose.scale!=old.pose.scale;
+        geometry|=moved;
+        const auto first=faces;
+        auto& instance=g.plan.instances[i];
         if(shifted || !(key==g.objects[i])){
             dirty=true;
             auto copy=m;
             copy.color=color;
-            appendModel(copy,g.anchor,key.mirror,g.triangles,vertices,faces);
+            appendModel(copy,g.anchor,key.mirror,g.triangles,vertices,faces,nullptr,!moved);
+            if(moved)++g.updates;else ++g.materialChanges;
             g.objects[i]=key;
-            ++g.updates;
         }else{
             vertices+=m.mesh->vertexCount;
             faces+=m.mesh->indexCount/3;
         }
+        const auto& mesh=sourceGeometry(*m.mesh);
+        instance.mesh=key.mesh;instance.first=first;instance.count=faces-first;
+        instance.vertices=mesh.vertices.data();instance.indices=mesh.indices.data();
+        if(moved){
+            auto axes=m.axes();
+            for(int a=0;a<3;++a){
+                for(int j=0;j<3;++j)instance.transform[a][j]=float(axes[j][a]*m.scale[j]);
+                instance.transform[a][3]=float(m.pos[a]-g.anchor[a]);
+            }
+        }
+        if(q.image)g.maps.ranges.push_back({first,faces,g.maps.slot(q.image->id,q.sampler),m.uv,&instance});
     }
     if(dirty){
+        if(topology)g.plan.topology=++nextRevision;
+        if(geometry)g.plan.geometry=++nextRevision;
         g.triangles.resize(faces);
         g.revision=++nextRevision;
         g.image.reset();
@@ -113,6 +155,8 @@ inline void syncGeometry(const phys::Vec& eye){
 
 inline bool drawGlobal(){
     auto& g=current;
+    g.plan.waitMs=g.plan.uploadMs=0;
+    g.plan.transferBytes=0;
     if(const char* reason=unsupported()){
         // Preserve depth, animated meshes and transparency together in a
         // mixed batch. Never silently discard the incompatible objects.
@@ -139,7 +183,7 @@ inline bool drawGlobal(){
         ++g.hits;
     }else{
         g.image.reset();
-        rayGpu::render(g.triangles,camera,s,&g.image,g.revision,g.cfg.backend,g.backend,g.device);
+        rayGpu::render(g.triangles,camera,s,&g.image,g.revision,g.maps.used?"gpu":g.cfg.backend,g.backend,g.device,&g.plan,&g.maps);
         g.camera=camera;
         g.settings=s;
         ++g.dispatches;
@@ -157,10 +201,11 @@ inline bool drawGlobal(){
 }
 inline void bindGlobal(py::module_& m){
     m.def("setRayTracing",[](bool enabled,const std::string& backend,std::optional<int> width,
-                            std::optional<int> height,int bounces,double reflectivity){
+                            std::optional<int> height,int bounces,double reflectivity,const std::string& mode){
         checkTextureThread();
         requireWindowView("setRayTracing()");
         checkBackend(backend);
+        if(mode!="strict" && mode!="hybrid")throw py::value_error("TRE ray mode must be strict or hybrid.");
         if(backend=="cpu")throw py::value_error("TRE global ray tracing requires a GPU backend.");
         if(bounces<0 || bounces>2 || !(reflectivity>=0 && reflectivity<=1))
             throw py::value_error("TRE expected 0..2 bounces and reflectivity in [0,1].");
@@ -174,19 +219,19 @@ inline void bindGlobal(py::module_& m){
         }
         auto& cfg=current.cfg;
         if(enabled==globalEnabled && (!enabled || (cfg.width==width && cfg.height==height &&
-           cfg.bounces==bounces && cfg.mirror==reflectivity && cfg.backend==backend)))return;
+           cfg.bounces==bounces && cfg.mirror==reflectivity && cfg.backend==backend && cfg.mode==mode)))return;
         if(!scene.empty())throw py::value_error("Set ray tracing before drawing the 3D scene.");
         if(!enabled){resetGlobal();return;}
-        if(cfg.backend!=backend){
+        if(cfg.backend!=backend || cfg.mode!=mode){
             current.image.reset();
             current.backend.clear();
             current.device.clear();
         }
-        cfg={width,height,bounces,reflectivity,backend};
+        cfg={width,height,bounces,reflectivity,backend,mode};
         globalEnabled=true;
     },py::arg("enabled")=true,py::kw_only(),py::arg("backend")="auto",
        py::arg("width").none()=py::none(),py::arg("height").none()=py::none(),
-       py::arg("bounces")=1,py::arg("reflectivity")=.2);
+       py::arg("bounces")=1,py::arg("reflectivity")=.2,py::arg("mode")="strict");
     m.def("rayTracingInfo",[](){
         const auto& g=current;
         py::dict info;
@@ -196,6 +241,16 @@ inline void bindGlobal(py::module_& m){
         info["fallback"]=g.fallback;
         info["width"]=g.image && g.fallback.empty()?g.settings.width:0;
         info["height"]=g.image && g.fallback.empty()?g.settings.height:0;
+        info["mode"]=g.cfg.mode;
+        info["fallbackIndex"]=g.fallbackIndex;
+        info["materialUpdates"]=g.materialChanges;
+        info["geometryBuilds"]=g.plan.builds;
+        info["meshBuilds"]=g.plan.meshBuilds;
+        info["refits"]=g.plan.refits;
+        info["materialUploads"]=g.plan.materialUploads;
+        info["waitMs"]=g.plan.waitMs;
+        info["uploadMs"]=g.plan.uploadMs;
+        info["transferBytes"]=g.plan.transferBytes;
         info["geometryUpdates"]=g.updates;
         info["dispatches"]=g.dispatches;
         info["cacheHits"]=g.hits;

@@ -36,5 +36,27 @@ int main(int argc,char**){
     plane(2,{0,1,0},1);
     p=center(3);assert(!p[0] && p[1]==255 && !p[2]);
     scene.clear();s.background={0,1,0};p=center(4);assert(p[1]==255);
+    // Two instances of one local triangle. Colors are addressed by
+    // instanceCustomIndex, not just the primitive ID in the shared BLAS.
+    s.background={0,0,0};plane(-4,{0,0,1},1);plane(-2,{1,0,0},1);
+    const float verts[]={-2,-2,0,0,0,2,-2,0,0,0,0,2,0,0,0};
+    const unsigned indices[]={0,1,2};
+    Plan plan;plan.geometry=10;
+    for(unsigned i=0;i<2;++i){
+        Instance m;
+        m.mesh=1;m.first=i;m.count=1;m.vertices=verts;m.indices=indices;
+        for(int k=0;k<3;++k)m.transform[k][k]=1;
+        m.transform[2][3]=i?-2:-4;
+        plan.instances.push_back(m);
+    }
+    auto sample=[&](int rev){
+        auto px=static_cast<const unsigned char*>(dispatch(scene,rev,camera,s,"vulkan",backend,device,&plan));
+        return px+4*((s.height/2)*s.width+s.width/2);
+    };
+    p=sample(10);assert(p[0]==255 && plan.meshBuilds==1);
+    scene[1].material.color={0,1,0};
+    p=sample(11);assert(p[1]==255 && plan.builds==1);
+    plan.geometry=12;plan.instances[1].transform[0][3]=10;
+    p=sample(12);assert(p[2]==255 && plan.builds==2 && plan.meshBuilds==1);
     reset();std::cout<<"VULKAN_RAYS_OK\n";
 }

@@ -101,7 +101,7 @@ struct ModelGroup:std::enable_shared_from_this<ModelGroup> {
             auto delta=relative?p->data.toWorld(v):v;
             auto pos=p->data.pos;
             for (int k=0;k<3;++k) pos[k]+=delta[k];
-            p->data.pos=finiteValues(pos,"ModelGroup.move()");
+            p->poseChanged(); p->data.pos=finiteValues(pos,"ModelGroup.move()");
         }
     }
     static bool touching(Model& p,Model& other) {

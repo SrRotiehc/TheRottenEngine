@@ -83,17 +83,20 @@ class World {
     };
     struct RayNode {
         Vec min,max;
-        std::size_t begin,end,left=0,right=0;
+        std::size_t begin,end,left=0,right=0,parent=0;
     };
     bool rayTopologyDirty=true;
-    std::vector<RayEntry> rayStatic;
-    std::vector<Body*> rayMoving;
+    std::vector<RayEntry> rayEntries;
+    std::vector<std::size_t> rayMoving,rayLeaves,rayDirty;
+    std::vector<unsigned char> pending;
+    bool managedQueries=false;
+    unsigned refits=0;
+    void refitLeaf(std::size_t node);
     std::vector<std::size_t> rayIndices;
     std::vector<RayNode> rayNodes;
     std::size_t buildRayNode(std::size_t begin,std::size_t end);
     void refreshRayTree();
-    RayResult raycastPrepared(Vec origin,Vec direction,double distance,std::uint32_t mask,
-                              const std::vector<Shape>* moving=nullptr);
+    RayResult raycastPrepared(Vec origin,Vec direction,double distance,std::uint32_t mask);
     std::vector<Shape> shapes;
     std::vector<Shape*> candidates;
     std::vector<std::size_t> nextDynamic;
@@ -105,6 +108,15 @@ class World {
     void solve(double dt,bool linked);
 public:
     // Model owns its body, and detaches it before destruction.
+    // Native callers may mutate arbitrary transforms. Only the engine binding
+    // opts into explicit invalidation, after wiring all static pose writers.
+    void manageQueries(){ managedQueries=true; }
+    void invalidateQueries(){ rayTopologyDirty=true; }
+    void changed(const Body& b){
+        if(rayTopologyDirty || b.type!=Type::Static || pending[b.slot])return;
+        rayDirty.push_back(b.slot);
+        pending[b.slot]=1;
+    }
     void attach(Body& body);
     void detach(Body& body);
     bool hasMovingBodies() const { return movingBodies!=0; }

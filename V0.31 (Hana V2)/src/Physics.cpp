@@ -444,15 +444,13 @@ void World::detach(Body& b) {
     pairs.clear();
     if (bodies.empty()) time=0;
 }
-// Conservative AABB tree for static ray queries. The transform is public
-// native state, so compare the live pose/bounds instead of relying on
-// notifications from individual mutators (attachment, rebase, mesh edits...).
+// Build once for both moving and fixed bodies. Body slots stay stable until detach.
 std::size_t World::buildRayNode(std::size_t begin,std::size_t end){
     RayNode node; node.begin=begin;node.end=end;
     node.min.fill(std::numeric_limits<double>::infinity());
     node.max.fill(-std::numeric_limits<double>::infinity());
     for(std::size_t i=begin;i<end;++i){
-        const Shape& s=rayStatic[rayIndices[i]].shape;
+        const Shape& s=rayEntries[rayIndices[i]].shape;
         for(int axis=0;axis<3;++axis){
             const double c=s.center[axis],r=s.extent[axis];
             const double pad=eps+32*std::numeric_limits<double>::epsilon()*std::max(std::abs(c),r);
@@ -469,43 +467,71 @@ std::size_t World::buildRayNode(std::size_t begin,std::size_t end){
         const auto middle=begin+(end-begin)/2;
         std::nth_element(rayIndices.begin()+begin,rayIndices.begin()+middle,rayIndices.begin()+end,
             [&](std::size_t a,std::size_t b){
-                return rayStatic[a].shape.center[axis]<rayStatic[b].shape.center[axis];
+                return rayEntries[a].shape.center[axis]<rayEntries[b].shape.center[axis];
             });
         const auto left=buildRayNode(begin,middle),right=buildRayNode(middle,end);
         rayNodes[index].left=left;rayNodes[index].right=right;
-    }
+        rayNodes[left].parent=rayNodes[right].parent=index;
+    }else for(auto i=begin;i<end;++i)rayLeaves[rayIndices[i]]=index;
     return index;
 }
+void World::refitLeaf(std::size_t index){
+    auto& leaf=rayNodes[index];
+    leaf.min.fill(std::numeric_limits<double>::infinity());
+    leaf.max.fill(-std::numeric_limits<double>::infinity());
+    for(auto i=leaf.begin;i<leaf.end;++i){
+        const auto& s=rayEntries[rayIndices[i]].shape;
+        for(int k=0;k<3;++k){
+            double c=s.center[k],r=s.extent[k];
+            double pad=eps+32*std::numeric_limits<double>::epsilon()*std::max(std::abs(c),r);
+            leaf.min[k]=std::min(leaf.min[k],c-r-pad);
+            leaf.max[k]=std::max(leaf.max[k],c+r+pad);
+        }
+    }
+    while(index){
+        index=rayNodes[index].parent;
+        auto& p=rayNodes[index];
+        auto& l=rayNodes[p.left];auto& r=rayNodes[p.right];
+        for(int k=0;k<3;++k){
+            p.min[k]=std::min(l.min[k],r.min[k]);
+            p.max[k]=std::max(l.max[k],r.max[k]);
+        }
+    }
+}
 void World::refreshRayTree(){
-    if(rayTopologyDirty){
-        rayStatic.clear();rayMoving.clear();rayNodes.clear();rayIndices.clear();
-        rayStatic.reserve(bodies.size()-movingBodies);
-        rayMoving.reserve(movingBodies);
-        for(auto* b:bodies){
-            if(b->type==Type::Static)rayStatic.push_back({b->transform,b->local,Shape(*b),b->sphere,b->capsule});
-            else rayMoving.push_back(b);
-        }
-    }else{
-        bool changed=false;
-        for(auto& entry:rayStatic){
-            const Body& b=*entry.shape.body;
-            const Transform& t=b.transform;
-            if(entry.pose.pos!=t.pos || entry.pose.rot!=t.rot || entry.pose.scale!=t.scale ||
-                entry.local.center!=b.local.center || entry.local.size!=b.local.size ||
-                entry.sphere!=b.sphere || entry.capsule!=b.capsule){
-                // Mark the tree dirty before any potentially throwing shape construction.
-                rayTopologyDirty=true;
-                entry=RayEntry{t,b.local,Shape(*entry.shape.body),b.sphere,b.capsule};
-                changed=true;
-            }
-        }
-        if(!changed)return;
+    if(!rayTopologyDirty){
+        bool modified=false;
+        auto update=[&](std::size_t i){
+            auto& e=rayEntries[i];
+            Body& b=*bodies[i];
+            const auto& t=b.transform;
+            if(e.pose.pos==t.pos && e.pose.rot==t.rot && e.pose.scale==t.scale &&
+               e.local.center==b.local.center && e.local.size==b.local.size &&
+               e.sphere==b.sphere && e.capsule==b.capsule)return;
+            e={t,b.local,Shape(b),b.sphere,b.capsule};
+            refitLeaf(rayLeaves[i]);
+            modified=true;
+        };
+        if(managedQueries){
+            for(auto i:rayDirty){update(i);pending[i]=0;}
+            for(auto i:rayMoving)update(i);
+        }else for(std::size_t i=0;i<bodies.size();++i)update(i);
+        rayDirty.clear();
+        // Periodically restore spatial locality after long-distance moves.
+        if(!modified || ++refits<120)return;
     }
     rayTopologyDirty=true;
-    rayNodes.clear();
-    rayIndices.resize(rayStatic.size());
+    rayEntries.clear();rayMoving.clear();rayNodes.clear();rayDirty.clear();
+    pending.assign(bodies.size(),0);rayLeaves.resize(bodies.size());
+    rayEntries.reserve(bodies.size());
+    for(auto* b:bodies){
+        rayEntries.push_back({b->transform,b->local,Shape(*b),b->sphere,b->capsule});
+        if(b->type!=Type::Static)rayMoving.push_back(b->slot);
+    }
+    rayIndices.resize(bodies.size());
     std::iota(rayIndices.begin(),rayIndices.end(),std::size_t(0));
-    if(!rayStatic.empty())buildRayNode(0,rayStatic.size());
+    if(!bodies.empty())buildRayNode(0,bodies.size());
+    refits=0;
     rayTopologyDirty=false;
 }
 RayResult World::raycast(Vec origin,Vec direction,double distance,std::uint32_t mask){
@@ -515,25 +541,14 @@ RayResult World::raycast(Vec origin,Vec direction,double distance,std::uint32_t 
 std::vector<RayResult> World::raycastBatch(const std::vector<RayQuery>& rays){
     if(rays.size()>maxRayBatch)throw std::invalid_argument("Too many rays in one batch");
     if(rays.empty())return {};
-    // The binding validates and normalizes every input before this call.
-    // Native callbacks cannot intervene here, so one linked-world snapshot
-    // and one BVH validation suffice. Moving shapes are also sampled once;
-    // do not construct a disabled or mask-excluded moving shape.
     refreshRayTree();
-    std::uint32_t combinedMask=0;
-    for(const auto& ray:rays)combinedMask|=ray.mask;
-    std::vector<Shape> moving;
-    moving.reserve(rayMoving.size());
-    for(auto* b:rayMoving)
-        if(b->collision && (combinedMask&b->layer))moving.emplace_back(*b);
     std::vector<RayResult> results;
     results.reserve(rays.size());
     for(const auto& ray:rays)
-        results.push_back(raycastPrepared(ray.origin,ray.direction,ray.distance,ray.mask,&moving));
+        results.push_back(raycastPrepared(ray.origin,ray.direction,ray.distance,ray.mask));
     return results;
 }
-RayResult World::raycastPrepared(Vec origin,Vec direction,double distance,std::uint32_t mask,
-                                 const std::vector<Shape>* moving){
+RayResult World::raycastPrepared(Vec origin,Vec direction,double distance,std::uint32_t mask){
     Body* hit=nullptr;
     auto test=[&](const Shape& shape){
         Body* b=shape.body;
@@ -547,12 +562,6 @@ RayResult World::raycastPrepared(Vec origin,Vec direction,double distance,std::u
             hit=b;distance=d;
         }
     };
-    if(moving){
-        for(const auto& shape:*moving)test(shape);
-    }else{
-        for(auto* b:rayMoving)
-            if(b->collision && (mask&b->layer))test(Shape(*b));
-    }
     // Fixed depth stack: median splitting means depth <= number of bits
     // in size_t; pending nodes never exceed that depth.
     std::array<std::size_t,std::numeric_limits<std::size_t>::digits+1> stack{};
@@ -573,7 +582,7 @@ RayResult World::raycastPrepared(Vec origin,Vec direction,double distance,std::u
         }
         if(!possible)continue;
         if(node.end-node.begin<=4){
-            for(auto i=node.begin;i<node.end;++i)test(rayStatic[rayIndices[i]].shape);
+            for(auto i=node.begin;i<node.end;++i)test(rayEntries[rayIndices[i]].shape);
         }else{
             stack[count++]=node.right;stack[count++]=node.left;
         }

@@ -27,7 +27,7 @@ layout(push_constant) uniform Push {
 #define bounces int(image.w)
 vec4 field(int i,int j){return rows[i*8+j];}
 #else
-uniform sampler2D triangles;
+uniform sampler2D triangles,albedo0,albedo1,albedo2,albedo3;
 uniform int count, endNode;
 uniform vec2 imageSize;
 uniform vec3 origin, cameraRight, cameraUp, cameraForward;
@@ -55,13 +55,13 @@ Hit closest(vec3 o,vec3 d,float lo,float hi,bool shadow){
     rayQueryInitializeEXT(q,world,mode,255u,o,lo,d,hi);
     while(rayQueryProceedEXT(q)){
         if(rayQueryGetIntersectionTypeEXT(q,false)==gl_RayQueryCandidateIntersectionTriangleEXT){
-            int id=rayQueryGetIntersectionPrimitiveIndexEXT(q,false);
+            int id=rayQueryGetIntersectionPrimitiveIndexEXT(q,false)+rayQueryGetIntersectionInstanceCustomIndexEXT(q,false);
             vec4 flags=field(id,7);
             if(flags.w>0.0 && (!shadow || flags.y>0.5))rayQueryConfirmIntersectionEXT(q);
         }
     }
     if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionTriangleEXT){
-        best.index=rayQueryGetIntersectionPrimitiveIndexEXT(q,true);
+        best.index=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
         best.t=rayQueryGetIntersectionTEXT(q,true);
         best.uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
     }
@@ -163,6 +163,19 @@ vec3 trace(vec3 o,vec3 d,float lo,float hi){
             if(dot(n,g)<0.0)n=-n;
             if(dot(n,d)>0.0)n=g;
             vec4 mat=field(i,6),flags=field(i,7);
+#ifndef TRE_VK
+            int slot=int(flags.x)/2;
+            if(slot!=0){
+                flags.x-=float(slot*2);
+                vec3 weights=vec3(1.0-h.uv.x-h.uv.y,h.uv);
+                vec2 texcoord=vec2(dot(weights,vec3(field(i,0).w,field(i,1).w,field(i,2).w)),
+                                   dot(weights,vec3(field(i,3).w,field(i,4).w,field(i,5).w)));
+                if(slot==1)mat.rgb*=textureLod(albedo0,texcoord,0.0).rgb;
+                else if(slot==2)mat.rgb*=textureLod(albedo1,texcoord,0.0).rgb;
+                else if(slot==3)mat.rgb*=textureLod(albedo2,texcoord,0.0).rgb;
+                else mat.rgb*=textureLod(albedo3,texcoord,0.0).rgb;
+            }
+#endif
             float bias=offsetAt(h.t);
             vec3 direct=mat.rgb;
             if(flags.x>0.5 && lampRows[3].w>0.5){

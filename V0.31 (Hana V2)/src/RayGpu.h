@@ -64,7 +64,56 @@ struct Tree {
         rows[node+1][3]=float(rows.size());
     }
 };
+// Overlay diffuse UVs in the unused w components of position/normal rows.
+// Slot zero is untextured. Maps refer to queued frames only during draw.
+struct Maps {
+    struct Range {
+        size_t begin,end;
+        int slot;
+        std::array<float,4> uv;
+        const hw::Instance* instance;
+    };
+    std::vector<Range> ranges;
+    std::array<GLuint,4> textures{},samplers{};
+    int used=0;
+    int slot(GLuint id,GLuint sampler){
+        for(int i=0;i<used;++i)if(textures[i]==id && samplers[i]==sampler)return i+1;
+        if(used==4)return 0;
+        textures[used]=id;samplers[used]=sampler;
+        return ++used;
+    }
+};
 struct Resources {
+    std::vector<size_t> order,inverse;
+    std::vector<hw::Row> packed;
+    std::uint64_t topology=0,geometry=0;
+    unsigned consecutiveRefits=0;
+    // Escape indices and leaf spans are unchanged. Reverse preorder visits
+    // children before parents, even for a moving object crossing the split.
+    void refit(const std::vector<rt::Triangle>& input){
+        for(int j=endNode-2;j>=int(input.size()*8);j-=2){
+            auto& a=packed[j];auto& b=packed[j+1];
+            if(a[3]==0){
+                int left=j+2,right=packed[left][3]==0?int(packed[left+1][3]):left+2;
+                for(int k=0;k<3;++k){
+                    a[k]=std::min(packed[left][k],packed[right][k]);
+                    b[k]=std::max(packed[left+1][k],packed[right+1][k]);
+                }
+            }else{
+                int first=int(a[3])-1;
+                for(int k=0;k<3;++k){
+                    float lo=INFINITY,hi=-INFINITY;
+                    for(int i=first;i<first+int(b[3]);++i){
+                        const auto& t=input[order[i]];
+                        lo=std::min(lo,float(std::min({t.a[k],t.b[k],t.c[k]})));
+                        hi=std::max(hi,float(std::max({t.a[k],t.b[k],t.c[k]})));
+                    }
+                    float pad=1e-6f*(1+std::max(std::abs(lo),std::abs(hi)));
+                    a[k]=lo-pad;b[k]=hi+pad;
+                }
+            }
+        }
+    }
     GLuint prog=0,quad=0,data=0;
     std::uint64_t revision=0;
     int rows=0,endNode=0;
@@ -82,7 +131,8 @@ inline Resources cache;
 inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangles,
                                         const rt::Camera& camera,const rt::Settings& s,
                                         std::shared_ptr<Canvas>* texture,std::uint64_t revision,
-                                        const std::string& request,std::string& backend,std::string& device){
+                                        const std::string& request,std::string& backend,std::string& device,
+                                        hw::Plan* plan=nullptr,const Maps* maps=nullptr){
     validate(s,triangles.size());
 #if defined(TRE_GLES_BACKEND) || defined(TRE_WEB_EXPERIMENT)
     throw std::runtime_error("TRE GPU ray tracing requires desktop OpenGL 3.3; use CPU backend on supported platforms.");
@@ -94,7 +144,7 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
     const void* pixels=nullptr;
     if(request!="gpu"){
 #ifdef TRE_VULKAN_RAYS
-        pixels=hw::dispatch(triangles,revision,camera,s,request,backend,device);
+        pixels=hw::dispatch(triangles,revision,camera,s,request,backend,device,plan);
 #else
         if(request!="auto")throw std::runtime_error("TRE compiled without Vulkan ray query support.");
 #endif
@@ -166,7 +216,9 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
     if(pixels){
         auto output=outputPool::acquire(s.width,s.height);
         glBindTexture(GL_TEXTURE_2D,output->image->id);
+        auto start=hw::Clock::now();
         glTexSubImage2D(GL_TEXTURE_2D,0,0,0,s.width,s.height,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+        if(plan){plan->transferBytes=size_t(s.width)*s.height*4;plan->uploadMs=hw::elapsed(start);}
         if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE Vulkan texture upload failed.");
         *texture=std::move(output);
         return {};
@@ -183,11 +235,49 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0
     glBindTexture(GL_TEXTURE_2D,cache.data);
     if(!revision || cache.revision!=revision){
         cache.revision=0;
-        Tree tree(triangles);
-        auto& rows=tree.rows;
-        cache.endNode=int(rows.size());
+        const bool sameTopology=plan && plan->topology==cache.topology && cache.order.size()==triangles.size();
+        const bool sameGeometry=sameTopology && plan->geometry==cache.geometry;
+        if(!sameTopology || (!sameGeometry && cache.consecutiveRefits>=120)){
+            Tree tree(triangles);
+            cache.endNode=int(tree.rows.size());
+            cache.order=std::move(tree.order);
+            cache.packed=std::move(tree.rows);
+            cache.inverse.resize(cache.order.size());
+            for(size_t i=0;i<cache.order.size();++i)cache.inverse[cache.order[i]]=i;
+            cache.consecutiveRefits=0;
+            if(plan)++plan->builds;
+        }else{
+            for(size_t i=0;i<cache.order.size();++i){
+                const auto& tri=triangles[cache.order[i]];
+                auto* dst=cache.packed.data()+i*8;
+                if(!sameGeometry)hw::pack(tri,dst);
+                else{
+                    for(int k=0;k<6;++k)dst[k][3]=0;
+                    const auto& mat=tri.material;
+                    dst[6]=hw::row(mat.color,mat.reflectivity);
+                    dst[7]={float(mat.lit),float(mat.casts),float(mat.receives),float(mat.opacity)};
+                }
+            }
+            if(!sameGeometry){cache.refit(triangles);++cache.consecutiveRefits;++plan->refits;}
+        }
+        cache.topology=plan?plan->topology:0;
+        cache.geometry=plan?plan->geometry:0;
+        auto& rows=cache.packed;
+        if(maps)for(auto& range:maps->ranges){
+            for(size_t j=range.begin;j<range.end;++j){
+                auto* dst=rows.data()+cache.inverse[j]*8;
+                for(int k=0;k<3;++k){
+                    auto idx=range.instance->indices[(j-range.begin)*3+k];
+                    const float* v=range.instance->vertices+idx*5;
+                    dst[k][3]=range.uv[0]+v[3]*range.uv[2];
+                    dst[k+3][3]=range.uv[1]+(1-v[4])*range.uv[3];
+                }
+                dst[7][0]+=2*range.slot;
+            }
+        }
         int count=std::max(1,(cache.endNode+1023)/1024);
         rows.resize(count*1024);
+        auto start=hw::Clock::now();
         if(count!=cache.rows){
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
@@ -196,12 +286,33 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0
         }else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1024,count,GL_RGBA,GL_FLOAT,rows.data());
         if(glGetError()!=GL_NO_ERROR){cache.rows=0;throw std::runtime_error("TRE ray geometry upload failed.");}
         cache.rows=count;cache.revision=revision;
+        if(plan){plan->uploadMs=hw::elapsed(start);++plan->materialUploads;}
     }
     gl.UseProgram(cache.prog);gl.BindVertexArray(cache.quad);
     auto location=[&](const char* n){return gl.GetUniformLocation(cache.prog,n);};
     auto ui=[&](const char* n,int v){gl.Uniform1i(location(n),v);};
     auto uf=[&](const char* n,double v){gl.Uniform1f(location(n),float(v));};
     auto v3=[&](const char* n,rt::Vec v){gl.Uniform3f(location(n),float(v[0]),float(v[1]),float(v[2]));};
+    struct RestoreMaps {
+        GLint ids[4]{},samplers[4]{};
+        int n=0;
+        ~RestoreMaps(){
+            for(int i=0;i<n;++i){
+                gl.ActiveTexture(GL_TEXTURE1+i);glBindTexture(GL_TEXTURE_2D,ids[i]);
+                gl.BindSampler(1+i,samplers[i]);
+            }
+            gl.ActiveTexture(GL_TEXTURE0);
+        }
+    } saved;
+    if(maps)for(int i=0;i<maps->used;++i){
+        gl.ActiveTexture(GL_TEXTURE1+i);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&saved.ids[i]);
+        glGetIntegerv(GL_SAMPLER_BINDING,&saved.samplers[i]);
+        ++saved.n;
+        glBindTexture(GL_TEXTURE_2D,maps->textures[i]);gl.BindSampler(1+i,maps->samplers[i]);
+        ui(("albedo"+std::to_string(i)).c_str(),1+i);
+    }
+    gl.ActiveTexture(GL_TEXTURE0);
     ui("textureOutput",texture!=nullptr);
     ui("endNode",cache.endNode);ui("triangles",0);ui("count",int(triangles.size()));ui("shadows",s.shadows);ui("bounces",s.bounces);
     gl.Uniform2f(location("imageSize"),float(s.width),float(s.height));

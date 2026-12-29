@@ -2100,6 +2100,7 @@ public:
     std::weak_ptr<ModelGroup> owner;
     Model_set data;
     std::optional<Attachment> link;
+    void poseChanged(){if(body)physicsWorld.changed(*body);}
     void follow(unsigned depth=0,const Camera* camera=nullptr,const Attachment::Angles* aim=nullptr) {
         if (!link) return;
         if (depth>=64) throw py::value_error("TRE attachment chain exceeds 64 models.");
@@ -2114,6 +2115,7 @@ public:
             parent->follow(depth+1,camera);
             pose=parent->data;
         }
+        poseChanged();
         data.pos=offsetPoint(pose,link->distance,link->yaw,link->pitch);
         if (link->mode==Attachment::Keep) return;
         if (link->mode==Attachment::Face) {
@@ -2128,6 +2130,7 @@ public:
         data.rot=Attachment::compose(pose.rot,link->local);
     }
     void orient(double x,double y,double z,bool relative=false) {
+        poseChanged();
         auto apply=relative?addModelRotation:setModelRotation;
         if (!link) { apply(data,x,y,z); return; }
         follow();
@@ -2232,6 +2235,7 @@ public:
         binding.reset();
         cpuOnly=false;
         if (!body || body->controller) return;
+        poseChanged();
         if (autoCollider) body->sphere=sphereMesh;
         if (!autoSize && !autoCenter) return;
         auto box=bounds();
@@ -2351,6 +2355,7 @@ public:
         next->capsule=collider=="capsule";
         next->queryOwner=this;next->queryOrder=queryOrder;
         (void)phys::Shape(*next);
+        physicsWorld.manageQueries();
         physicsWorld.attach(*next);
         ++bodyGeneration;
         autoCollider=collider=="auto";
@@ -4268,6 +4273,7 @@ NB_MODULE(tre,m){
     modelClass.def("_face",[](Model& model,V3 target){
         model.follow();
         if(finiteValues(target)==model.data.pos)return;
+        model.poseChanged();
         Attachment::face(model.data,target);
         if(!model.link)return;
         if(model.link->mode==Attachment::Keep)model.link->local=model.data.rot;
@@ -4315,16 +4321,16 @@ NB_MODULE(tre,m){
         },py::arg("rotation"))
         //Called with values they set them (model.pos(0,-1,-5)), called without values they return the current ones (model.pos())
         .def("pos",[](Model& md){ md.follow(); return std::make_tuple(md.data.pos[0],md.data.pos[1],md.data.pos[2]); })
-        .def("pos",[](Model& md,double x,double y,double z){ md.data.pos=finiteValues<3>({x,y,z},"model.pos()"); },
+        .def("pos",[](Model& md,double x,double y,double z){ md.poseChanged(); md.data.pos=finiteValues<3>({x,y,z},"model.pos()"); },
              py::arg("x"),py::arg("y"),py::arg("z"))
         .def("pos",[](Model& md,py::handle xyz){
-            md.data.pos=finiteValues(argument<phys::Vec>(xyz,"model.pos()","three numbers (x, y, z)"),"model.pos()");
+            md.poseChanged(); md.data.pos=finiteValues(argument<phys::Vec>(xyz,"model.pos()","three numbers (x, y, z)"),"model.pos()");
         },py::arg("xyz").none())
         .def("scale",[](const Model& md){ return std::make_tuple(md.data.scale[0],md.data.scale[1],md.data.scale[2]); })
         .def("scale",[](Model& md,float x,float y,float z){
-                 md.data.scale={scaleFactor(x),scaleFactor(y),scaleFactor(z)}; },
+                 md.poseChanged(); md.data.scale={scaleFactor(x),scaleFactor(y),scaleFactor(z)}; },
              py::arg("x"),py::arg("y"),py::arg("z"))
-        .def("scale",[](Model& md,const py::object& o){ setScaleFrom(md.data,o); },py::arg("value").none()) //one number or (x,y,z)
+        .def("scale",[](Model& md,const py::object& o){ md.poseChanged(); setScaleFrom(md.data,o); },py::arg("value").none()) //one number or (x,y,z)
         .def("rotation",[](Model& md){ md.follow(); return std::make_tuple(md.data.rot[0],md.data.rot[1],md.data.rot[2]); })
         //rotation angles go from 0 to 360 degrees (anything else is an error)
         .def("rotation",[](Model& md,double x,double y,double z){ md.orient(x,y,z); },
@@ -4346,7 +4352,7 @@ NB_MODULE(tre,m){
                  phys::Vec d={x*step,y*step,z*step};
                  if (local) d=md.data.toWorld(d);
                  const auto& p=md.data.pos;
-                 md.data.pos=finiteValues<3>({p[0]+d[0],p[1]+d[1],p[2]+d[2]},"model.move()"); },
+                 md.poseChanged(); md.data.pos=finiteValues<3>({p[0]+d[0],p[1]+d[1],p[2]+d[2]},"model.move()"); },
              py::arg("x")=0.0,py::arg("y")=0.0,py::arg("z")=0.0,py::kw_only(),
              py::arg("local")=true,py::arg("perSecond")=false)
         //turns the model by these amounts (how much to turn, not angles: negative and bigger than 360 are fine); the rotation read stays from 0 to 360

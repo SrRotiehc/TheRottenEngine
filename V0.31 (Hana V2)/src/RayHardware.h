@@ -1,10 +1,30 @@
 #pragma once
 #include "RayTrace.h"
 #include <string>
+#include <chrono>
 
 namespace blue::hardware {
 namespace rt=blue::raytrace;
 using Row=std::array<float,4>;
+// Material records remain in world space for shading. A rigid instance
+// references immutable local geometry for Vulkan intersections.
+struct Instance {
+    std::uint64_t mesh=0;
+    std::size_t first=0,count=0;
+    std::array<Row,3> transform{};
+    const float* vertices=nullptr;
+    const unsigned* indices=nullptr;
+};
+struct Plan {
+    std::uint64_t topology=0,geometry=0,builds=0,refits=0,materialUploads=0,meshBuilds=0;
+    double waitMs=0,uploadMs=0;
+    std::size_t transferBytes=0;
+    std::vector<Instance> instances;
+};
+using Clock=std::chrono::steady_clock;
+inline double elapsed(Clock::time_point start){
+    return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+}
 inline Row row(rt::Vec v,double w=0){
     for(double x:v)if(!std::isfinite(x)||std::abs(x)>1000000)
         throw std::invalid_argument("TRE GPU ray coordinates must be within one million units.");
@@ -37,7 +57,7 @@ struct LightRows {
 // One device/scene cache owned by the TRE graphics thread. A returned
 // mapping is valid through the next dispatch or reset.
 const void* dispatch(const std::vector<rt::Triangle>&,std::uint64_t,const rt::Camera&,
-                     const rt::Settings&,const std::string&,std::string&,std::string&);
+                     const rt::Settings&,const std::string&,std::string&,std::string&,Plan* plan=nullptr);
 void reset();
 #endif
 }

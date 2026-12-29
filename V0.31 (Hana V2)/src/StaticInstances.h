@@ -183,6 +183,7 @@ void bindStatic(py::module_& m,py::class_<Model>& cls){
             for(int i=0;i<3;i++)next[i]=p[i]+sign*offset[i];
             plan.push_back({&p,finiteValues(next,"rebaseOrigin() result")});
         };
+        physicsWorld.invalidateQueries();
         for(auto& p:models)shift(p->data.pos);
         for(auto& set:sets){
             for(auto& e:set->entries)shift(e.pos);

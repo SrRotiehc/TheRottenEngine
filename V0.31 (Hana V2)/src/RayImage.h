@@ -25,10 +25,10 @@ inline const blue::MeshData& sourceGeometry(Mesh& mesh){
 }
 inline void appendModel(const Model_set& m,const rt::Vec& eye,double reflectivity,
                         std::vector<rt::Triangle>& triangles,std::size_t& vertices,
-                        std::size_t& submittedTriangles,Model* original=nullptr){
+                        std::size_t& submittedTriangles,Model* original=nullptr,bool materialOnly=false){
     const auto firstTriangle=submittedTriangles;
     if(!m.mesh)throw std::runtime_error("TRE raytraceImage() cannot use an unloaded model.");
-    if(m.source() || m.normalOverride || !(m.opacity>=0 && m.opacity<=1) || m.cutoff>=0 || m.additive || (m.blend && (original || m.opacity>=1)) ||
+    if((original && m.source()) || m.normalOverride || !(m.opacity>=0 && m.opacity<=1) || m.cutoff>=0 || m.additive || (m.blend && (original || m.opacity>=1)) ||
        m.facingMode || m.lods || m.emission!=0 || m.specular>=0 || m.shininess>=0)
         throw py::value_error("TRE raytraceImage() supports untextured static meshes with diffuse colors and opacity; cutouts, maps, explicit emission/specular, billboards and LOD are unsupported.");
     const auto& batches=m.material->batches;
@@ -59,7 +59,8 @@ inline void appendModel(const Model_set& m,const rt::Vec& eye,double reflectivit
     const auto axes=m.axes();
     const auto translation=rt::sub(m.pos,eye);
     struct Vertex {rt::Vec pos,normal;};
-    std::vector<Vertex> world(count);
+    std::vector<Vertex> world(materialOnly?0:count);
+    if(!materialOnly)
     for(std::size_t i=0;i<count;++i){
         auto& out=world[i];
         out.pos=translation;
@@ -101,6 +102,7 @@ inline void appendModel(const Model_set& m,const rt::Vec& eye,double reflectivit
     if(triangles.size()<firstTriangle+n)triangles.resize(firstTriangle+n);
     for(std::size_t i=0;i<n;++i){
         if(!assigned[i])throw py::value_error("TRE ray tracing material ranges leave uncovered triangles.");
+        if(materialOnly){triangles[firstTriangle+i].material=materials[i];continue;}
         const auto a=mesh.indices[3*i],b=mesh.indices[3*i+1],c=mesh.indices[3*i+2];
         if(a>=count||b>=count||c>=count)throw py::value_error("TRE ray tracing mesh index is outside vertex data.");
         triangles[firstTriangle+i]={world[a].pos,world[b].pos,world[c].pos,world[a].normal,world[b].normal,world[c].normal,materials[i]};

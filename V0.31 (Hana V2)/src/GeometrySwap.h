@@ -79,7 +79,7 @@ void replaceModelMesh(Model& model,Model& source,bool keepMaterial){
     model.sphereOptions=sphere;
     model.sphereMesh=!source.player && source.sphereMesh;
     if(collider){
-        model.body->local=*collider;
+        model.poseChanged(); model.body->local=*collider;
         if(model.autoCollider)model.body->sphere=model.sphereMesh;
     }
 }
