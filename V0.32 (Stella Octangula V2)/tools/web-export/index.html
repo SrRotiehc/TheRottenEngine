@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRE WebGL2 game</title><style>
+body{margin:0;background:#151922;color:#eee;font:16px system-ui;text-align:center}
+main{padding:12px}canvas{display:block;margin:auto;max-width:100%;max-height:calc(100dvh - 160px);width:auto;height:auto;background:#000;outline:1px solid #444;touch-action:none;user-select:none}
+button{padding:10px 20px;margin:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#storage{font-size:.9rem;color:#b7d9ff}</style>
+<main><canvas id="canvas" width="320" height="240" tabindex="0" aria-label="Game screen"></canvas>
+<button id="start">Start game</button><button id="stop" disabled>Stop game</button><button id="retry-save" hidden>Retry save sync</button>
+<pre id="status" role="status" aria-live="polite">TRE WebGL2 build. Run only a trusted project.</pre><p id="storage" role="status" aria-live="polite"></p></main>
+<script type="module" src="game.js"></script></html>

@@ -1,0 +1,8 @@
+config_version=5
+[application]
+config/name="TRE matched ray query"
+run/main_scene="res://benchmark.tscn"
+[physics]
+common/physics_ticks_per_second=60
+[rendering]
+renderer/rendering_method="gl_compatibility"

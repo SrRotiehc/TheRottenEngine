@@ -1,0 +1,629 @@
+{
+  "dlls": {
+    "libffi-8.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libffi",
+      "sha256": "cc8050cde71033bfd04709ed58721da296dfbfd8986ae1f9a0d8af3aa315c661"
+    },
+    "libgallium_wgl.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "gdi32.dll",
+        "kernel32.dll",
+        "libllvm-23.dll",
+        "libspirv-tools.dll",
+        "libsystre-0.dll",
+        "libwinpthread-1.dll",
+        "libz-1.dll",
+        "shell32.dll",
+        "user32.dll",
+        "version.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-mesa",
+      "sha256": "3085cb1029cb3b55ef7236c79e631503875c1eb9fc6b1c76b35a7b7fa7df7c8e"
+    },
+    "libgcc_s_seh-1.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "kernel32.dll",
+        "libwinpthread-1.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libgcc",
+      "sha256": "8f02112916a37b44dd19d9d4be0dbc226525a2692b77910ea087bc2a4c300cbb"
+    },
+    "libiconv-2.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libiconv",
+      "sha256": "9824e9f78e76ad513e5ba0d697c60de2fb24a21c20922bc2f918c86998a08cab"
+    },
+    "libintl-8.dll": {
+      "delay_imports": [],
+      "imports": [
+        "advapi32.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libiconv-2.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "sha256": "0e5a178731e6be6d115442a6ade3df7f03265cd1fc4338f8b6f86a8001cbf582"
+    },
+    "libllvm-23.dll": {
+      "delay_imports": [],
+      "imports": [
+        "advapi32.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libffi-8.dll",
+        "libstdc++-6.dll",
+        "libwinpthread-1.dll",
+        "libxml2-16.dll",
+        "libz-1.dll",
+        "libzstd.dll",
+        "ntdll.dll",
+        "ole32.dll",
+        "shell32.dll",
+        "ws2_32.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-llvm-libs",
+      "sha256": "eddb2e816b6084342cb564dcd7364b96ea8728ce7fba781a6db87690a6a9dd92"
+    },
+    "libspirv-tools.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libstdc++-6.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-spirv-tools",
+      "sha256": "812f5deedb6255fa275b87ceef1da2a9c2ccbae0e7a02a4db46a8c93f7b8a69a"
+    },
+    "libstdc++-6.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libgcc_s_seh-1.dll",
+        "libwinpthread-1.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libstdc++",
+      "sha256": "e12f2abdad21cd8af39b2fd18c7b4a4965cb3359576761b4515a09456157971e"
+    },
+    "libsystre-0.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "kernel32.dll",
+        "libtre-5.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libsystre",
+      "sha256": "f933efd15c898dd2040e21f15801e3c7dc186f5b2cee353c9747afc9e5b54000"
+    },
+    "libtre-5.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libintl-8.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libtre",
+      "sha256": "1014afb8649e6eba839748cc0ad5dc542249df831ee483f7a93e465e223f7bae"
+    },
+    "libwinpthread-1.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "sha256": "8aea76a1541fa76faf73b2c44eeb718dacd988d05c5c6970761a5c4ef94b776c"
+    },
+    "libxml2-16.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "bcrypt.dll",
+        "kernel32.dll",
+        "libiconv-2.dll",
+        "zlib1.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-libxml2",
+      "sha256": "2c971559c9bedb5459b35043de25886c9b36fc07536b6d84dfb84d938c46d5a4"
+    },
+    "libz-1.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-zlib",
+      "sha256": "95cff90b9096e42749ba2b3394aa33d7d8ad49e02f467b8c4e741c6406bb291d"
+    },
+    "libzstd.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-zstd",
+      "sha256": "c9385b280b42360556b7f343be97615f02ab247a13131fbc5010940da1ed5f42"
+    },
+    "opengl32.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "gdi32.dll",
+        "kernel32.dll",
+        "libgallium_wgl.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-mesa",
+      "sha256": "f2b6fcd9b8d2b39b8f0db214b30c87aa9ed3dddc4708292c80a932ca124f9f34"
+    },
+    "zlib1.dll": {
+      "delay_imports": [],
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "owner": "mingw-w64-ucrt-x86_64-zlib",
+      "sha256": "768ea55978163ba5bbdf311e7d8a4bb88c1c268109a969121a62897f10a40dfe"
+    }
+  },
+  "excluded_optional_proprietary_delay_imports": [],
+  "format": 1,
+  "host_windows_dlls": [
+    "advapi32.dll",
+    "api-ms-win-core-synch-l1-2-0.dll",
+    "api-ms-win-crt-convert-l1-1-0.dll",
+    "api-ms-win-crt-environment-l1-1-0.dll",
+    "api-ms-win-crt-filesystem-l1-1-0.dll",
+    "api-ms-win-crt-heap-l1-1-0.dll",
+    "api-ms-win-crt-locale-l1-1-0.dll",
+    "api-ms-win-crt-math-l1-1-0.dll",
+    "api-ms-win-crt-private-l1-1-0.dll",
+    "api-ms-win-crt-runtime-l1-1-0.dll",
+    "api-ms-win-crt-stdio-l1-1-0.dll",
+    "api-ms-win-crt-string-l1-1-0.dll",
+    "api-ms-win-crt-time-l1-1-0.dll",
+    "api-ms-win-crt-utility-l1-1-0.dll",
+    "bcrypt.dll",
+    "gdi32.dll",
+    "kernel32.dll",
+    "ntdll.dll",
+    "ole32.dll",
+    "shell32.dll",
+    "user32.dll",
+    "version.dll",
+    "ws2_32.dll"
+  ],
+  "packages": [
+    {
+      "base": "mingw-w64-gettext",
+      "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+      "licenses": "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later",
+      "name": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/gettext-runtime/COPYING",
+          "sha256": "7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/gettext-runtime/intl/COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/gettext-runtime/libasprintf/COPYING",
+          "sha256": "03133addae5b99a6148c538300e6d97074453089be1423b741bd081f18e2b298"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/gettext-runtime/libasprintf/COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+        }
+      ],
+      "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+      "signature_sha256": "4754e870d55cacb5e7e3707313b68edb29d2598cc7a1ee399c74715007f38c4d",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-gettext-1.0-1.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+      "version": "1.0-1"
+    },
+    {
+      "base": "mingw-w64-libffi",
+      "filename": "mingw-w64-ucrt-x86_64-libffi-3.8.3-1-any.pkg.tar.zst",
+      "licenses": "spdx:MIT",
+      "name": "mingw-w64-ucrt-x86_64-libffi",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libffi/libffi/LICENSE",
+          "sha256": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c"
+        }
+      ],
+      "sha256": "b34142533d04a900377450afd19f634a520cb2bd22d44ab42bdd6de4c35191f5",
+      "signature_sha256": "f83434d923f3b16c51ef13fa7f64ca7aabea2731d3f61e81fc59d6b0e442d971",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-libffi-3.8.3-1.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libffi-3.8.3-1-any.pkg.tar.zst",
+      "version": "3.8.3-1"
+    },
+    {
+      "base": "mingw-w64-gcc",
+      "filename": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-9-any.pkg.tar.zst",
+      "licenses": "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later",
+      "name": "mingw-w64-ucrt-x86_64-libgcc",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libgcc/libgcc/COPYING.RUNTIME",
+          "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libgcc/libgcc/COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+        }
+      ],
+      "sha256": "26166b44c58f27b1425f58ef7d774dde170716cf1b2e4efd37e827a96e6fe8c7",
+      "signature_sha256": "d65d878ff86f69d56ae1c9fe05539c72ae82f7fc94318fb09970c2e8a3ff5ad0",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-9.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libgcc-16.2.0-9-any.pkg.tar.zst",
+      "version": "16.2.0-9"
+    },
+    {
+      "base": "mingw-w64-libiconv",
+      "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+      "licenses": "spdx:LGPL-2.1-or-later documentation:spdx:GPL-3.0-or-later",
+      "name": "mingw-w64-ucrt-x86_64-libiconv",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/libiconv/COPYING",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/libiconv/COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/libiconv/README",
+          "sha256": "ff0400ffb0c3dace1a64012f4125f292a3fef58c5b8486c7f9ba0c01a0637f3c"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/libiconv/libcharset/COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+        }
+      ],
+      "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+      "signature_sha256": "2090df1911c3adbe74fc01b5cb200c07c5fe44f14984450ced85f1dec84ad7fe",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-libiconv-1.19.1-1.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+      "version": "1.19.1-1"
+    },
+    {
+      "base": "mingw-w64-gcc",
+      "filename": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-9-any.pkg.tar.zst",
+      "licenses": "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later",
+      "name": "mingw-w64-ucrt-x86_64-libstdc++",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libstdc++/libstdc++/COPYING.RUNTIME",
+          "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libstdc++/libstdc++/COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+        }
+      ],
+      "sha256": "a5f84e7ef4c3509d92ece3600c8bea4330a4d49ca85050391e51d24205c21005",
+      "signature_sha256": "8c8c50fd05b3c3ba9dce9279cf774d52e8573339a007599cbc74a0b3aabe8da3",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-9.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libstdc++-16.2.0-9-any.pkg.tar.zst",
+      "version": "16.2.0-9"
+    },
+    {
+      "base": "mingw-w64-libsystre",
+      "filename": "mingw-w64-ucrt-x86_64-libsystre-1.0.2-3-any.pkg.tar.zst",
+      "licenses": "spdx:BSD-2-Clause",
+      "name": "mingw-w64-ucrt-x86_64-libsystre",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libsystre/libsystre/LICENSE",
+          "sha256": "3200024286eb0a33c22da3a31c470df07c7b8cfbead2b9528195d67d107264ec"
+        }
+      ],
+      "sha256": "62f564b1395d4862db1599b77f6588c32de5c80936845751cf369b31eee1560b",
+      "signature_sha256": "309e932a109cf308d03005f82c91786714e222904c499c6d164d0f1456de513f",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-libsystre-1.0.2-3.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libsystre-1.0.2-3-any.pkg.tar.zst",
+      "version": "1.0.2-3"
+    },
+    {
+      "base": "mingw-w64-libtre",
+      "filename": "mingw-w64-ucrt-x86_64-libtre-0.9.0-2-any.pkg.tar.zst",
+      "licenses": "BSD",
+      "name": "mingw-w64-ucrt-x86_64-libtre",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libtre/libtre/LICENSE",
+          "sha256": "6a50ab50d856b30c965cf2dd899e577ec108c938242fd3a2e7a7a25eed996200"
+        }
+      ],
+      "sha256": "d50f22545c50d7c0cd584474bba83f0c7a2cd8aab1aed1ad6c1f9c6452f3c4fc",
+      "signature_sha256": "35f28b414e9c1b0ee8c30d0736c0914a17c691317a358b3f9db62b0041bc8e9a",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-libtre-0.9.0-2.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libtre-0.9.0-2-any.pkg.tar.zst",
+      "version": "0.9.0-2"
+    },
+    {
+      "base": "mingw-w64-winpthreads",
+      "filename": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+      "licenses": "spdx:MIT AND BSD-3-Clause",
+      "name": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libwinpthread/libwinpthread/COPYING",
+          "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+        }
+      ],
+      "sha256": "521ff237e112e56378d0a29457e88dabdccc1d8d1718d26cd813ab22e25ea875",
+      "signature_sha256": "64f0ddd3357c0808a29a0fe6f7fa3d70ac4bc56c352100e6d6e433ae115fd119",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+      "version": "14.0.0.r777.g38da246f8-2"
+    },
+    {
+      "base": "mingw-w64-libxml2",
+      "filename": "mingw-w64-ucrt-x86_64-libxml2-2.15.4-3-any.pkg.tar.zst",
+      "licenses": "spdx:MIT",
+      "name": "mingw-w64-ucrt-x86_64-libxml2",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libxml2/libxml2/COPYING",
+          "sha256": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626"
+        }
+      ],
+      "sha256": "e774c85139c004ce9b4085474d6b3450526c718d2e8c555a87e47adc11f376b1",
+      "signature_sha256": "359b4bc76b15a906b472d82532fde99defcb531abf50fa8f9cf23171c92f6987",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-libxml2-2.15.4-3.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libxml2-2.15.4-3-any.pkg.tar.zst",
+      "version": "2.15.4-3"
+    },
+    {
+      "base": "mingw-w64-llvm",
+      "filename": "mingw-w64-ucrt-x86_64-llvm-libs-23.1.8-1-any.pkg.tar.zst",
+      "licenses": "spdx:Apache-2.0 WITH LLVM-exception",
+      "name": "mingw-w64-ucrt-x86_64-llvm-libs",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-llvm-libs/llvm-libs/LICENSE",
+          "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+        }
+      ],
+      "sha256": "e3f04c9b721395f1ad550cb8789d1bce7b589d10b05b5683a1a7267c9983c9e9",
+      "signature_sha256": "1aa0b7f6717bdd5d1f188a7c7993611bb5c21779a3ee136ad9a1cdfb02a871c0",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-llvm-23.1.8-1.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-llvm-libs-23.1.8-1-any.pkg.tar.zst",
+      "version": "23.1.8-1"
+    },
+    {
+      "base": "mingw-w64-mesa",
+      "filename": "mingw-w64-ucrt-x86_64-mesa-26.3.3-1-any.pkg.tar.zst",
+      "licenses": "spdx:MIT",
+      "name": "mingw-w64-ucrt-x86_64-mesa",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mesa/mesa/Apache-2.0",
+          "sha256": "7e4d3fba250d15e9e0afa380d4b611828fa2560cc8fdebe95bcf2f01a487de12"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mesa/mesa/BSL-1.0",
+          "sha256": "9b9fea7520a816107fcac2598b7c0155222f16bc430e989706b22f4367f1df7d"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mesa/mesa/GPL-1.0-or-later",
+          "sha256": "8ff76f1528e6e4e9400c0f6b1f2d19d4979aaac3bcc44bb707a55389132825c4"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mesa/mesa/GPL-2.0-only",
+          "sha256": "6667ad4063569cd53b13500550d93fcd3dc11bcf82c5514296af013a0b720ba5"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mesa/mesa/MIT",
+          "sha256": "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mesa/mesa/SGI-B-2.0",
+          "sha256": "686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7"
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mesa/mesa/exceptions/Linux-Syscall-Note",
+          "sha256": "9b4084655174654608fd037e9ddb4feeadfada01cd042e9c17b05aa7105b2b9f"
+        }
+      ],
+      "sha256": "7499acea27b94137fa23c21b3671a57e2ea9450810a804f80c3046cac27242d5",
+      "signature_sha256": "16468f33786e0b43049e70940d99736bbcb928e6e95f7b502b9ece9c8611b0d0",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-mesa-26.3.3-1.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-mesa-26.3.3-1-any.pkg.tar.zst",
+      "version": "26.3.3-1"
+    },
+    {
+      "base": "mingw-w64-spirv-tools",
+      "filename": "mingw-w64-ucrt-x86_64-spirv-tools-3~1.4.370.0-1-any.pkg.tar.zst",
+      "licenses": "spdx:Apache-2.0",
+      "name": "mingw-w64-ucrt-x86_64-spirv-tools",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-spirv-tools/spirv-tools/LICENSE",
+          "sha256": "7d52847928f607914a1218a7afd40d8d0fe1570dcf094205c276c8aa52d5a816"
+        }
+      ],
+      "sha256": "84c13704bb9961326b32bbbf011c1d2288ac6b649ad28368eff44e88143f0450",
+      "signature_sha256": "0f8b3612a9ae88fdf799c953251a0bb00c2358cb03be0ed97328ba7a06b4a619",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-spirv-tools-3~1.4.370.0-1.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-spirv-tools-3~1.4.370.0-1-any.pkg.tar.zst",
+      "version": "3~1.4.370.0-1"
+    },
+    {
+      "base": "mingw-w64-zlib",
+      "filename": "mingw-w64-ucrt-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+      "licenses": "spdx:Zlib",
+      "name": "mingw-w64-ucrt-x86_64-zlib",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-zlib/zlib/LICENSE",
+          "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+        }
+      ],
+      "sha256": "6fdf77245cf360cb487e5494178092fc6108fdc6271f8c058af84cf679be9356",
+      "signature_sha256": "deb3b5e07d5a4720ebdbf29c7a67a207952b20381329e9e5ad6280ff20df3544",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-zlib-1.4-3.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+      "version": "1.4-3"
+    },
+    {
+      "base": "mingw-w64-zstd",
+      "filename": "mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+      "licenses": "spdx:BSD-3-Clause OR GPL-2.0-or-later",
+      "name": "mingw-w64-ucrt-x86_64-zstd",
+      "notice_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-zstd/zstd/LICENSE",
+          "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+        }
+      ],
+      "sha256": "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5",
+      "signature_sha256": "87baf55512a58a04175320801ba8abeabc5d2a57cafe2ef1b49b3c5d3c55ef3d",
+      "source": "https://mirror.msys2.org/mingw/sources/mingw-w64-zstd-1.6.0-1.src.tar.zst",
+      "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+      "version": "1.6.0-1"
+    }
+  ],
+  "renderer": "llvmpipe",
+  "source_obligations": "Preserve original notices. Obtain and provide exact corresponding source where required; this is not a legal audit."
+}
