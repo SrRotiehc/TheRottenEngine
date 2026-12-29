@@ -54,7 +54,7 @@ Na CI, o Vulkan via Lavapipe produziu as mesmas imagens nas transferências dire
 
 ## HUD e rede
 
-No teste dos 2.048 sprites, incluindo sobreposição e transparência, as imagens com duas texturas separadas e com atlas foram idênticas. O atlas com agrupamento ativo usou uma chamada de desenho.
+No teste dos 2.048 sprites, incluindo sobreposição e transparência, as imagens com duas texturas separadas e com atlas foram idênticas. O atlas com agrupamento ativo usou uma chamada de desenho. Em outro teste com 2.048 instâncias de um quadrado, a mediana das três medianas de desenho e apresentação foi de 0,823 ms com coleta desligada e 0,840 ms com coleta ligada, sem o gráfico. Cada execução usou 20 aquecimentos e 120 medições. A diferença pequena em uma única máquina não estabelece um teto de custo para outro projeto.
 
 A [simulação de rede](../tools/networking/benchmark_playback.py) usa servidor a 60 Hz, cliente a 120 Hz, 60 segundos úteis e variação adicional de 0 a 18 ms. Mede distância em relação à posição atual do servidor, incluindo o atraso de reprodução. Conta um salto quando a mudança entre amostras excede em mais de 0,08 unidade o deslocamento físico máximo daquela trajetória. Os números descrevem uma simulação determinística.
 

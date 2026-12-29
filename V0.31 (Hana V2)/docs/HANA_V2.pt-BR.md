@@ -6,6 +6,8 @@ Versão de desenvolvimento da TheRottenEngine na branch `dev/v0.31`. A série V0
 
 ## Usar a versão correta
 
+A pasta [Compilations](../Compilations/) contém os arquivos deste desenvolvimento. O [teste de distribuição](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-packaged.yml?query=branch%3Adev%2Fv0.31) reúne os dois sistemas e as duas arquiteturas no artefato `TRE-V0.31-Hana-V2-Builds` quando os testes dos pacotes passam.
+
 No Linux x86_64 use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64 use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, acrescente a subpasta `arm64`. Se baixou a compilação Linux pelo GitHub Actions, a pasta de módulos do arquivo extraído se chama `raw`. É possível instalar a wheel compatível na pasta `wheels`. Os módulos nativos usam um arquivo específico para Python 3.11 e a ABI estável para 3.12–3.15. Mantenha `SDL2.dll` ao lado do módulo no Windows.
 
 ```sh

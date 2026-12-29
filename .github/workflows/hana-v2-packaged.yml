@@ -4,7 +4,7 @@ on:
   push:
     branches: [dev/v0.31]
     paths:
-      - 'V0.31 (Hana V2)/Compilations/*'
+      - 'V0.31 (Hana V2)/Compilations/**'
       - '.github/workflows/hana-v2-packaged.yml'
 permissions:
   contents: read
@@ -30,14 +30,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Install desktop runtime before checking the module
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl1 libopenal1 libsdl2-2.0-0 ffmpeg fonts-dejavu-core xvfb xauth
       - run: |
           python -m pip install pillow
           python -ISB tests/packaged.py
       - name: Run portable Linux module including packaged game from a clean folder
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl1 libopenal1 libsdl2-2.0-0 ffmpeg fonts-dejavu-core xvfb xauth
           export PYTHONPATH="$PWD/Compilations:$PWD/tools:$PWD/tests"
           export LIBGL_ALWAYS_SOFTWARE=1
           xvfb-run -a python -B tests/hana_tools.py --engine Compilations
@@ -57,3 +60,47 @@ jobs:
           if ($LASTEXITCODE) { throw 'Windows packaged game test failed' }
           python -B tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/hana_v2.py
           if ($LASTEXITCODE) { throw 'Windows rendering test failed' }
+  transfer-hd:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compare 720p and 1080p via software Vulkan with completed frames
+        run: |
+          apt-get -o Acquire::Retries=3 update -qq
+          apt-get install -y --no-install-recommends python3 libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri libgl1 libegl1 libsdl2-2.0-0 xvfb xauth
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          export XDG_RUNTIME_DIR="$(mktemp -d)" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
+          cd "V0.31 (Hana V2)"
+          export PYTHONPATH="$PWD/Compilations"
+          xvfb-run -a -s "-screen 0 1920x1080x24" python3 tools/benchmark_display.py --transfer vulkan --output transfer-hd.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: transfer-hd-${{ github.sha }}
+          path: V0.31 (Hana V2)/transfer-hd.json
+          if-no-files-found: error
+  bundle:
+    needs: packaged
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check each distribution and include matching typing information
+        run: |
+          for dir in Compilations Compilations/arm64; do
+            (cd "$dir" && sha256sum -c SHA256SUMS && test -f tre.pyd && test -f tre.abi3.so)
+            cp tre.pyi "$dir/"
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TRE-V0.31-Hana-V2-Builds
+          path: V0.31 (Hana V2)/Compilations/
+          if-no-files-found: error

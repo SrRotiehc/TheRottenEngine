@@ -87,3 +87,9 @@ Register once, then render and call `tre.flip()` normally. A timer captures the 
 - `track(name, body)` returns the bound object. `untrack(name)` removes the binding, leaving the replica at its last pose. Call `close()` before unloading objects, or use a context manager. Object creation and removal remain game decisions.
 - One publisher per game, up to 48 named bodies per snapshot. Names use 1–64 UTF-8 bytes. The shared 12 KiB state limit includes `__tre_physics`, a reserved field. Values must be finite and within ±1 billion. If the combined frame exceeds the limit the host emits `physics_rejected` and sends game state without the physics field. Reduce the number of tracked bodies or the size of the game state.
 - Native objects stay on the game thread. Network workers only exchange data. No client can upload a body transform through this binding. Validate game-specific commands before applying impulses or changes on the host.
+
+## Adaptive physics playback in Hana V2
+
+Keep the host authoritative. For remote bodies, `PhysicsSync(client, adaptive=True, tick_rate=60)` uses the last twelve arrival stamps and server ticks. Pass the actual host tick rate. The default still interpolates the most recent pair. `sync.track("ball", model, reconcile=.35)` moves the local position 35% toward the target on each update, except for errors at or above `snap`. This setting is per update. Use `sync.stats()` to inspect the playback cursor, estimated jitter, delay, position error and snap count. A scene can own the sync binding with `tre.own(sync)` so its timer stops when leaving the scene.
+
+Run `python benchmark_playback.py` for a deterministic jitter comparison. Adaptive playback trades additional delay for fewer jumps. See [measurements](../../docs/MEDICOES_V2.pt-BR.md).

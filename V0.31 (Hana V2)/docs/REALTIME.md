@@ -149,6 +149,8 @@ The global Vulkan implementation retains a BLAS per unique mesh and builds an in
 
 ## Materials and limits
 
+The restrictions below describe explicit snapshots and strict global mode. For textured surfaces, see [hybrid global rendering](#global-ray-tracing).
+
 - Use static untextured models, including modular spheres and imported meshes without texture maps. Set `model.opacity(a)` with `0 ≤ a ≤ 1`. The effective alpha multiplies material-range alpha. `transparent=True` alone leaves a fully opaque color at 1.
 - Alpha is applied at each surface. A single 50% pane transmits half the light. The two sides of a closed 50% shell transmit about one quarter. Shadow rays attenuate through up to eight surfaces. Reflected and transmitted rays share a budget of 24 intersections per primary sample. Use `reflectivities` for the mirror fraction of the surface color. This model does not simulate refractive glass.
 - Output RGBA has opaque alpha after compositing with `background`. This pass uses the scene sun, ambient fill, local lights, optional sun shadows and mirror bounces. Textures, alpha cutouts, additive blending, animation, LOD, billboards, normal maps and custom raster materials are outside this pass. Draw menus and other HUD elements afterwards.
