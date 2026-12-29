@@ -114,6 +114,30 @@ try:
     first.unload()
     assert visible(e.interpolateFrames(first,last,cut=True,mode="flow"))==finish
     assert visible(e.interpolateFrames(last,last,mode="flow"))==finish
+    # Two disjoint moving targets and static overlay. Test actual RGBA output,
+    # including a gap where neither real frame has foreground at the midpoint.
+    def crossing(dx,dy):
+        def pixel(x,y):
+            if 8+dx<=x<28+dx and 8+dy<=y<28+dy:return (255,0,0,255)
+            if 95-dx<=x<115-dx and 59-dy<=y<79-dy:return (0,0,255,255)
+            if y<4 and 37<=x<48:return (0,255,0,255)
+            return (0,0,0,255)
+        return image(128,96,pixel)
+    left=crossing(0,0)
+    for dx,dy in ((24,0),(32,0),(24,4),(36,0)):
+        right=crossing(dx,dy)
+        ideal=visible(crossing(dx//2,dy//2))
+        errors={}
+        for mode in ("blend","flow","pyramid"):
+            pixels=visible(e.interpolateFrames(left,right,mode=mode))
+            errors[mode]=sum(abs(a-b) for p,q in zip(pixels,ideal) for a,b in zip(p,q))/(4*128*96)
+            assert pixels[:128*4]==ideal[:128*4]
+        assert errors["pyramid"]<errors["flow"]*.65,errors
+        print("TRE_PYRAMID_MAE",dx,dy,errors)
+    for t,exact in ((0,left),(1,right)):
+        assert visible(e.interpolateFrames(left,right,t,mode="pyramid"))==visible(exact)
+    assert visible(e.interpolateFrames(left,right,cut=True,mode="pyramid"))==visible(right)
+    assert visible(e.interpolateFrames(a,a,mode="pyramid"))==visible(a)
     # On a shallow ramp, past samples should influence a compatible frame.
     # A disoccluded solid and a transparent background reject stale RGB.
     def ramp(offset):

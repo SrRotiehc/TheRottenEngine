@@ -30,6 +30,16 @@ def window():
     call(e.start, 320, 240, "TRE audit")
     assert call(e.running)
     call(e.setFPS, 0)
+    with tempfile.TemporaryDirectory() as project_root:
+        Path(project_root,"logic.py").write_text("def start(game): game.shared['ready'] = True\n")
+        scripts = call(e.loadScripts,project_root)
+        module = call(scripts.add,"logic")
+        assert module is call(scripts.get,"logic.py")
+        call(scripts.enable,"logic")
+        e.flip()
+        assert scripts.shared["ready"]
+        call(scripts.remove,"logic")
+        call(scripts.close)
     call(e.ver)
     assert call(e.gpuName) and call(e.deltaTime) > 0
     assert call(e.gpuCapabilities)["version"] >= (3, 3)

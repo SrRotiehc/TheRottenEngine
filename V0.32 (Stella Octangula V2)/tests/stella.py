@@ -1,0 +1,166 @@
+"""Regression checks for script dispatch, temporal reconstruction and pacing."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+import time
+import tre as be
+
+
+def fails(kind, action, *args, **kwargs):
+    try:
+        action(*args, **kwargs)
+    except kind as e:
+        return e
+    raise AssertionError(action)
+
+
+def scripts(tmp):
+    before = sys.path.copy()
+    root = tmp / "game"
+    (root / "actors").mkdir(parents=True)
+    (root / "main.py").write_text("raise AssertionError('automatic execution')\n")
+    (root / "common.py").write_text("value = []\n")
+    (root / "actors" / "ball.py").write_text("""
+from ..common import value
+def start(game):
+    value.append('B')
+    game.shared['trace'].append('B')
+def update(game, dt):
+    assert dt >= 0
+    game.shared['trace'].append('b')
+    if game.shared.pop('replace', False):
+        game.remove('hud')
+        game.add('hud')
+def render(game):
+    game.shared['trace'].append('1')
+def stop(game):
+    game.shared['trace'].append('-B')
+""")
+    (root / "hud.py").write_text("""
+from .common import value
+def start(game):
+    assert game.get('actors.ball').value is value
+    game.shared['trace'].append('H')
+def update(game, dt):
+    game.shared['trace'].append('h')
+def render(game):
+    game.shared['trace'].append('2')
+def stop(game):
+    game.shared['trace'].append('-H')
+""")
+    (root / "fault.py").write_text("""
+def update(game,dt): raise LookupError('game failure')
+def stop(game): raise ValueError('stop failure')
+""")
+    trace = []
+    shared = dict(trace=trace)
+    pack = tmp / "example.tre"
+    be.packProject(root, pack)
+    with be.openProject(pack) as project:
+        group = be.loadScripts(project, "actors/ball.py", "hud", shared=shared)
+        other = be.loadScripts(root, "actors.ball", shared=dict(trace=[]), persistent=True)
+        assert group.get("actors.ball").value is not other.get("actors.ball").value
+        prefix = group.get("hud").__package__
+        fails(ValueError, group.add, "hud.py")
+        fails(ValueError, group.add, "../hud")
+        fails(ModuleNotFoundError, be.loadScripts, root, "missing")
+        be.flip()
+        assert "".join(trace) == "BHbh12", trace
+        trace.clear()
+        group.enable("hud", False)
+        be.flip()
+        assert "".join(trace) == "b1", trace
+        trace.clear()
+        group.enable("hud")
+        be.pause(True)
+        be.flip()
+        be.pause(False)
+        assert "".join(trace) == "12", trace
+        trace.clear()
+        shared["replace"] = True
+        be.flip()
+        assert "".join(trace) == "b-H1", trace
+        trace.clear()
+        be.flip()
+        assert "".join(trace) == "Hbh12", trace
+        be.setScene(lambda: None)
+        assert trace[-2:] == ["-H", "-B"]
+        assert not any(m == prefix or m.startswith(prefix + ".") for m in sys.modules)
+        fails(RuntimeError, group.add, "hud")
+        other.shared["trace"].clear()
+        be.flip()
+        assert other.shared["trace"] == ["b","1"]
+        other.close()
+        other.close()
+    group = be.loadScripts(root, "actors.ball", "fault", shared=shared)
+    exc = fails(LookupError, be.flip)
+    assert "fault.update" in exc.__notes__[-1]
+    fails(ValueError, group.close)
+    assert trace[-1] == "-B"
+    assert sys.path == before
+    assert not any(name.startswith("_tre_scripts_") for name in sys.modules)
+    be.flip()
+
+
+def presentation(tmp):
+    # One scene update per flip, independent of how many swaps are requested.
+    (tmp / "ticks.py").write_text("""
+def update(game,dt): game.shared['ticks'] += 1
+def render(game): game.shared['renders'] += 1
+def stop(game): game.shared['closed'] = True
+""")
+    counts = dict(ticks=0, renders=0)
+    be.loadScripts(tmp, "ticks", shared=counts)
+    be.setResolution(63, 47)
+    be.setUpscaling("temporal")
+    total = 0
+    for n in (2,3,4):
+        be.setFrameInterpolation(True, mode="pyramid", multiplier=n, cut=True)
+        be.flip()
+        assert be.renderStats()["historyResets"] == 1
+        be.flip()
+        info = be.renderStats()
+        total += 2
+        assert counts["ticks"] == counts["renders"] == total
+        assert info["interpolatedFrames"] == n-1 and info["motionPasses"] == 3, info
+        assert info["temporalFrames"] == 1 and info["skippedFrames"] == 0
+        assert info["frameGenMs"] >= 0 and info["framePacingMs"] == 0
+    for n in (0,1,5):
+        fails(ValueError, be.setFrameInterpolation, True, multiplier=n)
+    be.camera.yaw(90)
+    be.flip()
+    assert be.renderStats()["interpolatedFrames"] == 0
+    be.setUpscaling()
+    be.setResolution()
+    be.setFrameInterpolation(True, mode="blend")
+    be.flip()
+    be.flip()
+    be.setFPS(30)
+    for _ in range(12):
+        be.flip()
+        info = be.renderStats()
+        assert len(info["presentIntervalsMs"]) == info["interpolatedFrames"] + 1
+        assert info["interpolatedFrames"] + info["skippedFrames"] == 1
+    assert info["presentFPS"] >= info["realFPS"] > 0
+    time.sleep(.05)
+    be.flip()
+    info = be.renderStats()
+    assert info["skippedFrames"] == 1 and not info["interpolatedFrames"], info
+    be.setFPS(0)
+    be.setFrameInterpolation(False)
+    be.flip()
+    assert be.renderStats()["interpolatedFrames"] == 0
+    return counts
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as tmp:
+        be.start(128,96,"Stella Octangula V2")
+        try:
+            be.setFPS(0)
+            scripts(Path(tmp))
+            counts = presentation(Path(tmp))
+        finally:
+            be.quit()
+        assert counts["closed"]
+    print("TRE_STELLA_OK")

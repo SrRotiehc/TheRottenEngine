@@ -435,8 +435,94 @@ run_entry(tre,entry,app,sys.argv[1:])
 ''').encode("utf-8")
 
 
+def script_dependencies(entry):
+    """Follow local source imports without importing or evaluating game code."""
+    import ast
+    root = entry.parent
+    pending = [entry]
+    visited = set()
+
+    def include(module, required=False):
+        parts = module.split(".")
+        if not all(p.isidentifier() for p in parts):
+            if required:
+                fail(f"Invalid script module: {module!r}")
+            return
+        if parts[0] == "tre":
+            if required:
+                fail("Reserve the name tre for the engine")
+            return
+        folder = root
+        for i, part in enumerate(parts):
+            child = folder / part
+            init = child / "__init__.py"
+            plain = folder / (part + ".py")
+            if child.is_dir():
+                strict_path(child)
+            if init.is_file():
+                pending.append(strict_path(init))
+                if i == len(parts)-1:
+                    return
+            elif plain.is_file():
+                pending.append(strict_path(plain))
+                if required and i+1 != len(parts):
+                    fail(f"Script is not a package: {plain}")
+                return
+            elif not child.is_dir() or i+1 == len(parts):
+                if required:
+                    fail(f"Missing script: {module}")
+                return
+            folder = child
+
+    while pending:
+        source = pending.pop()
+        if source in visited:
+            continue
+        visited.add(source)
+        if source != entry:
+            yield source
+        try:
+            tree = ast.parse(source.read_bytes(), filename=str(source))
+        except (SyntaxError, ValueError, RecursionError) as exc:
+            fail(f"Cannot parse {source} for --scripts: {exc}")
+        directory = source.parent.relative_to(root).parts
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    include(alias.name)
+            elif isinstance(node, ast.ImportFrom):
+                if node.level > len(directory)+1:
+                    fail(f"Relative import leaves the project in {source}:{node.lineno}")
+                parts = directory[:len(directory)+1-node.level] if node.level else ()
+                if node.module:
+                    parts += tuple(node.module.split("."))
+                    include(".".join(parts))
+                for alias in node.names:
+                    if alias.name != "*":
+                        include(".".join((*parts, alias.name)))
+            elif isinstance(node, ast.Call) and node.args and (
+                    getattr(node.func,"attr",None) == "loadScripts" or
+                    getattr(node.func,"id",None) == "loadScripts"):
+                base = node.args[0]
+                if isinstance(base, ast.Constant) and isinstance(base.value,str):
+                    prefix = PurePosixPath(base.value.replace("\\","/")).parts
+                    if not all(p.isidentifier() for p in prefix):
+                        fail(f"Use a project-relative scripts directory in {source}:{node.lineno}")
+                elif ast.unparse(base) in ("Path(__file__).parent","Path(__file__).resolve().parent"):
+                    prefix = directory
+                else:
+                    fail(f"Dynamic script root in {source}:{node.lineno}. Supply --asset paths instead of --scripts.")
+                for arg in node.args[1:]:
+                    if not isinstance(arg,ast.Constant) or not isinstance(arg.value,str):
+                        fail(f"Dynamic script name in {source}:{node.lineno}. Supply --asset paths instead of --scripts.")
+                    key = arg.value.removesuffix(".py").replace("\\","/").replace("/",".")
+                    include(".".join((*prefix,key)),required=True)
+
+
 def build(args):
     if args.project is not None:
+        if args.scripts:
+            fail("--project already includes all scripts. Use --scripts with --entry.")
         if args.asset:
             fail("--project already contains its selected assets; do not pass --asset.")
         # The verifier runs on this host, not necessarily the package target.
@@ -490,6 +576,9 @@ def build_files(args,entry,game_root,from_project=False):
         for source in chosen_files(game_root):
             payload.add("app/"+source.relative_to(game_root).as_posix(),source)
     else:
+        if args.scripts:
+            for script in script_dependencies(entry):
+                payload.add("app/"+script.relative_to(game_root).as_posix(),script)
         for asset in args.asset:
             selected=Path(asset)
             if not selected.is_absolute():
@@ -631,6 +720,7 @@ def main():
     source.add_argument("--entry",type=Path)
     source.add_argument("--project",type=Path,help="Verified TRE .tre project archive; includes all its files")
     parser.add_argument("--verifier-engine",type=Path,help="Trusted host Compilations for .tre verification when different from --engine")
+    parser.add_argument("--scripts",action="store_true",help="Follow local Python imports and literal loadScripts calls from --entry")
     parser.add_argument("--asset",action="append",default=[],help="Explicit file or subdirectory relative to the entry script (repeatable)")
     parser.add_argument("--engine",required=True,type=Path,help="Matching TRE Compilations directory")
     parser.add_argument("--platform",choices=("linux","windows"),required=True)

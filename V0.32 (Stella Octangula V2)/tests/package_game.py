@@ -46,6 +46,30 @@ def main():
             'print("PACKAGE_GAME_OK")\n',encoding="utf-8")
         base=[sys.executable,TOOL,"--entry",game/"game.py","--asset","assets",
               "--engine",ENGINE,"--platform","linux","--python-version",version]
+        # Follow the actual script tree, including cyclic relative imports,
+        # without importing the game during the build.
+        actors=game/"actors"
+        actors.mkdir()
+        (actors/"__init__.py").write_text("")
+        (actors/"player.py").write_text("from ..common import value\ndef start(g): g.shared['x']=value\n")
+        (game/"common.py").write_text("from .actors import player\nvalue=8\n")
+        (game/"unused.py").write_text("raise AssertionError()")
+        (game/"main.py").write_text(
+            "import tre\nfrom pathlib import Path\n"
+            "tre.start(64,64)\ng=tre.loadScripts(Path(__file__).parent,'actors.player')\n"
+            "tre.flip()\nassert g.shared['x']==8\ntre.quit()\nprint('SCRIPT_GAME_OK')\n")
+        bundle = root/"scripts.run"
+        script_args=[sys.executable,TOOL,"--entry",game/"main.py","--scripts",
+                     "--engine",ENGINE,"--platform","linux","--output",bundle]
+        execute(script_args,cwd=root)
+        with zipfile.ZipFile(bundle) as z:
+            assert {n for n in z.namelist() if n.startswith("app/") and n.endswith(".py")} == {
+                "app/main.py","app/common.py","app/actors/__init__.py","app/actors/player.py"}
+        assert "SCRIPT_GAME_OK" in execute([bundle],cwd=root).stdout
+        bundle.unlink()
+        (actors/"player.py").unlink()
+        missing = execute(script_args,cwd=root,check=False)
+        assert missing.returncode and "Missing script: actors.player" in missing.stderr
         check=game/"check.py"
         check.write_text("import tre\ntre.loadAsync('texture','absent.png').result()\n")
         strict=[sys.executable,TOOL,"--entry",check,"--engine",ENGINE,"--platform","linux",

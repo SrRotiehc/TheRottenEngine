@@ -5,7 +5,7 @@ import tre as be
 smoke = "--smoke" in sys.argv
 be.start(640,360,"Stella Octangula V2 | Bola")
 try:
-    be.setFPS(60)
+    be.setFPS(0 if smoke else 60)
     be.bindAction("pular",["space","gamepad_a","touch:0.5,0,1,1"])
     be.bindAction("leste",["d","axis:+leftx"])
     be.bindAction("oeste",["a","axis:-leftx"])
