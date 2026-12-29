@@ -1,6 +1,6 @@
 # TheRottenEngine (TRE) features
 
-**V0.31 · Hana V2** | [Português](docs/FEATURES.pt-BR.md) | [Full documentation](README.md)
+**V0.32 · Stella Octangula V2** | [Português](docs/FEATURES.pt-BR.md) | [Full documentation](README.md)
 
 An overview of the current engine's capabilities, grouped by area. Experimental and optional features are identified.
 
@@ -12,7 +12,8 @@ An overview of the current engine's capabilities, grouped by area. Experimental 
 - **Lighting and shadows:** directional sun, ambient lighting, model-attached point lights and spotlights, configurable shadow maps and approximate diffuse bounce in raster mode.
 - **Real-time ray tracing:** global switch or independent ray scenes, reflections and shadows, OpenGL GPU rendering and optional Vulkan ray queries on compatible devices (including NVIDIA RTX), plus CPU ray-traced image export. Global hybrid mode supports selected diffuse textures and cutouts on OpenGL; unsupported batches fall back to raster.
 - **Upscaling:** bilinear, nearest, fast, adaptive and temporal reconstruction; adjustable sharpness and temporal history. Dynamic internal resolution is also available.
-- **Frame generation (Frame Gen):** motion-based flow, guarded and blend interpolation. Temporal upscaling and flow use a shared GPU motion calculation, with the engine's own shaders, not DLSS/FSR or AI. Generated frames do not increase simulation frequency; performance and latency depend on the scene and hardware.
+- **[Frame generation](README.md#frame-generation)** supports blend, guarded, flow and three-scale pyramid interpolation at 2×, 3× or 4×. The active window spaces swaps under a positive cap. Physics advances once per real frame.
+- **[Multiple scripts](README.md#multiple-scripts)** with private packages, relative imports, shared state, scene callbacks and local dependency packaging.
 - **Visual effects:** planar reflections, procedural ray-marched volumetric clouds, wave-based liquid surfaces and mesh deformation; these are targeted implementations, not general fluid or weather simulation.
 - **Materials and textures:** normal maps, transparency and alpha cutouts in raster mode, live texture/material changes, configurable sampling and supported GPU texture formats/compression. Not a full PBR/HDR pipeline.
 

@@ -1,6 +1,6 @@
 # Recursos da TheRottenEngine (TRE)
 
-**V0.31 · Hana V2** | [English](../FEATURES.md) | [Documentação completa](../README.md)
+**V0.32 · Stella Octangula V2** | [English](../FEATURES.md) | [Documentação completa](../README.md)
 
 Visão geral dos recursos da versão atual, agrupados por área. Recursos experimentais e opcionais estão identificados.
 
@@ -12,7 +12,8 @@ Visão geral dos recursos da versão atual, agrupados por área. Recursos experi
 - **Iluminação e sombras:** sol direcional, luz ambiente, luzes pontuais e spots ligados a modelos, mapas de sombra configuráveis e iluminação indireta aproximada no raster.
 - **Ray tracing em tempo real:** ativação global ou cenas independentes, reflexos e sombras, renderização GPU OpenGL e ray queries Vulkan opcionais em dispositivos compatíveis (incluindo NVIDIA RTX), além de exportação de imagens por ray tracing na CPU. O modo híbrido global aceita determinadas texturas difusas e recortes de alfa no OpenGL; lotes incompatíveis voltam ao raster.
 - **Upscaling:** reconstrução bilinear, nearest, fast, adaptive e temporal; nitidez e histórico temporal ajustáveis. Há também resolução interna dinâmica.
-- **Frame generation (Frame Gen):** interpolação flow por movimento, guarded e blend. Upscaling temporal e flow compartilham cálculo de movimento na GPU, com shaders próprios da engine, sem DLSS/FSR ou IA. Quadros gerados não aumentam a frequência da simulação; desempenho e latência dependem da cena e do hardware.
+- **[Frame Gen](STELLA_V2.pt-BR.md#frame-gen)** usa os modos blend, guarded, flow e pyramid. Escolha 2×, 3× ou 4×. A janela ativa distribui as apresentações com limite de FPS positivo. A simulação conserva seu próprio ritmo.
+- **[Múltiplos scripts](STELLA_V2.pt-BR.md)** com módulos Python isolados por grupo, imports relativos, estado compartilhado, callbacks por cena e empacotamento de dependências locais.
 - **Efeitos visuais:** reflexos planares, nuvens volumétricas procedurais por ray marching, superfícies líquidas por ondas e deformação de malhas; são implementações específicas, não simuladores gerais de fluidos ou clima.
 - **Materiais e texturas:** mapas de normais, transparência e recortes de alfa no raster, troca de texturas/materiais em tempo de execução, filtragem configurável e formatos/compressão GPU compatíveis. Não é um pipeline PBR/HDR completo.
 

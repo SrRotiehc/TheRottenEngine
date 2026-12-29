@@ -1,7 +1,7 @@
 # Local desktop game packaging
 
 This opt-in tool packages your own game on your computer. It reads only the
-entry script, the assets and directories you explicitly list, the selected TRE
+entry script, local dependencies selected with `--scripts`, assets and directories you explicitly list, the selected TRE
 compilation files, and the runtimes you explicitly provide. It does not
 download dependencies or upload anything.
 
@@ -9,6 +9,18 @@ For ARM64, use `--arch arm64 --engine Compilations/arm64` and matching
 runtimes. x64 is the default. Use `--strict` to block export on diagnostic
 findings. Select `--compatibility auto` to enable adaptive startup in the
 bundle. See [deployment requirements and limitations](COMPATIBILITY.md).
+
+## Multiple scripts
+
+For a game entered through a Python file, opt into `--scripts` to follow local Python imports and literal `loadScripts` calls without executing the game at build time.
+
+```sh
+python tools/package_game.py --entry tools/examples/scripts/main.py --scripts --engine Compilations --platform linux --output Ball.run
+```
+
+The collector follows static imports recursively under the entry directory. It includes package initializers and matches relative imports. A `loadScripts` call can use a literal directory relative to the game, `Path(__file__).parent` or `Path(__file__).resolve().parent`, followed by literal module names. Inspect the payload before distribution. Static analysis can include imports in inactive branches.
+
+For dynamic roots or names, omit `--scripts` and select the relevant files with repeated `--asset` options. Explicit assets are also useful for modules added with `group.add`, third-party packages, data files or calls hidden behind an alias. `--project` already includes the entire verified archive.
 
 ## Linux .run on x64 and ARM64
 
@@ -21,8 +33,8 @@ python3 tools/package_game.py   --entry /path/to/game/main.py   --asset assets -
 
 Asset paths are relative to the entry script's directory (or absolute paths
 inside that directory). List each asset root or individual file; subdirectories
-are recursively included, paths are retained. Include additional Python modules
-the game imports as explicit assets. The game runs with the extracted app as its
+are recursively included, paths are retained. Without the optional script collector, include additional Python modules
+as explicit assets. The game runs with the extracted app as its
 working directory so relative texture/audio/font paths work normally. Pass game
 arguments after the launcher name; use `--` if the game itself has an
 `--extract` option.

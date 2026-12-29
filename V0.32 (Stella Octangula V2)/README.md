@@ -1,12 +1,49 @@
 # TheRottenEngine (TRE) V0.32 · Stella Octangula V2
 
-Development branch. Load trusted Python modules with `be.loadScripts(root, "player", "hud")`. Each real `be.flip()` runs the scripts once. The older Hana guides describe the baseline.
+**Development build** · [Guia da V0.32 em português](docs/STELLA_V2.pt-BR.md) · [Medições](docs/MEDICOES_STELLA.pt-BR.md) · [Linux and Windows modules](Compilations/) · [Full API](REFERENCE.md)
+
+## Multiple scripts
+
+The [five-file example](tools/examples/scripts/) separates the world, player, camera and configuration from the game loop. Run `python tools/examples/scripts/main.py` with the V0.32 module on your Python path. Use WASD and space to play. F cycles through frame generation modes.
+
+```python
+from pathlib import Path
+import tre as be
+
+be.start(1280, 720, "Ball")
+try:
+    be.setFPS(60)
+    game = be.loadScripts(Path(__file__).parent, "world", "actors.player", "follow")
+    while be.running() and not be.keyPressed("escape"):
+        be.flip()
+finally:
+    be.quit()
+```
+
+Each module can define `start(game)`, `update(game, dt)`, `render(game)` and `stop(game)`. At least one hook is required. The first three phases run inside the main loop's `flip()` before presentation, in registration order within each phase. Pausing suspends updates while rendering continues. Only real frames dispatch scripts. Leave the window lifecycle and `flip()` in the main script.
+
+Each group has a private package for relative imports, plus a `game.shared` dictionary. Pass `shared=my_dict` to use an existing dictionary. Use `game.get("actors.player")` to access a registered module. `game.enable("follow", False)` suspends a script. `game.add("hud")` imports immediately and starts it at the next real flip. `game.remove("hud")` stops its callbacks immediately. Imports stay cached until `game.close()`. Closing stops started modules in reverse order. Scene changes close scene groups. Use `persistent=True` to keep a group until shutdown.
+
+Pass a directory or an open `Project` to `loadScripts`. Keep the project open while the group is active. Only load trusted code. See [script packaging](tools/PACKAGING.md) for `--scripts` and [the API](API.md#multiple-scripts) for individual operations.
 
 ## Frame generation
 
-Use `be.setFPS(60)` with `be.setFrameInterpolation(True, mode="pyramid", multiplier=2)` for a target of 120 presentations per second. The multiplier includes the real frame. The GPU estimates forward and backward motion at three scales. The active view spaces swaps under a positive cap and skips late slots. Monitor `realFPS`, `presentFPS` and `presentIntervalsMs` in `be.renderStats()`. They measure swap returns, not physical display refresh. Uncapped and vsync modes add no software pacing.
+```python
+# Configure once after start(), before drawing.
+be.setFPS(60)
+be.setFrameInterpolation(True, mode="flow", multiplier=2)
+```
 
-**[Features](FEATURES.md)** / [Recursos](docs/FEATURES.pt-BR.md) · [Download modules](Compilations/) · [Guia prático em português](docs/HANA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_V2.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Adev%2Fv0.32)
+The multiplier counts the real frame. Use 2, 3 or 4 for one, two or three intermediate images. With a positive FPS cap, the active window spaces swaps through each real frame period and drops late intermediate slots. Secondary windows add no pacing waits. `setFPS(0)` removes the limiter. `setFPS()` relies on driver vsync, which can limit the simulation when several swaps block. Interpolation needs both endpoints and can add input latency.
+
+- `blend` is the compatible default. `guarded` rejects some large color differences.
+- `flow` estimates bidirectional motion per six-pixel block. Start here for independently moving objects.
+- `pyramid` searches at strides of four, two and one source pixel. It refines both directions, checks endpoint agreement and looks for motion across empty gaps. This costs extra GPU time. Repeated textures and occlusions can still cause errors. Use `cut=True` for teleports.
+- All generated images share the motion field of the last two real frames. Temporal upscaling reuses that field. The renderer alternates scene buffers to avoid copying each full frame into history. This retains a second depth attachment.
+
+Read `be.renderStats()` after `flip()`. `realFPS` and `presentFPS` measure completed SDL swaps for real frames and all frames, respectively. The rates update at least 250 ms apart. `presentIntervalsMs` contains the last frame's swap intervals. These values cannot tell which frames the display actually showed. `frameGenMs` measures CPU submission work, `framePacingMs` measures intentional interpolation waits, and `skippedFrames` counts late slots. The profiler also reports `scriptMs`. Run `python tools/benchmark_framegen.py --size 1280 720 --fps 60 --multiplier 2` to compare all modes on your hardware.
+
+**[Features](FEATURES.md)** / [Recursos](docs/FEATURES.pt-BR.md) · [Download modules](Compilations/) · [Guia prático em português](docs/STELLA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_STELLA.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Adev%2Fv0.32)
 
 **New to TRE?** [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos em português](docs/PRIMEIROS_PASSOS.pt-BR.md)
 
@@ -14,7 +51,7 @@ Use `be.setFPS(60)` with `be.setFrameInterpolation(True, mode="pyramid", multipl
 
 [Modules](Compilations/) · [Complete reference](REFERENCE.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Hana by topic](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Development snapshots](VERSIONS.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/stella-v2.yml) · [Feedback / bugs](FEEDBACK.md)
 
-Hana V2 builds on [V0.30 · Hana](../V0.30%20%28Hana%29/README.md). The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
+Stella Octangula V2 builds on [V0.31 · Hana V2](../V0.31%20%28Hana%20V2%29/README.md). The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
 
 ## Playable demos
 
@@ -28,13 +65,13 @@ A model attached with `rotation="copy"` or `rotation="face"` stores `lookAt(targ
 
 ## Input and timing
 
-Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 540 public calls](REFERENCE.md) for parameter defaults and return types.
+Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 546 public calls](REFERENCE.md) for parameter defaults and return types.
 
 ### Gradual addition
 
 Create a reader once before the loop. For example, `gain = be.gradualAdd(255, 85)` goes from 0 to 255 in three simulation seconds. Use `round(gain())` to read an integer channel for a color. For an existing score, use `score += gain(increment=True)` each frame. Two incremental reads at the same game time only add the change once. The reader follows `be.pause()` and `be.timeScale()`. Create another reader to start again.
 
-## Using Hana
+## Using TRE
 
 Use a persistent batch for objects with fixed transforms, such as grass. Create the batch once after loading assets. A call to `update` uploads the changed cell on the next draw. Cross-cell moves also invalidate the previous cell. Smaller cells reduce offscreen work at the cost of more draw calls. Check `staticUploads`, `visibleModels` and `drawCalls` on the target machine.
 
@@ -101,7 +138,7 @@ be.setUpscaling("temporal", sharpness=.25, history=.625)
 be.setFrameInterpolation(True, mode="flow")
 ```
 
-The two modes share a forward/backward block matcher on the GPU. Temporal upscaling reprojects the last reconstructed image, checks it against both real frames and bounds it to the current neighborhood. The first frame uses adaptive reconstruction. Each window keeps its own history. A change of resolution or a large camera jump resets it. Use `be.setUpscaling("temporal", cut=True)` on a scene change, or `be.setFrameInterpolation(True, mode="flow", cut=True)` if only interpolating. Flow makes one intermediate presentation without another physics tick. Repeated patterns, rapid motion, uncovered surfaces and moving UI can still cause artifacts.
+The two modes share a forward/backward block matcher on the GPU. Temporal upscaling reprojects the last reconstructed image, checks it against both real frames and bounds it to the current neighborhood. The first frame uses adaptive reconstruction. Each window keeps its own history. A change of resolution or a large camera jump resets it. Use `be.setUpscaling("temporal", cut=True)` on a scene change, or `be.setFrameInterpolation(True, mode="flow", cut=True)` if only interpolating. With the default 2× multiplier, flow makes one intermediate presentation without another physics tick. Repeated patterns, rapid motion, uncovered surfaces and moving UI can still cause artifacts.
 
 Run `python tools/examples/bola.py` and toggle U for temporal scaling, F for flow and R for global rays. Run `python tools/benchmark_display.py --temporal` to measure both modes on the current hardware. Check `motionPasses`, `temporalFrames` and `interpolatedFrames` in `renderStats()` after the flip.
 
@@ -1635,7 +1672,7 @@ The [TRE multiplayer guide](tools/networking/README.md) covers self-hosting,
 matchmaking by mode, region and skill, per-room controls, mutual TLS, compressed
 snapshots and automatic 2D and 3D physics synchronization. Run the
 [host and client demo](tools/networking/physics_demo.py) in two processes.
-Network code stays separate from the 540 native and embedded Python entry points.
+Network code stays separate from the 546 native and embedded Python entry points.
 
 [Application storage and diagnostics](tools/SYSTEM_HELPERS.md) are desktop
 APIs for app-scoped safe relative file operations and non-identifying CPU,
@@ -1673,7 +1710,7 @@ no driver package is published automatically.
 
 ## Build
 
-Run `Build.sh` or `Build.ps1` inside `V0.31 (Hana V2)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.
+Run `Build.sh` or `Build.ps1` inside `V0.32 (Stella Octangula V2)`. Both use [BuildChecks.py](cmake/BuildChecks.py) to validate 64-bit CPython with the GIL, verify the imported modules and regenerate `Compilations/SHA256SUMS`. A local rebuild includes existing binaries for both platforms in that file. The scripts require nanobind 3.1.0 for the custom error dispatcher. CMake fetches FreeType 2.15.0 from a pinned commit for both platforms. On Linux, `bash Build.sh --help` lists the interpreter arguments.
 
 ### Windows x64
 
@@ -1699,7 +1736,7 @@ Use a compiler with C++17 floating-point `std::from_chars`, CMake 3.26+, pkg-con
 
 The first configure downloads the four pinned [dr_libs](https://github.com/mackron/dr_libs) and [stb_vorbis](https://github.com/nothings/stb) source files to `.build/audio-codecs/`. CMake verifies their SHA-256 checksums. For an offline build, cache those files in that directory and pass an existing FreeType source tree to CMake with `FETCHCONTENT_SOURCE_DIR_TRE_FREETYPE`. Both Python modules include the audio decoders. Games require no additional audio libraries beyond SDL2.
 
-From the V0.31 directory, run the following with both Python interpreters available.
+From the V0.32 directory, run the following with both Python interpreters available.
 
 ```bash
 python3.12 -m pip install nanobind==3.1.0

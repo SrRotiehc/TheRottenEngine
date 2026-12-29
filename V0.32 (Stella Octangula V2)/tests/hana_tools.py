@@ -65,7 +65,11 @@ def packaged(tmp,engine,mesa=None):
     shutil.rmtree(src)
     cmd=[sys.executable,"-ISB",str(ROOT/"tools/tre_doctor.py"),"--engine",str(engine),
          "--archive",str(archive),"--smoke"]
-    if not mesa:
+    if mesa:
+        # Software rendering and a cold shader cache on the Windows runner
+        # can exceed the default deadline. Keep the same game and assertions.
+        cmd.extend(["--smoke-timeout", "150"])
+    else:
         cmd.append("--runtime")
     result=subprocess.run(cmd,cwd=tmp,capture_output=True,text=True)
     assert not result.returncode,(result.stdout,result.stderr)

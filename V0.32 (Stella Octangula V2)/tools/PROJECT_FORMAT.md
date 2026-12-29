@@ -28,6 +28,10 @@ with be.openProject("my_game.tre") as project:
 # Temporary project files are now gone.
 ```
 
+When using `tre_doctor.py --archive game.tre --engine Compilations --smoke`, allow additional startup time for cold shader compilation with `--smoke-timeout 150`. The default is 30 seconds.
+
+To run selected trusted modules, pass the open handle to `be.loadScripts(project, "world", "actors.player")`. Imports execute immediately. The callbacks run during normal `be.flip()` calls. Close the group or call `be.quit()` before leaving the project context. See the [multi-file game](examples/scripts/) and [script lifecycle](../README.md#multiple-scripts).
+
 - `packProject(source, destination, entry="main.py", *, overwrite=False)` returns
   the absolute path to the archive. Writes through a sibling temporary file and
   commits atomically; existing destinations are not replaced unless explicitly

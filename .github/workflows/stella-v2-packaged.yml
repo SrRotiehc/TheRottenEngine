@@ -59,6 +59,8 @@ jobs:
           7z x $archive "-o$env:RUNNER_TEMP/mesa" "x64/*" -y
           $mesa = "$env:RUNNER_TEMP/mesa/x64/opengl32.dll"
           $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"
+          $env:MESA_SHADER_CACHE_DIR = "$env:RUNNER_TEMP/stella-cold-cache"
+          New-Item -ItemType Directory -Path $env:MESA_SHADER_CACHE_DIR -Force | Out-Null
           python -B tests/hana_tools.py --engine Compilations --mesa $mesa
           if ($LASTEXITCODE) { throw 'Windows packaged game test failed' }
           python -B tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/hana_v2.py

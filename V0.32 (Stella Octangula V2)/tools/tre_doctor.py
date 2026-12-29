@@ -222,7 +222,7 @@ def diagnose(args):
                 with tempfile.TemporaryDirectory() as tmp:
                     cmd=[sys.executable,"-ISB",str(tools/"run_project.py"),"--engine",
                          str(args.engine.resolve()),str(archive),"--smoke"]
-                    test=subprocess.run(cmd,cwd=tmp,timeout=30,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+                    test=subprocess.run(cmd,cwd=tmp,timeout=args.smoke_timeout,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
                 result["smoke"]={"returnCode":test.returncode,"output":test.stdout[-4096:].decode(errors="replace")}
                 if test.returncode:
                     result["issues"].append("Packaged smoke test failed")
@@ -237,12 +237,16 @@ if __name__=="__main__":
     choice.add_argument("--archive",type=Path,help="Inspect a .tre without executing its entry")
     p.add_argument("--runtime",action="store_true",help="Open a small graphics window to inspect the effective profile")
     p.add_argument("--server",action="store_true",help="Skip desktop graphics and media checks for a server")
-    p.add_argument("--smoke",action="store_true",help="Run the trusted archive entry with --smoke and a 30 s timeout")
+    p.add_argument("--smoke",action="store_true",help="Run the trusted archive entry with --smoke")
+    p.add_argument("--smoke-timeout",type=int,default=30,metavar="SECONDS",
+                   help="Time allowed for the trusted smoke run, including cold shaders (default 30)")
     p.add_argument("--target",choices=("linux","windows","android"),default="windows" if os.name=="nt" else "linux")
     p.add_argument("--strict",action="store_true")
     args=p.parse_args()
     if (args.runtime or args.archive) and not args.engine:
         p.error("Select a trusted --engine directory with its SHA256SUMS")
+    if args.smoke_timeout < 1:
+        p.error("--smoke-timeout requires a positive number of seconds")
     if args.smoke and not args.archive:
         p.error("--smoke requires --archive")
     if args.runtime and args.server:

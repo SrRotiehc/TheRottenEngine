@@ -1,13 +1,13 @@
 # Primeiros passos com TheRottenEngine (TRE)
 
-**V0.31 · Hana V2** | [English](GETTING_STARTED.md) | [Guia completo](GUIA.pt-BR.md)
+**V0.32 · Stella Octangula V2** | [Múltiplos scripts e Frame Gen](STELLA_V2.pt-BR.md) | [English](GETTING_STARTED.md) | [Guia completo](GUIA.pt-BR.md)
 
 Nunca usou a TRE? Comece por aqui. Você só precisa saber o básico de Python. Não é necessário aprender C++ nem compilar a engine.
 
 ## 1. Prepare uma pasta para o jogo
 
 1. Instale o Python 3.12, 3.13, 3.14 ou 3.15 de 64 bits. O Python 3.11 também funciona com um módulo específico.
-2. Use a pasta [Compilations](../Compilations/) desta versão ou baixe o arquivo da sua plataforma no [fluxo de compilação da V0.31](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-portable.yml?query=branch%3Adev%2Fv0.31). No Linux, procure os módulos na subpasta `raw` do pacote.
+2. Use a pasta [Compilations](../Compilations/) desta versão ou baixe o arquivo da sua plataforma no [fluxo de compilação da V0.32](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Adev%2Fv0.32). No Linux, procure os módulos na subpasta `raw` do pacote.
 3. Crie uma pasta chamada `MeuJogo`. Copie para ela somente os arquivos da sua plataforma:
 
 | Sistema (x64) | Python 3.12–3.15 | Python 3.11 |
@@ -102,7 +102,7 @@ No exemplo do cubo, adicione estas linhas após `be.start()`, antes do loop:
 ```python
 be.setResolution(640, 360)
 be.setUpscaling("temporal")
-be.setFrameInterpolation(True, mode="flow")  # opcional
+be.setFrameInterpolation(True, mode="flow", multiplier=2)  # opcional
 ```
 
 O upscaling renderiza abaixo da resolução da janela de 800 × 450 e reconstrói a imagem. O frame gen cria quadros intermediários para suavizar o movimento, sem atualizar a física novamente. Os dois recursos podem ser usados separadamente. Para voltar ao padrão, chame `be.setFrameInterpolation(False)`, `be.setUpscaling()` e `be.setResolution()` antes de desenhar.
@@ -115,7 +115,7 @@ Quando conseguir rodar os exemplos, experimente criar um pequeno jogo: um person
 
 - [Teclado, mouse e toque](INPUT.md)
 - [Exemplos completos de jogos, física e câmera](GUIA.pt-BR.md)
-- [Exemplos da Hana V2](../tools/examples/)
+- [Exemplos da Stella Octangula V2](../tools/examples/)
 - [Referência de todas as funções](../REFERENCE.md)
 
 ## Se algo não funcionar

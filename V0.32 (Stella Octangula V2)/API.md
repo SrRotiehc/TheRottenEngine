@@ -2,7 +2,7 @@
 
 [Complete reference · 546 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
 
-Hana preserves the 241 [base entries](../API.md). This page covers the other 305 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
+TRE preserves the 241 [base entries](../API.md). This page covers the other 305 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
 
 - Use `model.addPhysics("static", collider="mesh")` to follow triangle surfaces on imported or built-in geometry. Rigid transforms and vertex edits update collisions. For holes, stairs, rays, sensors and constraints see [mesh collisions](README.md#mesh-collisions).
 - Use `model.addPhysics("dynamic", "capsule")` for an upright character. The local Y dimension includes both hemispheres.
@@ -482,6 +482,8 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-warmup"></a>`tre.warmup(draw=None, *, upscaling=False, rayTracing=False)` | Compile selected desktop GPU paths. The optional draw callback renders raster materials in a temporary 64 × 64 target. |
 
 ## Multiple scripts
+
+[Five-file example](tools/examples/scripts/) · [Lifecycle and shared state](README.md#multiple-scripts) · [Guia em português](docs/STELLA_V2.pt-BR.md)
 
 | Call | Behavior |
 | --- | --- |

@@ -1,3 +1,13 @@
+# TheRottenEngine V0.32 · Stella Octangula V2
+
+In development on `dev/v0.32`. [Guia em português](docs/STELLA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_STELLA.pt-BR.md)
+
+- Added `loadScripts` and `ScriptGroup` for relative imports, deterministic start/update/render/stop callbacks, scene cleanup and shared state.
+- Added opt-in `--scripts` to the desktop packager and a five-file example that also runs inside a trusted `.tre`.
+- Added 2×, 3× and 4× frame presentation with a single motion estimate per real pair, deadline pacing and skipped late slots on the active capped window.
+- Added bidirectional three-scale `pyramid` motion estimation to automatic presentation and `interpolateFrames`. Existing modes remain available.
+- Added separate real and total presentation rates, script and frame generation timings, tests for larger displacements and a mode comparison tool.
+
 # TheRottenEngine V0.31 · Hana V2
 
 Published on `main` on 29 December 2026. [Portuguese migration notes](docs/HANA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_V2.pt-BR.md)

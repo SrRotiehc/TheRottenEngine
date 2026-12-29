@@ -2,7 +2,7 @@
 
 ### TheRottenEngine (TRE)
 
-**In development · [V0.32 · Stella Octangula V2](V0.32%20%28Stella%20Octangula%20V2%29/)** · [Multiple scripts and frame generation](V0.32%20%28Stella%20Octangula%20V2%29/README.md#frame-generation)
+**In development · [V0.32 · Stella Octangula V2](V0.32%20%28Stella%20Octangula%20V2%29/)** · [Múltiplos scripts e Frame Gen](V0.32%20%28Stella%20Octangula%20V2%29/docs/STELLA_V2.pt-BR.md) · [Builds da V0.32](V0.32%20%28Stella%20Octangula%20V2%29/Compilations/)
 
 **[V0.31 · Hana V2](V0.31%20%28Hana%20V2%29/)** · **[Features](V0.31%20%28Hana%20V2%29/FEATURES.md)** / [Recursos](V0.31%20%28Hana%20V2%29/docs/FEATURES.pt-BR.md) · [Downloads](V0.31%20%28Hana%20V2%29/Compilations/) · [Guia da V0.31](V0.31%20%28Hana%20V2%29/docs/HANA_V2.pt-BR.md) · [Medições](V0.31%20%28Hana%20V2%29/docs/MEDICOES_V2.pt-BR.md) · [MIT License](V0.31%20%28Hana%20V2%29/LICENSE)
 

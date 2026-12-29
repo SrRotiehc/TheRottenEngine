@@ -1,6 +1,10 @@
+# V0.32 · Stella Octangula V2
+
+The current development branch is [dev/v0.32](https://github.com/SrRotiehc/TheRottenEngine/tree/dev/v0.32). See [changes](CHANGES.md), [builds](Compilations/) and [V0.31](../V0.31%20%28Hana%20V2%29/). The snapshots below are historical.
+
 # Hana development snapshots (V0.30)
 
-This index identifies the historical development milestones (M1–M5C) and subsequent integrated updates using the original immutable Git commit IDs. These are **retrospective debug checkpoints, not separate official releases** or a new version-number scheme. The current supported version is V0.30 Hana; its normal source and compilations remain in this directory.
+This index identifies the historical development milestones (M1–M5C) and subsequent integrated updates using the original immutable Git commit IDs. These are **retrospective debug checkpoints, not separate official releases** or a new version-number scheme. For the original Hana files, visit [V0.30](../V0.30%20%28Hana%29/).
 
 Use the commit link for the change history, the source link for the exact version directory, and the compilation link only for the listed packaged checkpoints. Each CI link refers to the named exact commit. A passed CI reports the checks executed at that point, not a guarantee of all features or hardware. Source-only snapshots may have inherited older binaries; use a build for that exact source, never the inherited binary. Artifacts from old CI runs can expire; the Git-committed packaged files and their manifests remain available.
 

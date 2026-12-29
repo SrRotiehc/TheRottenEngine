@@ -1,6 +1,6 @@
-# TheRottenEngine V0.31 · Hana V2 em português
+# TheRottenEngine V0.32 · Stella Octangula V2 em português
 
-[Novidades, exemplos e uso da V0.31](HANA_V2.pt-BR.md)
+[Múltiplos scripts, exemplos e Frame Gen da V0.32](STELLA_V2.pt-BR.md) · [Novidades da V0.31](HANA_V2.pt-BR.md)
 
 **Nunca usou a TRE?** Comece pelo [guia simplificado de primeiros passos](PRIMEIROS_PASSOS.pt-BR.md).
 
@@ -255,6 +255,8 @@ Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recu
 
 ## Upscaling e Frame Gen
 
+A V0.32 adiciona o modo `pyramid` e os multiplicadores 2×, 3× e 4×. Para começar, use `be.setFPS(60)` e `be.setFrameInterpolation(True, mode="flow", multiplier=2)`. Veja [como medir o ganho e escolher o modo](STELLA_V2.pt-BR.md#frame-gen).
+
 O upscaling reduz a quantidade de pixels renderizados e reconstrói a imagem na resolução de saída. Por exemplo, para uma janela de 1920 × 1080 no desktop, adicione após `be.start(...)`:
 
 ```python
@@ -296,7 +298,7 @@ Altere essas configurações antes de desenhar o quadro. Os algoritmos são pró
 
 ## Ray tracing e multiplayer
 
-Use a compilação atualizada da Hana. Abra o terminal na pasta `V0.31 (Hana V2)` e deixe o módulo acessível ao Python. Em Linux x86_64, use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64, use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, troque a pasta por `Compilations/arm64`.
+Use a compilação da V0.32. Abra o terminal na pasta `V0.32 (Stella Octangula V2)` e deixe o módulo acessível ao Python. Em Linux x86_64, use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64, use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, troque a pasta por `Compilations/arm64`.
 
 ### Ativar o ray tracing no jogo inteiro
 
@@ -379,6 +381,6 @@ Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.p
 | Movimento varia com o FPS | Aplique o tempo uma única vez. Com `perSecond=True` ou `velocity()`, a engine já cuida da passagem do tempo. |
 | Um HUD muda de lugar | Leia `resolution()` e `safeArea()` após redimensionar. Um `setResolution(largura, altura)` manual desativa a resolução dinâmica daquela janela. |
 | Colisão não ocorre | Confira `hasPhysics()`, as camadas e as máscaras dos dois corpos. Um modelo visual sem corpo não entra no raycast. |
-| O jogo abre localmente e falha ao distribuir | Na pasta da Hana, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
+| O jogo abre localmente e falha ao distribuir | Na pasta da V0.32, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
 
-[Referência das 540 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
+[Referência das 546 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
