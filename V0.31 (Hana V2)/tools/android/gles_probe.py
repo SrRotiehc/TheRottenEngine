@@ -106,6 +106,8 @@ def programs(root):
         raw=literals(path)
         if "vertex" in raw and "fragment" in raw:
             yield filename,raw["vertex"],raw["fragment"]
+            if filename=="Upscaling.h":
+                yield "bidirectional motion",raw["vertex"],literals(root/"src/MotionFlow.h")["motionFragment"]
 
 def es(source):
     if low:

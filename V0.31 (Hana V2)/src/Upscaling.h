@@ -1,6 +1,5 @@
 #pragma once
-// Optional spatial reconstruction and bounded, application-driven frame interpolation.
-// No implicit temporal history, third-party SDK or extra simulation/presentation.
+// Spatial and temporal reconstruction. Per-window history lives in Display.
 namespace reconstruction {
 inline GLuint program=0,linearSampler=0;
 inline int presentationFilter=0;
@@ -17,6 +16,9 @@ void main(){
 constexpr const char* fragment=R"GLSL(#version 330 core
 uniform sampler2D aImage;
 uniform sampler2D bImage;
+uniform sampler2D flowMap;
+uniform sampler2D historyImage;
+uniform float historyWeight;
 uniform vec2 sourceSize;
 uniform int operation;
 uniform float sharpness;
@@ -85,13 +87,78 @@ vec4 spatial(vec2 pos){
     return result;
 }
 bool inside(vec2 p){return all(greaterThanEqual(p,vec2(-.5)))&&all(lessThanEqual(p,sourceSize-.5));}
+float distanceRGBA(vec4 a,vec4 b){
+    vec4 d=abs(a-b);
+    return max(max(d.r,d.g),max(d.b,d.a));
+}
+vec4 vectors(vec2 p){
+    ivec2 q=clamp(ivec2(floor((p+.5)/6.0)),ivec2(0),textureSize(flowMap,0)-1);
+    return (floor(texelFetch(flowMap,q,0)*255.0+.5)-128.0)*.25;
+}
+// Try each direction independently. A motion boundary often has only one
+// usable endpoint. Unreliable matches fall back to the current real sample.
+void candidate(vec2 pos,vec2 v,inout float best,inout vec4 result){
+    if(all(equal(v,vec2(0))))return;
+    vec2 p=pos-v*timeFraction, q=pos+v*(1.0-timeFraction);
+    if(!inside(p)||!inside(q))return;
+    vec4 a=bilinear(aImage,p),b=bilinear(bImage,q);
+    float cost=distanceRGBA(a,b);
+    if(cost>=best)return;
+    vec4 f=vectors(p),g=vectors(q);
+    float mismatch=min(length(f.xy-v),length(g.zw+v));
+    cost+=min(.15,mismatch*.025);
+    if(cost<best){best=cost;result=mix(a,b,timeFraction);}
+}
+vec4 between(vec2 pos){
+    vec4 newer=bilinear(bImage,pos);
+    float delta=distanceRGBA(bilinear(aImage,pos),newer);
+    if(delta<.012)return newer;
+    vec4 result=newer;
+    float best=min(delta,.25);
+    vec4 v=vectors(pos);
+    candidate(pos,v.xy,best,result);
+    candidate(pos,-v.zw,best,result);
+    // Sparse neighboring candidates cover block boundaries and disocclusions.
+    if(best>.02){
+        for(int i=0;i<4;i++){
+            vec2 offset=i<2?vec2(6,0):vec2(0,6);
+            vec4 n=vectors(pos+((i%2)==0?offset:-offset));
+            candidate(pos,n.xy,best,result);
+            candidate(pos,-n.zw,best,result);
+            if(best<.01)break;
+        }
+    }
+    return mix(result,newer,smoothstep(.07,.25,best));
+}
+// aImage is the current low-res frame. Reproject the previous high-res
+// result, checking it against the previous *real* samples in bImage.
+vec4 reconstruct(vec2 pos){
+    vec4 now=spatial(pos);
+    vec2 back=vectors(pos).zw;
+    vec2 old=pos+back;
+    if(!inside(old))return now;
+    float disagreement=length(back+vectors(old).xy);
+    float error=distanceRGBA(bilinear(aImage,pos),bilinear(bImage,old));
+    float weight=historyWeight*(1.0-smoothstep(.025,.18,error))*
+                 (1.0-smoothstep(.5,3.0,disagreement));
+    if(weight<=0.0)return now;
+    vec4 past=opaqueSource!=0?vec4(textureLod(historyImage,(old+.5)/sourceSize,0.0).rgb,1.0)
+                              :bilinear(bImage,old);
+    vec2 i=floor(pos);
+    vec4 a=samplePixel(aImage,i),b=samplePixel(aImage,i+vec2(1,0));
+    vec4 c=samplePixel(aImage,i+vec2(0,1)),d=samplePixel(aImage,i+vec2(1,1));
+    vec4 lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));
+    return mix(now,clamp(past,lo,hi),weight);
+}
 void main(){
     vec2 pos=uv*sourceSize-.5;
     vec4 outColor;
-    bool temporal=operation==2 || operation==4;
+    bool temporal=operation==2 || operation==4 || operation==6;
     if(temporal && (timeFraction==0.0 || timeFraction==1.0)){
         outColor=timeFraction==0.0?bilinear(aImage,pos):bilinear(bImage,pos);
-    }else if(temporal){
+    }else if(operation==6)outColor=between(pos);
+    else if(operation==7)outColor=reconstruct(pos);
+    else if(temporal){
         vec2 p=pos-motion*timeFraction;
         vec2 q=pos+motion*(1.0-timeFraction);
         vec4 a=bilinear(aImage,p),b=bilinear(bImage,q);
@@ -120,14 +187,18 @@ void main(){
 }
 )GLSL";
 
+#include "MotionFlow.h"
+constexpr int Flow=6,Temporal=7;
 void shutdown(){
+    if(flowProgram&&g_glAlive)gl.DeleteProgram(flowProgram);
+    flowProgram=0;
     if(program&&g_glAlive)gl.DeleteProgram(program);
     if(linearSampler&&g_glAlive)gl.DeleteSamplers(1,&linearSampler);
     linearSampler=0;
     program=0;presentationFilter=0;presentationSharpness=.25f;
 }
 struct Uniforms {
-    GLint a,b,size,operation,sharpness,time,opaque,motion;
+    GLint a,b,size,operation,sharpness,time,opaque,motion,field,history,weight;
 } locations{};
 void prepare(){
     if(program && linearSampler)return;
@@ -140,7 +211,7 @@ void prepare(){
     gl.SamplerParameteri(linearSampler,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     auto u=[](const char* name){return gl.GetUniformLocation(program,name);};
     locations={u("aImage"),u("bImage"),u("sourceSize"),u("operation"),u("sharpness"),
-               u("timeFraction"),u("opaqueSource"),u("motion")};
+               u("timeFraction"),u("opaqueSource"),u("motion"),u("flowMap"),u("historyImage"),u("historyWeight")};
 }
 float unit(float value,const char* name){
     if(!(value>=0&&value<=1))throw py::value_error((std::string("TRE ")+name+" must be finite in [0,1].").c_str());
@@ -151,33 +222,36 @@ int filter(const std::string& mode){
     if(mode=="adaptive")return 1;
     if(mode=="fast")return 3;
     if(mode=="nearest")return 5;
-    throw py::value_error("TRE upscale mode must be bilinear, adaptive, fast or nearest.");
+    if(mode=="temporal")return Temporal;
+    throw py::value_error("TRE upscale mode must be bilinear, adaptive, fast, nearest or temporal.");
 }
 int interpolation(const std::string& mode){
     if(mode=="blend")return 2;
     if(mode=="guarded")return 4;
-    throw py::value_error("TRE interpolation mode must be blend or guarded.");
+    if(mode=="flow")return Flow;
+    throw py::value_error("TRE interpolation mode must be blend, guarded or flow.");
 }
 
 // State is local to this GPU pass. Framebuffer resize and the shader must not
 // disrupt an already queued HUD, camera pass, texture upload or the next frame.
 struct State {
-    GLint read=0,draw=0,viewport[4]{},active=0,texture[2]{},sampler[2]{},shader=0,vao=0;
-    GLboolean depth,blend,scissor,cull,write[4]{};
-    State(){
+    GLint read=0,draw=0,viewport[4]{},active=0,texture[4]{},sampler[4]{},shader=0,vao=0;
+    GLboolean depth,blend,scissor,cull,dither,write[4]{};
+    int units;
+    explicit State(bool temporal=false):units(temporal?4:2){
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
         glGetIntegerv(GL_VIEWPORT,viewport);
         glGetIntegerv(GL_CURRENT_PROGRAM,&shader);
         glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
         glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
-        for(int i=0;i<2;++i){
+        for(int i=0;i<units;++i){
             gl.ActiveTexture(GL_TEXTURE0+i);
             glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture[i]);
             glGetIntegerv(GL_SAMPLER_BINDING,&sampler[i]);
         }
         gl.ActiveTexture(GL_TEXTURE0);
-        depth=glIsEnabled(GL_DEPTH_TEST);blend=glIsEnabled(GL_BLEND);
+        dither=glIsEnabled(GL_DITHER);depth=glIsEnabled(GL_DEPTH_TEST);blend=glIsEnabled(GL_BLEND);
         scissor=glIsEnabled(GL_SCISSOR_TEST);cull=glIsEnabled(GL_CULL_FACE);
         glGetBooleanv(GL_COLOR_WRITEMASK,write);
     }
@@ -186,26 +260,53 @@ struct State {
         gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(draw));
         glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
         gl.UseProgram(GLuint(shader));gl.BindVertexArray(GLuint(vao));
-        for(int i=0;i<2;++i){
+        for(int i=0;i<units;++i){
             gl.ActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D,GLuint(texture[i]));
             gl.BindSampler(i,GLuint(sampler[i]));
         }
         gl.ActiveTexture(GLenum(active));
         auto toggle=[](GLenum state,GLboolean on){if(on)glEnable(state);else glDisable(state);};
-        toggle(GL_DEPTH_TEST,depth);toggle(GL_BLEND,blend);toggle(GL_SCISSOR_TEST,scissor);toggle(GL_CULL_FACE,cull);
+        toggle(GL_DITHER,dither);toggle(GL_DEPTH_TEST,depth);toggle(GL_BLEND,blend);toggle(GL_SCISSOR_TEST,scissor);toggle(GL_CULL_FACE,cull);
         glColorMask(write[0],write[1],write[2],write[3]);
         glPolygonMode(GL_FRONT_AND_BACK,g_wireframe?GL_LINE:GL_FILL);
     }
 };
-void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
-          std::array<float,2> motion={0,0},bool opaque=false){
-    prepare();
+void beginPass(GLuint shader,GLuint a,GLuint b,bool opaque){
     glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
-    gl.UseProgram(program);gl.BindVertexArray(g_hudQuad.vao);
+    gl.UseProgram(shader);gl.BindVertexArray(g_hudQuad.vao);
     for(int i=0;i<2;++i){
         gl.ActiveTexture(GL_TEXTURE0+i);gl.BindSampler(i,opaque?linearSampler:0);glBindTexture(GL_TEXTURE_2D,i?b:a);
+    }
+}
+std::shared_ptr<Canvas> estimate(GLuint a,GLuint b,int w,int h,std::array<float,2> seed,bool opaque){
+    prepare();prepareFlow();
+    auto map=outputPool::acquire((w+5)/6,(h+5)/6);
+    beginPass(flowProgram,a,b,opaque);
+    glDisable(GL_DITHER);
+    gl.Uniform1i(flowLocations.a,0);
+    gl.Uniform1i(flowLocations.b,1);
+    gl.Uniform1i(flowLocations.opaque,opaque?1:0);
+    gl.Uniform2f(flowLocations.motion,seed[0],seed[1]);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    ++stats.motionPasses;
+    return map;
+}
+void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
+          std::array<float,2> motion={0,0},bool opaque=false,GLuint field=0,GLuint history=0,float weight=0){
+    prepare();
+    beginPass(program,a,b,opaque);
+    if(field){
+        gl.ActiveTexture(GL_TEXTURE0+2);gl.BindSampler(2,linearSampler);glBindTexture(GL_TEXTURE_2D,field);
+        gl.ActiveTexture(GL_TEXTURE0+3);gl.BindSampler(3,linearSampler);glBindTexture(GL_TEXTURE_2D,history?history:b);
+        gl.Uniform1i(locations.field,2);
+        gl.Uniform1i(locations.history,3);
+        gl.Uniform1f(locations.weight,weight);
+        if(operation==Temporal)++stats.temporalFrames;
+    }else{
+        gl.Uniform1i(locations.field,0);
+        gl.Uniform1i(locations.history,0);
     }
     gl.Uniform1i(locations.a,0);
     gl.Uniform1i(locations.b,1);
@@ -220,7 +321,7 @@ void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
 void configure(const std::string& mode,float sharpness){
     checkTextureThread();requireWindowView("setUpscaling()");
     auto op=filter(mode);auto amount=unit(sharpness,"setUpscaling() sharpness");
-    if(op){State state;prepare();}
+    if(op){State state;prepare();if(op==Temporal)prepareFlow();}
     presentationFilter=op;presentationSharpness=amount;
 }
 void source(const std::shared_ptr<Canvas>& image){
@@ -234,22 +335,35 @@ void source(const std::shared_ptr<Canvas>& image){
         throw py::value_error("TRE reconstruction requires an RGBA8 source texture.");
 }
 std::shared_ptr<Canvas> generate(const std::shared_ptr<Canvas>& a,const std::shared_ptr<Canvas>& b,
-                                 int w,int h,int op,float sharpness,float t,std::array<float,2> motion){
+                                 int w,int h,int op,float sharpness,float t,std::array<float,2> motion,float weight=0){
     checkTextureThread();requireWindowView("reconstruct texture");
     flushHud();
-    State state;
+    const bool needFlow=op==Temporal || (op==Flow && t>0 && t<1);
+    State state(needFlow);
     MeasureStage timer{stats.upscaleMs};
+    const GLuint x=a->image->id,y=b?b->image->id:x;
+    std::shared_ptr<Canvas> map;
+    if(needFlow)map=estimate(op==Temporal?y:x,op==Temporal?x:y,a->width,a->height,motion,false);
     auto result=outputPool::acquire(w,h);
-    draw(a->image->id,b?b->image->id:a->image->id,a->width,a->height,op,sharpness,t,motion);
+    draw(x,y,a->width,a->height,op,sharpness,t,motion,false,map?map->image->id:0,0,weight);
     if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE GPU reconstruction failed.");
     return result;
 }
-std::shared_ptr<Canvas> upscale(const std::shared_ptr<Canvas>& a,int w,int h,const std::string& mode,float sharpness){
+std::shared_ptr<Canvas> upscale(const std::shared_ptr<Canvas>& a,int w,int h,const std::string& mode,float sharpness,
+                                const std::shared_ptr<Canvas>& previous,float history){
     checkTextureThread();source(a);
     if(w<a->width||h<a->height)throw py::value_error("TRE upscaleTexture() cannot downsample.");
     int op=filter(mode);unit(sharpness,"upscaleTexture() sharpness");
+    unit(history,"upscaleTexture() history");
+    if(previous){
+        if(op!=Temporal)throw py::value_error("TRE previous requires temporal upscaling.");
+        source(previous);
+        if(previous->width!=a->width || previous->height!=a->height)
+            throw py::value_error("TRE temporal upscaling needs matching source sizes.");
+    }
+    if(op==Temporal && (!previous || history==0))op=1;
     if(w==a->width&&h==a->height)op=0;
-    return generate(a,{},w,h,op,sharpness,0,{0,0});
+    return generate(a,previous,w,h,op,sharpness,0,{0,0},history);
 }
 std::shared_ptr<Canvas> interpolate(const std::shared_ptr<Canvas>& a,const std::shared_ptr<Canvas>& b,
                                     float t,std::array<float,2> motion,bool cut,const std::string& mode){
@@ -265,9 +379,9 @@ std::shared_ptr<Canvas> interpolate(const std::shared_ptr<Canvas>& a,const std::
     return generate(a,b,b->width,b->height,op,0,t,motion);
 }
 void bind(py::module_& m){
-    m.def("setUpscaling",&configure,py::arg("mode")="bilinear",py::arg("sharpness")=.25f);
     m.def("upscaleTexture",&upscale,py::arg("source"),py::arg("width"),py::arg("height"),
-          py::arg("mode")="adaptive",py::arg("sharpness")=.25f);
+          py::arg("mode")="adaptive",py::arg("sharpness")=.25f,py::kw_only(),
+          py::arg("previous").none()=py::none(),py::arg("history")=.625f);
     m.def("interpolateFrames",&interpolate,py::arg("previous"),py::arg("current"),py::arg("t")=.5f,
           py::arg("motion")=std::array<float,2>{0,0},py::arg("cut")=false,py::arg("mode")="blend");
 }

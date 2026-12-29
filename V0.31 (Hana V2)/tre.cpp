@@ -366,7 +366,7 @@ struct RenderStats {
     std::uint64_t visibleModels=0,culledModels=0,triangles=0,staticUploads=0,collisionChecks=0;
     int objectLights=0;
     double cpuMs=0,gpuMs=0,upscaleMs=0,intermediateSwapMs=0,lightingMs=0,rayTracingMs=0;
-    int culledLights=0,interpolatedFrames=0,historyResets=0;
+    int culledLights=0,interpolatedFrames=0,historyResets=0,motionPasses=0,temporalFrames=0;
     unsigned textureBreaks=0,stateBreaks=0,capacityBreaks=0;
 } stats,lastStats;
 std::atomic<double> networkMs{0};
@@ -4017,6 +4017,8 @@ NB_MODULE(tre,m){
         d["cacheEvictions"]=resources::evictions.load();
         d["interpolatedFrames"]=s.interpolatedFrames;
         d["historyResets"]=s.historyResets;
+        d["motionPasses"]=s.motionPasses;
+        d["temporalFrames"]=s.temporalFrames;
         d["hudTextureBreaks"]=s.textureBreaks;
         d["hudStateBreaks"]=s.stateBreaks;
         d["hudCapacityBreaks"]=s.capacityBreaks;

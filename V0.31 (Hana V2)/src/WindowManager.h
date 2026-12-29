@@ -4,11 +4,15 @@
 namespace windows {
 using Id=std::uint64_t;
 struct Display {
-    RenderTarget previous;
+    RenderTarget previous,resolved[2];
+    int last=0;
+    float history=.625f;
+    void releaseResolved(){for(auto& target:resolved)if(target.fbo)target.destroy();last=0;}
+    void releaseHistory(){valid=false;previous.destroy();releaseResolved();}
     bool interpolate=false,dynamic=false,valid=false;
     int filter=0,interpolation=2,drawableW=0,drawableH=0;
     float sharpness=.25f;
-    double lastYaw=0,lastPitch=0,lastRoll=0,lastFov=0;
+    double lastYaw=0,lastPitch=0,lastRoll=0,lastFov=0,lastZoom=1;
     phys::Vec lastEye{};
     int originalW=0,originalH=0,frames=0;
     double target=60,minimum=.5,maximum=1,scale=1,average=0;
@@ -114,7 +118,7 @@ Id create(int width,int height,const std::string& title,bool resizable,int monit
     return registerWindow(std::move(extra));
 }
 void shutdown() {
-    for(auto& entry:all)entry.second.display.previous.destroy();
+    for(auto& entry:all)entry.second.display.releaseHistory();
     for (auto& entry:all) if (entry.first!=current) {
         entry.second.effectsFrame.destroy();
         entry.second.target.destroy();
@@ -130,7 +134,7 @@ void close(Id id) {
     if (all.size()==1) { frame.stopped=true; engineQuit(); return; }
     if (id==current) select(order.front()==id?order[1]:order.front());
     centerLock.close(state.properties.handle);
-    state.display.previous.destroy();
+    state.display.releaseHistory();
     state.effectsFrame.destroy();
     state.target.destroy();
     SDL_DestroyWindow(state.properties.handle);

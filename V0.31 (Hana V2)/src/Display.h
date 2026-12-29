@@ -1,48 +1,88 @@
 #pragma once
-// Per drawable. History is updated once per simulation frame. The intermediate
-// presentation never runs Python, input, physics or the simulation a second time.
+// One history per drawable, updated only from real frames. Both optional
+// effects consume the same flow field. No Python or simulation during a swap.
 void displayFrame(){
-    if(!sceneTarget.fbo)return;
-    MeasureStage timer{stats.upscaleMs};
     auto& d=get(current).display;
-    if(d.interpolate){
-        int w=0,h=0;
-        SDL_GL_GetDrawableSize(g_window,&w,&h);
-        if(w<=0 || h<=0){d.valid=false;return;}
-        reconstruction::State restore;
+    if(!sceneTarget.fbo){d.valid=false;d.releaseResolved();return;}
+    MeasureStage timer{stats.upscaleMs};
+    const bool requested=reconstruction::presentationFilter==reconstruction::Temporal;
+    if(!requested && !d.interpolate){presentScene(smoothing);return;}
+    int w=0,h=0;
+    SDL_GL_GetDrawableSize(g_window,&w,&h);
+    if(w<=0 || h<=0){d.valid=false;return;}
+    const auto rect=presentation(w,h);
+    const bool temporal=requested && rect.w>=w_x && rect.h>=w_y &&
+                        (rect.w>w_x || rect.h>w_y);
+    const bool flow=d.interpolate && d.interpolation==reconstruction::Flow;
+    if(!temporal){
+        d.releaseResolved();
+        if(!d.interpolate){d.releaseHistory();presentScene(smoothing);return;}
+    }
+    {
+        reconstruction::State restore(temporal || flow);
         if(d.previous.width!=w_x || d.previous.height!=w_y){
             d.valid=false;
             d.previous.resize(w_x,w_y,RenderTarget::BlurImage);
         }
         if(d.valid && (w!=d.drawableW || h!=d.drawableH))d.valid=false;
-        if(d.valid && d.interpolation==4){
+        if(temporal && !d.resolved[d.last].color)d.valid=false;
+        if(d.valid && (temporal || flow || d.interpolation==4)){
             auto discontinuity=[](double a,double b){return std::abs(std::remainder(a-b,360.))>35;};
             if(discontinuity(d.lastYaw,g_camera.yaw) || discontinuity(d.lastPitch,g_camera.pitch) ||
-               discontinuity(d.lastRoll,g_camera.roll) || std::abs(d.lastFov-g_camera.fov)>15)
+               discontinuity(d.lastRoll,g_camera.roll) || std::abs(d.lastFov-g_camera.fov)>15 ||
+               std::abs(d.lastZoom-g_camera.zoom)>.2*std::max(.001,d.lastZoom))
                 d.valid=false;
             for(int k=0;k<3;k++)if(std::abs(g_camera.pos[k]-d.lastEye[k])>32)d.valid=false;
         }
         if(!d.valid)++stats.historyResets;
         d.lastEye=g_camera.pos;d.lastYaw=g_camera.yaw;d.lastPitch=g_camera.pitch;
-        d.lastRoll=g_camera.roll;d.lastFov=g_camera.fov;d.drawableW=w;d.drawableH=h;
-        if(d.valid){
-            auto rect=presentation(w,h);
+        d.lastRoll=g_camera.roll;d.lastFov=g_camera.fov;d.lastZoom=g_camera.zoom;
+        d.drawableW=w;d.drawableH=h;
+        const bool accumulate=temporal && d.valid && d.history>0;
+        std::shared_ptr<Canvas> field;
+        if(d.valid && (flow || accumulate)){
+            field=reconstruction::estimate(d.previous.color,sceneTarget.color,w_x,w_y,
+                                           flow?d.motion:std::array<float,2>{0,0},true);
+        }
+        auto output=[&](){
             gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
             glViewport(rect.x,rect.y,rect.w,rect.h);
-            if(rect.w!=w || rect.h!=h)glClear(GL_COLOR_BUFFER_BIT);
-            reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,d.interpolation,0,.5f,d.motion,true);
+            if(rect.w!=w || rect.h!=h){
+                glDisable(GL_SCISSOR_TEST);
+                glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+                glClearColor(0,0,0,1);
+                glClear(GL_COLOR_BUFFER_BIT);
+            }
+        };
+        if(d.valid && d.interpolate){
+            output();
+            reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,d.interpolation,
+                                 0,.5f,d.motion,true,flow?field->image->id:0);
             {
                 MeasureStage swapTime{stats.intermediateSwapMs};
                 SDL_GL_SwapWindow(g_window);
             }
             ++stats.interpolatedFrames;
         }
+        if(temporal){
+            auto& result=d.resolved[1-d.last];
+            result.resize(rect.w,rect.h,RenderTarget::BlurImage);
+            result.bind();
+            reconstruction::draw(sceneTarget.color,d.previous.color,w_x,w_y,
+                                 accumulate?reconstruction::Temporal:1,reconstruction::presentationSharpness,
+                                 0,{0,0},true,accumulate?field->image->id:0,d.resolved[d.last].color,d.history);
+            output();
+            gl.BlitFramebuffer(0,0,rect.w,rect.h,rect.x,rect.y,rect.x+rect.w,rect.y+rect.h,
+                               GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            d.last=1-d.last;
+        }
         gl.BindFramebuffer(GL_READ_FRAMEBUFFER,sceneTarget.fbo);
         gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,d.previous.fbo);
         gl.BlitFramebuffer(0,0,w_x,w_y,0,0,w_x,w_y,GL_COLOR_BUFFER_BIT,GL_NEAREST);
         d.valid=true;
     }
-    presentScene(smoothing);
+    if(temporal)gl.BindFramebuffer(GL_FRAMEBUFFER,0);
+    else presentScene(smoothing);
 }
 
 void applyDisplay(Display& d){
@@ -104,6 +144,21 @@ Display& displaySettings(){
     return d;
 }
 void bindDisplay(py::module_& m){
+    m.def("setUpscaling",[](const std::string& mode,float sharpness,float history,bool cut){
+        reconstruction::unit(history,"setUpscaling() history");
+        const int old=reconstruction::presentationFilter;
+        const float amount=reconstruction::presentationSharpness;
+        reconstruction::configure(mode,sharpness);
+        auto& d=get(current).display;
+        if(cut || old!=reconstruction::presentationFilter || amount!=sharpness || history!=d.history)
+            d.valid=false;
+        d.history=history;
+        if(reconstruction::presentationFilter!=reconstruction::Temporal){
+            d.releaseResolved();
+            if(!d.interpolate)d.releaseHistory();
+        }
+    },py::arg("mode")="bilinear",py::arg("sharpness")=.25f,py::kw_only(),
+       py::arg("history")=.625f,py::arg("cut")=false);
     m.def("setDynamicResolution",[](bool on,double fps,double low,double high){
         if(!(fps>=1 && fps<=1000 && low>=.1 && low<=high && high<=1))
             throw py::value_error("TRE expected 1..1000 FPS and 0.1 <= minScale <= maxScale <= 1.");
@@ -117,10 +172,14 @@ void bindDisplay(py::module_& m){
         if(!std::isfinite(motion[0]) || !std::isfinite(motion[1]))
             throw py::value_error("TRE motion needs finite pixel offsets.");
         auto& d=displaySettings();
-        if(on){reconstruction::State state;reconstruction::prepare();}
-        if(!on || cut || !d.interpolate || d.interpolation!=op)d.valid=false;
+        if(on){
+            reconstruction::State state;
+            reconstruction::prepare();
+            if(op==reconstruction::Flow)reconstruction::prepareFlow();
+        }
+        if(cut || on!=d.interpolate || (on && d.interpolation!=op))d.valid=false;
         d.interpolation=op;
-        if(!on)d.previous.destroy();
+        if(!on && reconstruction::presentationFilter!=reconstruction::Temporal)d.releaseHistory();
         d.interpolate=on;d.motion=motion;
         applyDisplay(d);
     },py::arg("on"),py::arg("motion")=std::array<float,2>{0,0},py::arg("cut")=false,py::arg("mode")="blend");
