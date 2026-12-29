@@ -49,6 +49,7 @@ jobs:
           # A checkout can contain portable binaries. Exercise the module just built.
           rm -f Compilations/tre*.so
           xvfb-run -a python -B tools/benchmark_display.py --quick --output display.json
+          xvfb-run -a python -B tools/benchmark_display.py --quick --temporal --output temporal.json
           python -B tools/reference.py --engine build --check
           python -B tools/stubs.py --engine build --check
           xvfb-run -a python -B tests/upscaling.py
@@ -71,6 +72,7 @@ jobs:
           path: |
             V0.31 (Hana V2)/report.json
             V0.31 (Hana V2)/display.json
+            V0.31 (Hana V2)/temporal.json
             V0.31 (Hana V2)/frames
           if-no-files-found: ignore
   queries:

@@ -81,7 +81,19 @@ Light selection considers the visible volume, intensity, range and distance. Eac
 
 ### Hana V2 display modes
 
-Use `be.setUpscaling("fast")` for a four-sample spatial pass or `be.setUpscaling("nearest")` for pixel art. Try `be.setFrameInterpolation(True, mode="guarded")` to reject large color changes. Supply `cut=True` once on a teleport. The intermediate frame uses global motion and the composited HUD. Measure real frame time alongside presentation count with [benchmark_display.py](tools/benchmark_display.py).
+Use `be.setUpscaling("fast")` for a four-sample spatial pass or `be.setUpscaling("nearest")` for pixel art. Try `be.setFrameInterpolation(True, mode="guarded")` to reject large color changes. Supply `cut=True` once on a teleport. Both legacy interpolation modes use a single displacement for the whole frame, including its HUD. Measure real frame time alongside presentation count with [benchmark_display.py](tools/benchmark_display.py).
+
+For automatic local motion, set the internal resolution below the drawable size and enable one or both options before drawing.
+
+```python
+be.setResolution(1280, 720)  # 1920 x 1080 drawable
+be.setUpscaling("temporal", sharpness=.25, history=.625)
+be.setFrameInterpolation(True, mode="flow")
+```
+
+The two modes share a forward/backward block matcher on the GPU. Temporal upscaling reprojects the last reconstructed image, checks it against both real frames and bounds it to the current neighborhood. The first frame uses adaptive reconstruction. Each window keeps its own history. A change of resolution or a large camera jump resets it. Use `be.setUpscaling("temporal", cut=True)` on a scene change, or `be.setFrameInterpolation(True, mode="flow", cut=True)` if only interpolating. Flow makes one intermediate presentation without another physics tick. Repeated patterns, rapid motion, uncovered surfaces and moving UI can still cause artifacts.
+
+Run `python tools/examples/bola.py` and toggle U for temporal scaling, F for flow and R for global rays. Run `python tools/benchmark_display.py --temporal` to measure both modes on the current hardware. Check `motionPasses`, `temporalFrames` and `interpolatedFrames` in `renderStats()` after the flip.
 
 ### Global ray tracing
 
@@ -1699,16 +1711,13 @@ be.setUpscaling("adaptive", sharpness=0.25)
 # normal running/render/flip loop remains unchanged
 ```
 
-This is an original GPU spatial edge reconstruction filter, not DLSS/FSR or
-AI upscaling. Final HUD is reconstructed too; captureFrame still returns the
-internal resolution. Reset with setUpscaling(). The standalone
-upscaleTexture works on image/render-target TextureSources.
+The adaptive filter uses local edge contrast. Temporal mode adds motion estimation and history on top of this spatial filter. Both use original GPU shaders. The display pass includes the final HUD. `captureFrame()` still returns the internal resolution. Reset with `setUpscaling()`.
 
-For explicit intermediate textures, interpolateFrames(previous, current,
-t=.5, motion=(dx,dy)) warps the two app-supplied completed frames according to
-a single global motion estimate, then interpolates premultiplied colors.
-It cannot infer independently moving objects or disocclusions, and does not
-change simulation, display pacing, or reported FPS. Use cut=True when the
-camera cuts or resolution changes; this copies current and discards previous.
-A game can present the returned texture itself; this is bounded interpolation
-for controlled transitions/offline output, not automatic runtime Framegen.
+For individual RGBA8 textures, the caller owns each pair of full images at equal input size.
+
+```python
+large = be.upscaleTexture(current, 1920, 1080, "temporal", previous=previous)
+mid = be.interpolateFrames(previous, current, t=.5, mode="flow")
+```
+
+`upscaleTexture` accepts a previous real frame at input resolution. Omit it after a cut for a spatial result. `interpolateFrames` returns an intermediate texture, leaving presentation to the caller. Set `cut=True` to copy the current image across a discontinuity. In `flow` mode, optional `motion=(dx,dy)` seeds the local search. Positive Y points down for textures and up for window framebuffers. The search uses 6 × 6 blocks with a radius of 15 source pixels per axis around the initial displacement, then refines to quarter pixels. In `blend` and `guarded`, the motion parameter sets a single displacement for the whole image.

@@ -54,19 +54,24 @@ def transfer(scene,backend,width,height,frames):
     return output
 
 
-def display(scene,width,height,frames):
+def display(scene,width,height,frames,temporal=False):
     output={}
     be.setResolution(width,height)
     legacy=be.__version__=="0.30"
-    for up in (("bilinear","adaptive") if legacy else ("bilinear","nearest","fast","adaptive")):
+    filters=("bilinear","adaptive") if legacy else ("bilinear","nearest","fast","adaptive")
+    modes=("off","blend") if legacy else ("off","blend","guarded")
+    if temporal:
+        filters=("bilinear","adaptive","temporal")
+        modes=("off","guarded","flow")
+    for up in filters:
         be.setUpscaling(up)
-        for mode in (("off","blend") if legacy else ("off","blend","guarded")):
+        for mode in modes:
             if legacy:
                 be.setFrameInterpolation(mode!="off",cut=True)
             else:
                 be.setFrameInterpolation(mode!="off",mode="blend" if mode=="off" else mode,cut=True)
             samples=[]
-            extra=0
+            extra=fields=resolved=0
             for n in range(-5,frames):
                 scene.pos(math.sin(n*.05),0,-3)
                 start=perf_counter_ns()
@@ -77,8 +82,14 @@ def display(scene,width,height,frames):
                 if n>=0:
                     samples.append(dict(frameMs=elapsed,presentationMs=stats["upscaleMs"],intermediateSwapMs=stats.get("intermediateSwapMs",0.)))
                     extra+=stats["interpolatedFrames"]
+                    fields+=stats.get("motionPasses",0)
+                    resolved+=stats.get("temporalFrames",0)
             assert extra==(0 if mode=="off" else frames)
-            output[up+"_"+mode]=dict(simulations=frames,presents=frames+extra,stats=summarize(samples))
+            if temporal:
+                assert fields==(frames if mode=="flow" or up=="temporal" else 0)
+                assert resolved==(frames if up=="temporal" else 0)
+            output[up+"_"+mode]=dict(simulations=frames,presents=frames+extra,
+                                     motionPasses=fields,temporalFrames=resolved,stats=summarize(samples))
         be.setFrameInterpolation(False)
     return output
 
@@ -86,6 +97,7 @@ def display(scene,width,height,frames):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--transfer",choices=("vulkan","rtx"))
+    p.add_argument("--temporal",action="store_true",help="Compare spatial and temporal modes with local flow")
     p.add_argument("--quick",action="store_true",help="Small CI render targets only")
     p.add_argument("--output",type=Path,default=Path("display.json"))
     args=p.parse_args()
@@ -103,7 +115,7 @@ def main():
                 p.error("The transfer comparison needs the V0.31 module")
             for width,height in sizes:
                 report[f"transfer{height}"]=transfer(scene,args.transfer,width,height,frames)
-        report["display"]=display(scene,*sizes[0],frames)
+        report["display"]=display(scene,*sizes[0],frames,args.temporal)
         args.output.write_text(json.dumps(report,indent=2)+"\n")
         print("TRE_DISPLAY_OK",report["gpu"],sizes)
     finally:

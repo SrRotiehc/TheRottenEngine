@@ -19,7 +19,7 @@ python tools/examples/sala.py
 
 Confira se aparece `0.31`. Se houver uma cópia antiga de `tre` ao lado do script, ela pode ter preferência sobre o módulo novo. Para o preenchimento automático, mantenha `tre.pyi` junto do módulo ou copie a assinatura da raiz para a pasta do projeto. As wheels geradas pela versão já incorporam os tipos.
 
-- [Bola](../tools/examples/bola.py) usa WASD, espaço, controle e toque. R alterna o RT global. A luz e a câmera acompanham a mesma cena.
+- [Bola](../tools/examples/bola.py) usa WASD, espaço, controle e toque. R alterna o RT global, U alterna o upscaling temporal e F alterna a interpolação por movimento. A luz e a câmera acompanham a mesma cena.
 - [Arena](../tools/examples/arena.py) usa as setas, um atlas e células sólidas. Os blocos laranja delimitam a arena.
 - [Sala](../tools/examples/sala.py) abre um servidor local e conecta dois clientes. Use WASD e as setas para os dois jogadores. O encerramento libera as conexões.
 
@@ -35,7 +35,7 @@ import tre as be
 be.start(1920, 1080, "Hana V2", True)
 try:
     be.setResolution(1280, 720)
-    be.setUpscaling("fast", sharpness=.25)
+    be.setUpscaling("temporal", sharpness=.25)
     be.warmup(upscaling=True, rayTracing=True)
     be.lighting.direction(-.4, -1, -.5)
     be.lighting.ambient(.4)
@@ -45,9 +45,10 @@ try:
         if be.keyPressed("r"):
             rt = not rt
             be.setRayTracing(rt, mode="hybrid")
+            be.setUpscaling("temporal", cut=True)
         if be.keyPressed("f"):
             fg = not fg
-            be.setFrameInterpolation(fg, mode="guarded")
+            be.setFrameInterpolation(fg, mode="flow")
         bola.render()
         be.flip()
 finally:
@@ -62,12 +63,36 @@ finally:
 | `nearest` | Pixel art com contornos duros, de preferência usando fator inteiro. |
 | `fast` | Quatro amostras com pesos ajustados pelas diagonais e pelo contraste. |
 | `adaptive` | Vizinhança maior e nitidez regulável de 0 a 1. Com nitidez zero elimina leituras adicionais. |
+| `temporal` | Usa o filtro adaptativo no primeiro quadro. Nos seguintes, estima deslocamentos locais e reaproveita a imagem reconstruída anterior. |
 
-Cada janela guarda seu próprio filtro e histórico. `setFrameInterpolation(True, mode="guarded")` apresenta um quadro intermediário e um real por par válido. A simulação, a entrada e a física continuam uma vez por `flip()`. Há custo de GPU e espera de apresentação. Com sincronização vertical os dois envios podem limitar a taxa da simulação. O contador `interpolatedFrames` mede envios extras e `intermediateSwapMs` mede a espera do envio intermediário.
+### Upscaling temporal e frame gen
 
-O modo `blend` preserva o comportamento anterior. `guarded` rejeita amostras com grande divergência de cor ou alfa e usa a imagem mais recente nas regiões descobertas. Reinicia o histórico ao redimensionar, trocar de modo ou detectar saltos grandes de orientação, posição ou campo de visão. Para teleporte ou corte explícito chame `be.setFrameInterpolation(True, cut=True, mode="guarded")` uma vez antes de desenhar. Uma imagem composta já inclui o HUD. Movimentos independentes ainda podem deixar rastros. Trata-se de interpolação espacial e temporal própria, sem integração com DLSS, FSR ou geração por IA.
+Ative cada recurso separadamente ou combine os dois. No exemplo da bola, **U** alterna entre resolução nativa e reconstrução temporal de 480 × 270 para 640 × 360, **F** alterna a interpolação e **R** alterna o ray tracing.
 
-`interpolateFrames(a, b, .5, motion=(4, 2), mode="guarded")` cria uma textura intermediária. O deslocamento é global e medido em pixels da imagem de origem. Na API de texturas Y cresce para baixo. Na apresentação da janela o vetor está no espaço do framebuffer, com Y positivo para cima. Para UI separada, interpole apenas a camada do mundo e componha o HUD depois.
+```python
+be.setResolution(1280, 720)  # para uma janela de 1920 × 1080
+be.setUpscaling("temporal", sharpness=.25, history=.625)
+be.setFrameInterpolation(True, mode="flow")
+```
+
+A engine compara dois quadros reais em blocos de 6 × 6 pixels da resolução interna. O shader procura correspondências nos dois sentidos, com refinamento de um quarto de pixel. Os dois recursos dividem o mesmo cálculo quando estão ativos na mesma janela. A busca começa em zero e cobre até 15 pixels inteiros por eixo em torno da estimativa inicial. O algoritmo é próprio e roda por shaders, sem modelo de IA ou SDK de fabricante.
+
+- `temporal` traz a imagem anterior para a posição do quadro atual. A contribuição depende da cor, da concordância dos deslocamentos e dos limites de cor da vizinhança atual. `history` vai de 0 a 1 e limita o peso anterior. Use valores menores se perceber rastros. Com 0 a imagem usa apenas o filtro adaptativo. O histórico inclui um quadro interno real e até duas imagens RGBA8 na resolução de saída por janela. Na resolução nativa a ampliação é dispensada.
+- `flow` estima o movimento de regiões diferentes e apresenta um quadro intermediário antes do real. Em correspondências ruins dá preferência ao quadro atual. Continua havendo uma atualização de física e entrada por `flip()`. A sincronização vertical pode reduzir a taxa da simulação. Meça o custo e a latência no seu equipamento.
+- `blend` mantém a mistura simples. `guarded` rejeita amostras com grande divergência de cor ou alfa. Ambos aceitam um vetor global de movimento. Para `flow`, `motion` é uma estimativa inicial opcional limitada a ±15 pixels por eixo.
+- `temporal`, `guarded` e `flow` reiniciam o histórico em saltos grandes de câmera ou zoom. A troca de resolução também o reinicia. Para trocar de cena, teletransportar ou alternar o RT, repita a configuração ativa com `cut=True` uma vez, antes de desenhar. Quando os dois recursos estão ligados, basta reiniciar um deles. Use `be.setFrameInterpolation(False)` para desligar o frame gen e `be.setUpscaling()` para voltar ao bilinear.
+
+O HUD já está na imagem apresentada. Movimentos rápidos, superfícies que aparecem atrás de outras e padrões repetidos podem causar rastros ou falhas nas bordas. Para manter a interface fora da reconstrução, processe a textura do mundo separadamente e desenhe o HUD por último.
+
+```python
+# anterior e atual são texturas RGBA8 completas, com as mesmas dimensões.
+ampliada = be.upscaleTexture(atual, 1920, 1080, "temporal", previous=anterior)
+meio = be.interpolateFrames(anterior, atual, t=.5, mode="flow")
+```
+
+As duas chamadas retornam texturas independentes, sem apresentação automática. Em `upscaleTexture`, omita `previous` no primeiro quadro ou após um corte. Use o quadro anterior na resolução de entrada. O deslocamento é medido em pixels de origem, com Y positivo para baixo nas texturas e para cima na janela.
+
+Consulte `be.renderStats()` após `flip()`. `motionPasses` conta os cálculos de movimento, `temporalFrames` conta reconstruções com histórico e `historyResets` conta reinícios. `interpolatedFrames` conta os envios extras e `intermediateSwapMs` mede a espera do envio intermediário. Em uma janela com ambos os recursos ativos e histórico válido, espere 1 em cada um dos dois primeiros contadores e 1 em `interpolatedFrames`.
 
 ## Ray tracing e materiais
 
@@ -148,6 +173,7 @@ A inspeção estática lista scripts, importações e avisos de caminhos. `--run
 python tools/benchmark_v2.py --output report.json --captures capturas
 python tools/benchmark_v2.py --output novo.json --baseline report.json
 python tools/benchmark_display.py --output tela.json
+python tools/benchmark_display.py --temporal --output temporal.json
 python tools/benchmark_display.py --transfer vulkan --output envio.json
 python tools/networking/benchmark_playback.py
 ```

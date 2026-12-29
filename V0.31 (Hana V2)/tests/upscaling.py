@@ -87,6 +87,58 @@ try:
     target.capture(lambda:green.render())
     assert visible(snap)[0][:3]==(255,0,0)
     assert visible(target)[0][:3]==(0,255,0)
+    # Two independently moving regions and an immobile HUD. Compare actual
+    # pixels to an analytic midpoint, including motion on both axes.
+    def pair(dx,dy):
+        def pixel(x,y):
+            if 8+dx<=x<22+dx and 8+dy<=y<22+dy:return (255,0,0,255)
+            if 61-dx<=x<75-dx and 15-dy<=y<29-dy:return (0,0,255,255)
+            if y<4 and 37<=x<48:return (0,255,0,255)
+            return (0,0,0,255)
+        return image(84,40,pixel)
+    first=pair(0,0)
+    start=visible(first)
+    for dx,dy in ((4,0),(0,4),(4,2),(10,0)):
+        last=pair(dx,dy)
+        expected=visible(pair(dx//2,dy//2))
+        errors={}
+        for mode in ("blend","guarded","flow"):
+            actual=visible(e.interpolateFrames(first,last,mode=mode))
+            errors[mode]=sum(abs(x-y) for p,q in zip(actual,expected) for x,y in zip(p,q))
+        assert errors["flow"]<min(errors["blend"],errors["guarded"])*.55,errors
+        assert all(actual[84*y+x]==(0,255,0,255) for y in range(4) for x in range(37,48))
+        print("TRE_MOTION_ABS_ERROR",dx,dy,errors)
+    assert visible(e.interpolateFrames(first,last,0,mode="flow"))==start
+    finish=visible(last)
+    assert visible(e.interpolateFrames(first,last,1,mode="flow"))==finish
+    first.unload()
+    assert visible(e.interpolateFrames(first,last,cut=True,mode="flow"))==finish
+    assert visible(e.interpolateFrames(last,last,mode="flow"))==finish
+    # On a shallow ramp, past samples should influence a compatible frame.
+    # A disoccluded solid and a transparent background reject stale RGB.
+    def ramp(offset):
+        return image(8,5,lambda x,y:(28*x+offset,28*x+offset,28*x+offset,255))
+    prev,now=ramp(0),ramp(4)
+    base=visible(e.upscaleTexture(now,24,15))
+    assert visible(e.upscaleTexture(now,24,15,"temporal"))==base
+    assert visible(e.upscaleTexture(now,24,15,"temporal",previous=prev,history=0))==base
+    temp=visible(e.upscaleTexture(now,24,15,"temporal",previous=prev))
+    assert any(1<=p[0]-q[0]<=4 for p,q in zip(base,temp))
+    assert all(abs(p[0]-q[0])<=5 for p,q in zip(base,temp))
+    # Alternate brightness about the true ramp. The bounds also cover
+    # samples on the first/last source texel at odd input dimensions.
+    ideal=visible(e.upscaleTexture(ramp(2),24,15))
+    error=lambda pixels:sum(abs(p[0]-q[0]) for p,q in zip(pixels,ideal))/len(ideal)
+    print("TRE_TEMPORAL_RAMP_MAE",error(base),error(temp))
+    assert error(temp)<error(base)
+    solid=image(8,5,lambda x,y:(210,20,30,255))
+    assert visible(e.upscaleTexture(solid,24,15,"temporal",previous=now))==[(210,20,30,255)]*360
+    assert all(px[2]==0 for px in visible(e.upscaleTexture(a,8,4,"temporal",previous=a)))
+    fails(ValueError,e.upscaleTexture,now,24,15,"temporal",previous=a)
+    fails(ValueError,e.upscaleTexture,now,24,15,"adaptive",previous=prev)
+    fails(ValueError,e.upscaleTexture,now,24,15,"temporal",history=1.01)
+    fails(ValueError,e.setUpscaling,"temporal",history=float("nan"))
+    fails(ValueError,e.interpolateFrames,last,last,mode="unknown")
     # Real final-window presentation path: reduced resolution, then switch back.
     e.setResolution(64,48)
     e.setUpscaling("adaptive",.3)

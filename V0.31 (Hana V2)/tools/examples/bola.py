@@ -1,4 +1,4 @@
-"""TRE 0.31. Mova a bola com WASD, pule com espaço e alterne o RT com R."""
+"""TRE 0.31. Mova a bola com WASD, pule com espaço e use R (RT), U (escala temporal) e F (interpolação)."""
 import sys
 import tre as be
 
@@ -16,12 +16,29 @@ try:
     bola.addPhysics("dynamic",friction=.5,restitution=.3)
     be.lighting.direction(-.4,-1,-.5)
     be.lighting.ambient(.4)
-    rt = False
+    rt = temporal = fg = False
     quadro = 0
     while be.running() and not be.keyPressed("escape"):
-        if be.keyPressed("r") or (smoke and quadro==1):
+        corte = be.keyPressed("r") or (smoke and quadro==1)
+        if corte:
             rt = not rt
             be.setRayTracing(rt,backend="gpu" if smoke else "auto")
+        if be.keyPressed("u") or (smoke and quadro==0):
+            temporal = not temporal
+            if temporal:
+                be.setResolution(480,270)
+                be.setUpscaling("temporal")
+            else:
+                be.setUpscaling()
+                be.setResolution()
+        if be.keyPressed("f") or (smoke and quadro==0):
+            fg = not fg
+            be.setFrameInterpolation(fg,mode="flow")
+        if corte:
+            if temporal:
+                be.setUpscaling("temporal",cut=True)
+            elif fg:
+                be.setFrameInterpolation(True,mode="flow",cut=True)
         bola.force((be.actionAxis("oeste","leste")*8,0,(be.keyDown("s")-be.keyDown("w"))*8))
         if be.actionPressed("pular") and bola.isGrounded():
             bola.applyImpulse((0,6,0))
@@ -33,6 +50,8 @@ try:
         quadro += 1
         if smoke and quadro>=3:
             assert be.rayTracingInfo()["backend"]=="gpu"
+            stats=be.renderStats()
+            assert stats["interpolatedFrames"]==stats["motionPasses"]==stats["temporalFrames"]==1
             break
 finally:
     be.quit()

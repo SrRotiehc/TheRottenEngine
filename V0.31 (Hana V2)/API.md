@@ -441,7 +441,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 
 ### Reading timings
 
-`renderStats()` reports `objectLights`, `culledLights`, `interpolatedFrames` and cumulative `cacheEvictions`. `clearCache()` resets the cache counters. `lightingMs` times CPU light selection and tiling. `rayTracingMs` covers scene capture or tracing submitted in the frame. `upscaleMs` covers reconstruction and presentation work, including any intermediate swap. These three timers measure elapsed host time. Asynchronous GPU operations can complete later. `gpuMs` includes final reconstruction when supported. `networkMs` reports the last local tick or received snapshot processing time from the [optional multiplayer module](tools/networking/README.md). It excludes transport latency.
+`renderStats()` reports `objectLights`, `culledLights`, `interpolatedFrames`, `motionPasses`, `temporalFrames`, `historyResets` and cumulative `cacheEvictions`. `clearCache()` resets the cache counters. `lightingMs` times CPU light selection and tiling. `rayTracingMs` covers scene capture or tracing submitted in the frame. `upscaleMs` covers reconstruction and presentation work, including any intermediate swap. These three timers measure elapsed host time. Asynchronous GPU operations can complete later. `gpuMs` includes final reconstruction when supported. `networkMs` reports the last local tick or received snapshot processing time from the [optional multiplayer module](tools/networking/README.md). It excludes transport latency.
 
 
 ## Hana V2 runtime
