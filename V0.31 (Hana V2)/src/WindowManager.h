@@ -6,6 +6,10 @@ using Id=std::uint64_t;
 struct Display {
     RenderTarget previous;
     bool interpolate=false,dynamic=false,valid=false;
+    int filter=0,interpolation=2,drawableW=0,drawableH=0;
+    float sharpness=.25f;
+    double lastYaw=0,lastPitch=0,lastRoll=0,lastFov=0;
+    phys::Vec lastEye{};
     int originalW=0,originalH=0,frames=0;
     double target=60,minimum=.5,maximum=1,scale=1,average=0;
     std::array<float,2> motion{};
@@ -52,6 +56,10 @@ void select(Id id) {
     finishLayers();
     blue::Window::check(SDL_GL_MakeCurrent(next.properties.handle,g_context));
     old.properties=std::move(win);
+    old.display.filter=reconstruction::presentationFilter;
+    old.display.sharpness=reconstruction::presentationSharpness;
+    reconstruction::presentationFilter=next.display.filter;
+    reconstruction::presentationSharpness=next.display.sharpness;
     old.camera=g_camera;
     old.background=g_windowColor;
     old.target=sceneTarget;

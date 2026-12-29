@@ -366,7 +366,8 @@ struct RenderStats {
     std::uint64_t visibleModels=0,culledModels=0,triangles=0,staticUploads=0,collisionChecks=0;
     int objectLights=0;
     double cpuMs=0,gpuMs=0,upscaleMs=0,lightingMs=0,rayTracingMs=0;
-    int culledLights=0,interpolatedFrames=0;
+    int culledLights=0,interpolatedFrames=0,historyResets=0;
+    unsigned textureBreaks=0,stateBreaks=0,capacityBreaks=0;
 } stats,lastStats;
 std::atomic<double> networkMs{0};
 struct MeasureStage {
@@ -376,7 +377,7 @@ struct MeasureStage {
 };
 #include "src/Metrics.h"
 struct LodList;
-bool defaultCast=true,sortMaterials=false;
+bool defaultCast=true,sortMaterials=false,profileOverlay=false;
 std::optional<bool> defaultAlpha;
 blue::StallTrace stallTrace;
 #ifdef TRE_WEB_EXPERIMENT
@@ -1976,7 +1977,14 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
         if (hudTexture!=h.texture || hudSampler!=sampler || hudItems.size()>=batchLimit ||
             hudShader!=h.shader || (h.shader && hudShaderParams!=h.shaderParams) ||
             hudMaskFrame!=mask || hudMaskMode!=h.maskMode || (mask && (hudMaskRect!=h.maskRect || hudMaskSampler!=maskSampler)))
+        {
+            if(!hudItems.empty()){
+                if(hudTexture!=h.texture)++stats.textureBreaks;
+                else if(hudItems.size()>=batchLimit)++stats.capacityBreaks;
+                else ++stats.stateBreaks;
+            }
             flushHud();
+        }
         hudShader=h.shader;
         hudShaderParams=h.shaderParams;
         hudMaskFrame=std::move(mask);
@@ -3824,6 +3832,7 @@ NB_MODULE(tre,m){
         if(!paused)frame.delta=rawDelta*factor;
     },py::arg("factor"));
     m.def("flip", []() {
+        if(profileOverlay)py::module_::import_("tre").attr("_profileOverlay")();
         engineFlip();
         ++simulationFrame;
         {
@@ -3972,6 +3981,7 @@ NB_MODULE(tre,m){
     },py::arg("on"));
     m.def("setSmoothing",[](bool on){ smoothing=on; },py::arg("on"));
     m.def("smoothing",[](){ return smoothing; });
+    m.def("_profileOverlayEnabled",[](bool enabled){profileOverlay=enabled;});
     m.def("setHudBatching",[](bool on){
         requireGL();
         if (!on) flushHud();
@@ -3992,6 +4002,10 @@ NB_MODULE(tre,m){
         d["culledLights"]=s.culledLights;
         d["cacheEvictions"]=resources::evictions.load();
         d["interpolatedFrames"]=s.interpolatedFrames;
+        d["historyResets"]=s.historyResets;
+        d["hudTextureBreaks"]=s.textureBreaks;
+        d["hudStateBreaks"]=s.stateBreaks;
+        d["hudCapacityBreaks"]=s.capacityBreaks;
         d["upscaleMs"]=s.upscaleMs;
         d["lightingMs"]=s.lightingMs;
         d["rayTracingMs"]=s.rayTracingMs;

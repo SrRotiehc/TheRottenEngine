@@ -14,12 +14,23 @@ void displayFrame(){
             d.valid=false;
             d.previous.resize(w_x,w_y,RenderTarget::BlurImage);
         }
+        if(d.valid && (w!=d.drawableW || h!=d.drawableH))d.valid=false;
+        if(d.valid && d.interpolation==4){
+            auto discontinuity=[](double a,double b){return std::abs(std::remainder(a-b,360.))>35;};
+            if(discontinuity(d.lastYaw,g_camera.yaw) || discontinuity(d.lastPitch,g_camera.pitch) ||
+               discontinuity(d.lastRoll,g_camera.roll) || std::abs(d.lastFov-g_camera.fov)>15)
+                d.valid=false;
+            for(int k=0;k<3;k++)if(std::abs(g_camera.pos[k]-d.lastEye[k])>32)d.valid=false;
+        }
+        if(!d.valid)++stats.historyResets;
+        d.lastEye=g_camera.pos;d.lastYaw=g_camera.yaw;d.lastPitch=g_camera.pitch;
+        d.lastRoll=g_camera.roll;d.lastFov=g_camera.fov;d.drawableW=w;d.drawableH=h;
         if(d.valid){
             auto rect=presentation(w,h);
             gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
             glViewport(rect.x,rect.y,rect.w,rect.h);
             if(rect.w!=w || rect.h!=h)glClear(GL_COLOR_BUFFER_BIT);
-            reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,2,0,.5f,d.motion,true);
+            reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,d.interpolation,0,.5f,d.motion,true);
             SDL_GL_SwapWindow(g_window);
             ++stats.interpolatedFrames;
         }
@@ -98,14 +109,16 @@ void bindDisplay(py::module_& m){
         d.scale=high;d.frames=0;d.average=0;
         applyDisplay(d);
     },py::arg("on"),py::arg("targetFPS")=60,py::arg("minScale")=.5,py::arg("maxScale")=1.);
-    m.def("setFrameInterpolation",[](bool on,std::array<float,2> motion,bool cut){
+    m.def("setFrameInterpolation",[](bool on,std::array<float,2> motion,bool cut,const std::string& mode){
+        const int op=reconstruction::interpolation(mode);
         if(!std::isfinite(motion[0]) || !std::isfinite(motion[1]))
             throw py::value_error("TRE motion needs finite pixel offsets.");
         auto& d=displaySettings();
         if(on){reconstruction::State state;reconstruction::prepare();}
-        if(!on || cut || !d.interpolate)d.valid=false;
+        if(!on || cut || !d.interpolate || d.interpolation!=op)d.valid=false;
+        d.interpolation=op;
         if(!on)d.previous.destroy();
         d.interpolate=on;d.motion=motion;
         applyDisplay(d);
-    },py::arg("on"),py::arg("motion")=std::array<float,2>{0,0},py::arg("cut")=false);
+    },py::arg("on"),py::arg("motion")=std::array<float,2>{0,0},py::arg("cut")=false,py::arg("mode")="blend");
 }

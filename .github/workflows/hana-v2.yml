@@ -57,6 +57,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
+        working-directory: V0.31 (Hana V2)
         shell: bash
     steps:
       - uses: actions/checkout@v6

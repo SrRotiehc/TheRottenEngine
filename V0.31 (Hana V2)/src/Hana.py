@@ -81,6 +81,7 @@ def _leave():
         # A cleanup callback can itself register timers, even before raising.
         for item in tuple(_timers):
             item.cancel()
+        _close_owned(_owned)
         _elapsed = 0.0
         _camera_shake.reset()
         _cameraShake(0,0)
@@ -101,14 +102,25 @@ def restartScene():
     _leave()
     pause(False)
     timeScale(1)
-    _cleanup = _scene()
+    try:
+        _cleanup = _scene()
+    except BaseException:
+        _leave()
+        raise
     if _cleanup is not None and not callable(_cleanup):
         _cleanup = None
+        _leave()
         raise _tre_error(TypeError("TRE scene should return a cleanup function or None"), "TRE-E001")
 
 
 def _afterFrame():
     global _elapsed, _progress_time
+    global _input_epoch
+    _input_epoch += 1
+    if _profile is not None:
+        _profile_update()
+    for job in tuple(_loading):
+        job._pump()
     dt = deltaTime()
     if not dt:
         return
@@ -412,8 +424,14 @@ def _shutdown():
         _leave()
     finally:
         _scene = _cleanup = None
+        _scene_registry.clear()
+        _global_actions.clear()
+        setProfiler(False)
         try:
-            _close_camera_inputs()
+            try:
+                _close_owned(_persistent)
+            finally:
+                _close_camera_inputs()
         finally:
             workers, _workers = _workers, None
             if workers is not None:
@@ -3222,3 +3240,337 @@ def androidMedia(action="status",path=None):
         if not os.path.isfile(path): raise FileNotFoundError(path)
     elif path is not None:raise ValueError("Only video accepts a path")
     return _androidRequest(action,(path or "").encode("utf-8")).decode("utf-8")
+
+# Hana V2. Optional services stay dormant until a game uses them.
+_input_epoch = 0
+_profile = None
+_profile_sprite = None
+_loading = []
+_owned = []
+_persistent = []
+_scene_registry = {}
+
+
+class InputMap:
+    """Action bindings by context. Each selected window gets its own input history."""
+    def __init__(self, path=None, *, deadzone=.18):
+        if not 0 <= deadzone < 1:
+            raise ValueError("deadzone must be in [0,1)")
+        self.deadzone = deadzone
+        self.clear()
+        if path is not None:
+            data = loadGame(path)
+            if data.get("version") != 1:
+                raise ValueError("Unsupported input map")
+            for group, bindings in data["contexts"].items():
+                for name, keys in bindings.items():
+                    self.bind(name, keys, context=group)
+            self.context(data["active"])
+
+    def clear(self):
+        self._contexts = {"game": {}}
+        self._active = "game"
+        self._state = {}
+
+    def context(self, name):
+        if not isinstance(name, str) or not name:
+            raise ValueError("Expected context name")
+        if self._active != name:
+            self._state.clear()
+        self._active = name
+        self._contexts.setdefault(name, {})
+
+    def bind(self, name, keys, *, context=None):
+        if isinstance(keys, str):
+            keys = [keys]
+        bindings = tuple(keys)
+        if not isinstance(name, str) or not name or not all(isinstance(k, str) and k for k in bindings):
+            raise ValueError("Expected an action name and input names")
+        for k in bindings:
+            if k.startswith("touch:"):
+                bounds = tuple(map(float, k[6:].split(",")))
+                if len(bounds)!=4 or not (0<=bounds[0]<bounds[2]<=1 and 0<=bounds[1]<bounds[3]<=1):
+                    raise ValueError("Use touch:left,top,right,bottom in normalized coordinates")
+        self._contexts.setdefault(context or self._active, {})[name] = bindings
+        self._state.clear()
+
+    def save(self, path):
+        saveGame(path, {"version":1, "contexts":self._contexts, "active":self._active})
+
+    def _sample(self, name):
+        key = (currentWindow(), name)
+        prev = self._state.get(key)
+        if prev and prev[0] == _input_epoch:
+            return prev
+        was = bool(prev and prev[1])
+        v, edge = 0., False
+        if windowFocused():
+            pads = None
+            for token in self._contexts[self._active].get(name, ()):
+                if token.startswith("touch:"):
+                    x0,y0,x1,y1 = map(float, token[6:].split(","))
+                    active = any(x0<=x<=x1 and y0<=y<=y1 for _,_,x,y,_ in touchPoints())
+                    v = max(v, float(active))
+                elif token.startswith(("gamepad_", "axis:")):
+                    if pads is None:
+                        pads = controllers()
+                    for pad, _ in pads:
+                        if token.startswith("axis:"):
+                            axis = token[5:]
+                            value = controllerAxis(pad,axis.lstrip("+-"))
+                            if axis.startswith("-"):
+                                value = -value
+                            v = max(v, (value-self.deadzone)/(1-self.deadzone))
+                        else:
+                            v = max(v, float(controllerDown(pad,token[8:])))
+                            edge |= controllerPressed(pad,token[8:])
+                elif token.startswith("mouse:"):
+                    button = int(token[6:])
+                    v = max(v, float(mouseBTDown(button)))
+                    edge |= mouseBTPressed(button)
+                else:
+                    v = max(v, float(keyDown(token)))
+                    edge |= keyPressed(token)
+        state = (_input_epoch, v, not was and (bool(v) or edge), was and not v)
+        self._state[key] = state
+        return state
+
+    def value(self, name):
+        return self._sample(name)[1]
+
+    def down(self, name):
+        return bool(self.value(name))
+
+    def pressed(self, name):
+        return self._sample(name)[2]
+
+    def released(self, name):
+        return self._sample(name)[3]
+
+
+_global_actions = InputMap()
+
+
+def inputMap(path=None, *, deadzone=.18):
+    return InputMap(path, deadzone=deadzone)
+
+
+def bindAction(name, keys, *, context=None):
+    _global_actions.bind(name, keys, context=context)
+
+
+def actionContext(name):
+    _global_actions.context(name)
+
+
+def actionPressed(name):
+    return _global_actions.pressed(name)
+
+
+def actionDown(name):
+    return _global_actions.down(name)
+
+
+def actionReleased(name):
+    return _global_actions.released(name)
+
+
+def actionAxis(negative, positive):
+    return _global_actions.value(positive) - _global_actions.value(negative)
+
+
+def _close_owned(items):
+    pending = items[:]
+    items.clear()
+    first = None
+    for obj, cleanup in reversed(pending):
+        try:
+            cleanup()
+        except Exception as exc:
+            if first is None:
+                first = exc
+    if first is not None:
+        raise first
+
+
+def own(resource, cleanup=None, *, persistent=False):
+    """Release this resource in reverse registration order when leaving its scope."""
+    if cleanup is None:
+        for name in ("close", "cancel", "unload"):
+            fn = getattr(resource, name, None)
+            if callable(fn):
+                cleanup = fn
+                break
+    if not callable(cleanup):
+        raise TypeError("Supply a zero-argument cleanup callback")
+    if any(x is resource for group in (_owned, _persistent) for x,_ in group):
+        raise ValueError("Resource already has an owner")
+    (_persistent if persistent else _owned).append((resource, cleanup))
+    return resource
+
+
+def registerScene(name, factory):
+    if not isinstance(name,str) or not name or not callable(factory):
+        raise TypeError("Expected a non-empty scene name and callable")
+    _scene_registry[name] = factory
+
+
+def changeScene(name):
+    setScene(_scene_registry[name])
+
+
+def loadScene(name, factory=None):
+    if factory is not None:
+        registerScene(name, factory)
+    changeScene(name)
+
+
+def unloadScene(name=None):
+    global _scene
+    if name is not None and _scene_registry.get(name) is not _scene:
+        raise ValueError("Only the active scene can be unloaded")
+    _scene = None
+    _leave()
+
+
+class Preload:
+    """A bounded priority queue. GPU work remains on the graphics thread."""
+    def __init__(self, entries, budget, persistent):
+        if type(budget) is not int or budget < 1:
+            raise ValueError("perFrame must be a positive integer")
+        self._queue = sorted(entries, key=lambda row: -row.get("priority",0))
+        self._active = []
+        self._results = {}
+        self._error = None
+        self._closed = False
+        self._count = len(entries)
+        self._budget = budget
+        self._bytes = 0
+        import os
+        names = set()
+        for e in self._queue:
+            name = e.get("name", e["path"])
+            if name in names or e["kind"] not in ("texture","image","model","sound","font"):
+                raise ValueError("Use unique asset names and supported kinds")
+            self._bytes += os.path.getsize(e["path"])
+            names.add(name)
+        self._fill()
+        if self._count:
+            _loading.append(self)
+        own(self,persistent=persistent)
+
+    def _fill(self):
+        while self._queue and len(self._active)<4:
+            row = self._queue.pop(0)
+            task = loadAsync(row["kind"], row["path"], options=row.get("options"))
+            self._active.append((row.get("name",row["path"]),task))
+
+    def _pump(self):
+        if self._closed:
+            return
+        try:
+            available = [p for p in self._active if p[1].ready()]
+            for item in available[:self._budget]:
+                self._results[item[0]] = item[1].result()
+                self._active.remove(item)
+            self._fill()
+        except Exception as exc:
+            self._error = exc
+        if self.ready() and self in _loading:
+            _loading.remove(self)
+
+    def progress(self):
+        return {"finished":len(self._results),"total":self._count,
+                "sourceBytes":self._bytes,"cancelled":self._closed}
+
+    def ready(self):
+        return self._closed or self._error is not None or len(self._results)==self._count
+
+    def result(self):
+        if self._closed:
+            raise RuntimeError("Preload closed")
+        if self._error:
+            raise self._error
+        if not self.ready():
+            raise RuntimeError("Preload is still running. Continue calling flip()")
+        return dict(self._results)
+
+    def close(self):
+        if self in _loading:
+            _loading.remove(self)
+        self._closed = True
+        for _,task in self._active:
+            task._future.cancel()
+        self._active.clear()
+        self._queue.clear()
+        self._results.clear()
+
+
+def preload(source, *, perFrame=2, persistent=False):
+    """Accept a directory, JSON manifest, or list of asset specifications."""
+    from pathlib import Path
+    if isinstance(source,(str,Path)):
+        path = Path(source)
+        if path.is_dir():
+            kinds = {"png":"texture","jpg":"texture","jpeg":"texture","webp":"texture",
+                     "obj":"model","gltf":"model","glb":"model","ttf":"font",
+                     "wav":"sound","ogg":"sound","mp3":"sound"}
+            source = [{"kind":kinds[p.suffix[1:].lower()],"path":str(p)}
+                      for p in sorted(path.rglob("*")) if p.is_file() and p.suffix[1:].lower() in kinds]
+        else:
+            source = [dict(row,path=str(path.parent/row["path"])) for row in loadGame(path)]
+    return Preload([dict(row) for row in source], perFrame, persistent)
+
+
+def setProfiler(enabled=True, *, frames=240, thresholdMs=16.67):
+    global _profile
+    import collections
+    if type(frames) is not int or not 1<=frames<=10000 or not 0<thresholdMs<1e6:
+        raise ValueError("Use 1..10000 frames and a positive finite threshold")
+    if not enabled:
+        showProfiler(False)
+    _profile = (collections.deque(maxlen=frames),thresholdMs) if enabled else None
+
+
+def _profile_update():
+    history, limit = _profile
+    stats = renderStats()
+    ms = rawDeltaTime()*1000
+    history.append({"frame":_input_epoch, "window":currentWindow(), "ms":ms,
+                    "slow":ms>limit, "resolution":resolution(), "render":stats,
+                    "ray":rayTracingInfo(), "cache":cacheStats()})
+
+
+def profilerReport(path=None):
+    import copy
+    rows = copy.deepcopy(list(_profile[0])) if _profile else []
+    times = sorted(r["ms"] for r in rows)
+    report = {"frames":rows, "slowFrames":sum(r["slow"] for r in rows)}
+    for p in (50,95,99):
+        report["p"+str(p)+"Ms"] = times[_math.ceil(p*len(times)/100)-1] if times else 0.
+    if path is not None:
+        saveGame(path, report)
+    return report
+
+
+def showProfiler(enabled=True):
+    global _profile_sprite
+    if enabled and _profile is None:
+        setProfiler()
+    if not enabled:
+        _profile_sprite = None
+    _profileOverlayEnabled(bool(enabled))
+
+
+def _profileOverlay():
+    global _profile_sprite
+    if _profile is None or not _profile[0]:
+        return
+    if _profile_sprite is None:
+        _profile_sprite = loadHud("square")
+    w,h = resolution()
+    rows = list(_profile[0])[-min(120,max(1,w//3)):]
+    limit = _profile[1]
+    sizes = [(2,max(1,min(h//3,int(r["ms"]*25/limit)))) for r in rows]
+    _profile_sprite.renderInstances([(i*3,h-sz[1]) for i,sz in enumerate(sizes)],sizes=sizes,
+        colors=[(255,95,50) if r["slow"] else (60,220,160) for r in rows])

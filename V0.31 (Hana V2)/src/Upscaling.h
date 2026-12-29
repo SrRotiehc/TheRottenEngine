@@ -3,7 +3,7 @@
 // No implicit temporal history, third-party SDK or extra simulation/presentation.
 namespace reconstruction {
 inline GLuint program=0;
-inline bool adaptive=false;
+inline int presentationFilter=0;
 inline float presentationSharpness=0.25f;
 
 constexpr const char* vertex=R"GLSL(#version 330 core
@@ -57,6 +57,15 @@ vec4 spatial(vec2 pos){
     vec4 result=mix(mix(a,b,s.x),mix(c,d,s.x),s.y);
     // Alpha is filtered independently by the same positive weights, not sharpened.
     // RGB is sharpened in premultiplied space and bounded by nearby samples.
+    if(operation==3){
+        // Four taps only. Favor the diagonal whose opposite corners agree.
+        // Positive weights preserve alpha and cannot create a color halo.
+        float ad=contrast(a,d), bc=contrast(b,c);
+        float amount=clamp((ad-bc)*2.0,-1.0,1.0)*(0.45+0.45*sharpness)*16.0*s.x*s.y*(1.0-s.x)*(1.0-s.y);
+        vec4 weights=vec4((1-s.x)*(1-s.y),s.x*(1-s.y),(1-s.x)*s.y,s.x*s.y);
+        weights*=vec4(1.0-amount,1.0+amount,1.0+amount,1.0-amount);
+        return (a*weights.x+b*weights.y+c*weights.z+d*weights.w)/max(dot(weights,vec4(1)),0.000001);
+    }
     if(sharpness==0.0)return result;
     vec4 l0=samplePixel(aImage,i+vec2(-1,0)),l1=samplePixel(aImage,i+vec2(-1,1));
     vec4 r0=samplePixel(aImage,i+vec2(2,0)),r1=samplePixel(aImage,i+vec2(2,1));
@@ -76,19 +85,31 @@ bool inside(vec2 p){return all(greaterThanEqual(p,vec2(-.5)))&&all(lessThanEqual
 void main(){
     vec2 pos=uv*sourceSize-.5;
     vec4 outColor;
-    if(operation==2 && (timeFraction==0.0 || timeFraction==1.0)){
+    bool temporal=operation==2 || operation==4;
+    if(temporal && (timeFraction==0.0 || timeFraction==1.0)){
         outColor=timeFraction==0.0?bilinear(aImage,pos):bilinear(bImage,pos);
-    }else if(operation==2){
+    }else if(temporal){
         vec2 p=pos-motion*timeFraction;
         vec2 q=pos+motion*(1.0-timeFraction);
         vec4 a=bilinear(aImage,p),b=bilinear(bImage,q);
         // Where one warped sample is out of frame use the available one.
         // This is not an occlusion detector; independently moving objects need
         // separate layers or application-specific motion fields.
-        if(!inside(p)&&inside(q))outColor=b;
+        if(operation==4){
+            // Reject a disocclusion instead of blending unrelated surfaces.
+            vec4 newer=bilinear(bImage,pos);
+            if(!inside(p)||!inside(q))outColor=newer;
+            else{
+                float confidence=1.0-smoothstep(.07,.30,contrast(a,b));
+                vec4 stable=bilinear(aImage,pos);
+                if(contrast(stable,newer)<.005 && contrast(a,b)>.02)confidence=0.0;
+                outColor=mix(newer,mix(a,b,timeFraction),confidence);
+            }
+        }else if(!inside(p)&&inside(q))outColor=b;
         else if(!inside(q)&&inside(p))outColor=a;
         else outColor=mix(a,b,timeFraction);
-    }else if(operation==1)outColor=spatial(pos);
+    }else if(operation==1 || operation==3)outColor=spatial(pos);
+    else if(operation==5)outColor=samplePixel(aImage,floor(pos+.5));
     else outColor=bilinear(aImage,pos);
     color=vec4(outColor.a>0.000001?clamp(outColor.rgb/outColor.a,0.0,1.0):vec3(0),outColor.a);
 }
@@ -96,7 +117,7 @@ void main(){
 
 void shutdown(){
     if(program&&g_glAlive)gl.DeleteProgram(program);
-    program=0;adaptive=false;presentationSharpness=.25f;
+    program=0;presentationFilter=0;presentationSharpness=.25f;
 }
 struct Uniforms {
     GLint a,b,size,operation,sharpness,time,opaque,motion;
@@ -115,7 +136,14 @@ float unit(float value,const char* name){
 int filter(const std::string& mode){
     if(mode=="bilinear")return 0;
     if(mode=="adaptive")return 1;
-    throw py::value_error("TRE upscale mode must be 'bilinear' or 'adaptive'.");
+    if(mode=="fast")return 3;
+    if(mode=="nearest")return 5;
+    throw py::value_error("TRE upscale mode must be bilinear, adaptive, fast or nearest.");
+}
+int interpolation(const std::string& mode){
+    if(mode=="blend")return 2;
+    if(mode=="guarded")return 4;
+    throw py::value_error("TRE interpolation mode must be blend or guarded.");
 }
 
 // State is local to this GPU pass. Framebuffer resize and the shader must not
@@ -180,7 +208,7 @@ void configure(const std::string& mode,float sharpness){
     checkTextureThread();requireWindowView("setUpscaling()");
     auto op=filter(mode);auto amount=unit(sharpness,"setUpscaling() sharpness");
     if(op){State state;prepare();}
-    adaptive=op==1;presentationSharpness=amount;
+    presentationFilter=op;presentationSharpness=amount;
 }
 void source(const std::shared_ptr<Canvas>& image){
     if(!image)throw py::value_error("TRE reconstruction requires a TextureSource.");
@@ -211,7 +239,8 @@ std::shared_ptr<Canvas> upscale(const std::shared_ptr<Canvas>& a,int w,int h,con
     return generate(a,{},w,h,op,sharpness,0,{0,0});
 }
 std::shared_ptr<Canvas> interpolate(const std::shared_ptr<Canvas>& a,const std::shared_ptr<Canvas>& b,
-                                    float t,std::array<float,2> motion,bool cut){
+                                    float t,std::array<float,2> motion,bool cut,const std::string& mode){
+    const int op=interpolation(mode);
     checkTextureThread();source(b);unit(t,"interpolateFrames() t");
     if(cut)return generate(b,{},b->width,b->height,0,0,0,{0,0});
     source(a);
@@ -220,26 +249,26 @@ std::shared_ptr<Canvas> interpolate(const std::shared_ptr<Canvas>& a,const std::
         throw py::value_error("TRE interpolateFrames motion must be finite and within the image size.");
     if(a->width!=b->width||a->height!=b->height)
         throw py::value_error("TRE interpolateFrames() needs matching source sizes or cut=True.");
-    return generate(a,b,b->width,b->height,2,0,t,motion);
+    return generate(a,b,b->width,b->height,op,0,t,motion);
 }
 void bind(py::module_& m){
     m.def("setUpscaling",&configure,py::arg("mode")="bilinear",py::arg("sharpness")=.25f);
     m.def("upscaleTexture",&upscale,py::arg("source"),py::arg("width"),py::arg("height"),
           py::arg("mode")="adaptive",py::arg("sharpness")=.25f);
     m.def("interpolateFrames",&interpolate,py::arg("previous"),py::arg("current"),py::arg("t")=.5f,
-          py::arg("motion")=std::array<float,2>{0,0},py::arg("cut")=false);
+          py::arg("motion")=std::array<float,2>{0,0},py::arg("cut")=false,py::arg("mode")="blend");
 }
 } // namespace reconstruction
 
 bool presentAdaptive(const Presentation& rect){
-    if(!reconstruction::adaptive || rect.w<w_x || rect.h<w_y || (rect.w==w_x && rect.h==w_y))return false;
+    if(!reconstruction::presentationFilter || rect.w<w_x || rect.h<w_y || (rect.w==w_x && rect.h==w_y))return false;
     reconstruction::State state;
     gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
     glViewport(rect.x,rect.y,rect.w,rect.h);
     // A final scene already contains composited RGB; its incidental destination
     // alpha is not a transparency mask. Match normal presentation semantics.
     while(glGetError()!=GL_NO_ERROR){}
-    reconstruction::draw(sceneTarget.color,sceneTarget.color,w_x,w_y,1,reconstruction::presentationSharpness,0,{0,0},true);
+    reconstruction::draw(sceneTarget.color,sceneTarget.color,w_x,w_y,reconstruction::presentationFilter,reconstruction::presentationSharpness,0,{0,0},true);
     if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE adaptive presentation failed.");
     return true;
 }
