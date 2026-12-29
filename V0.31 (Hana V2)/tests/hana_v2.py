@@ -19,6 +19,7 @@ def check(folder):
     be.setPhysicsAuto(False)
     be.setProfiler(frames=12)
     be.setLighting(False)
+    be.warmup(lambda: be.loadHud("square").render(),upscaling=True,rayTracing=True)
     be.setRayTracing(True,backend="gpu",mode="hybrid",reflectivity=0)
     model=be.loadModel("cube",pos=(0,0,-3),transparent=False)
     model.texture(be.createImage(1,1,bytes([255,0,0,255])))
@@ -35,9 +36,21 @@ def check(folder):
     model.pos(0,0,-3)
     model.texture(be.createImage(1,1,bytes([0,128,0,255])))
     assert capture(model)==(0,128,0)
+    model.texture(be.createImage(1,1,bytes((255,0,0,0))))
+    model.alphaMode("cutout",.5)
+    assert capture(model)==(0,0,0)
+    assert not be.rayTracingInfo()["fallback"]
+    be.saveImage(str(folder/"red.png"),1,1,bytes((255,0,0,255)))
+    plain=be.loadModel("cube",str(folder/"red.png"),pos=(0,0,-3),transparent=False)
+    assert capture(plain)==(255,0,0) and not be.rayTracingInfo()["fallback"]
     model.normalMap(be.createImage(1,1,bytes((128,128,255,255))))
     capture(model)
     assert be.rayTracingInfo()["fallbackIndex"]==0
+    for i in range(16):
+        plain.render()
+    capture(model)
+    assert be.rayTracingInfo()["fallbackIndex"]==16
+    assert be.profilerReport()["frames"][-1]["windows"][0]["ray"]["fallbackIndex"]==16
     be.setRayTracing(False)
     be.showProfiler(True)
     be.flip()

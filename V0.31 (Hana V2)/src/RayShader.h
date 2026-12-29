@@ -39,6 +39,16 @@ uniform int bounces;
 out vec4 rgba;
 vec4 fetch(int k){return texelFetch(triangles,ivec2(k%1024,k/1024),0);}
 vec4 field(int i,int j){return fetch(i*8+j);}
+uniform vec4 alphaCuts;
+vec4 diffuseSample(int i,int slot,vec2 uv){
+    vec3 weights=vec3(1.0-uv.x-uv.y,uv);
+    vec2 coord=vec2(dot(weights,vec3(field(i,0).w,field(i,1).w,field(i,2).w)),
+                    dot(weights,vec3(field(i,3).w,field(i,4).w,field(i,5).w)));
+    if(slot==1)return textureLod(albedo0,coord,0.0);
+    if(slot==2)return textureLod(albedo1,coord,0.0);
+    if(slot==3)return textureLod(albedo2,coord,0.0);
+    return textureLod(albedo3,coord,0.0);
+}
 #endif
 
 struct Hit {int index;float t;vec2 uv;};
@@ -93,6 +103,9 @@ Hit closest(vec3 o,vec3 d,float lo,float hi,bool shadow){
             if(dist<lo || dist>=best.t)continue;
             vec4 flags=field(i,7);
             if(flags.w<=0.0 || (shadow && flags.y<0.5))continue;
+            int slot=int(flags.x)/2;
+            if(slot>0 && alphaCuts[slot-1]>0.0 &&
+               diffuseSample(i,slot,vec2(u,w)).a<alphaCuts[slot-1])continue;
             best=Hit(i,dist,vec2(u,w));
             if(shadow && flags.w>=1.0)return best;
         }
@@ -167,13 +180,7 @@ vec3 trace(vec3 o,vec3 d,float lo,float hi){
             int slot=int(flags.x)/2;
             if(slot!=0){
                 flags.x-=float(slot*2);
-                vec3 weights=vec3(1.0-h.uv.x-h.uv.y,h.uv);
-                vec2 texcoord=vec2(dot(weights,vec3(field(i,0).w,field(i,1).w,field(i,2).w)),
-                                   dot(weights,vec3(field(i,3).w,field(i,4).w,field(i,5).w)));
-                if(slot==1)mat.rgb*=textureLod(albedo0,texcoord,0.0).rgb;
-                else if(slot==2)mat.rgb*=textureLod(albedo1,texcoord,0.0).rgb;
-                else if(slot==3)mat.rgb*=textureLod(albedo2,texcoord,0.0).rgb;
-                else mat.rgb*=textureLod(albedo3,texcoord,0.0).rgb;
+                mat.rgb*=diffuseSample(i,slot,h.uv).rgb;
             }
 #endif
             float bias=offsetAt(h.t);

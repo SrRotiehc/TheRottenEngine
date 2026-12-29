@@ -117,6 +117,12 @@ def _afterFrame():
     global _elapsed, _progress_time
     global _input_epoch
     _input_epoch += 1
+    for bindings in tuple(_maps):
+        if bindings._state:
+            window = currentWindow()
+            for w,name in tuple(bindings._state):
+                if w==window:
+                    bindings._sample(name)
     if _profile is not None:
         _profile_update()
     for job in tuple(_loading):
@@ -322,27 +328,32 @@ lighting = _Lighting()
 
 
 class Atlas:
-    def __init__(self, image, columns, rows):
+    def __init__(self, image, columns, rows, padding=0):
         if columns < 1 or rows < 1:
             raise _tre_error(ValueError("TRE atlas needs positive grid dimensions"), "TRE-E002")
         self.source = loadHud(image)
         self.columns,self.rows = columns,rows
+        w,h = self.source.size()
+        if type(padding) is not int or padding<0 or (padding and 2*padding>=min(w/columns,h/rows)):
+            raise ValueError("Padding must leave a nonempty sprite")
+        self.padding = padding
 
     def sprite(self, index, pos=(0,0), size=None):
         if not 0 <= index < self.columns*self.rows:
             raise _tre_error(IndexError("TRE tile outside atlas"), "TRE-E004")
         h = self.source._sprite()
         x,y = index % self.columns,index // self.columns
-        h.region(x/self.columns,y/self.rows,1/self.columns,1/self.rows)
         w,height = self.source.size()
-        h.size(size or (w/self.columns,height/self.rows))
+        dx,dy = (self.padding/w,self.padding/height) if self.padding else (0,0)
+        h.region(x/self.columns+dx,y/self.rows+dy,1/self.columns-2*dx,1/self.rows-2*dy)
+        h.size(size or (w/self.columns-2*self.padding,height/self.rows-2*self.padding))
         h.pos(pos)
         h.layer("hud")
         return h
 
 
-def atlas(image, columns, rows):
-    return Atlas(image,columns,rows)
+def atlas(image, columns, rows, *, padding=0):
+    return Atlas(image,columns,rows,padding)
 
 
 def createParticles(image="square", count=100, mode="2D", size=None, seed=1, layer=None, additive=False):
@@ -3242,6 +3253,8 @@ def androidMedia(action="status",path=None):
     return _androidRequest(action,(path or "").encode("utf-8")).decode("utf-8")
 
 # Hana V2. Optional services stay dormant until a game uses them.
+import weakref as _weakref
+_maps = _weakref.WeakSet()
 _input_epoch = 0
 _profile = None
 _profile_sprite = None
@@ -3256,6 +3269,7 @@ class InputMap:
     def __init__(self, path=None, *, deadzone=.18):
         if not 0 <= deadzone < 1:
             raise ValueError("deadzone must be in [0,1)")
+        _maps.add(self)
         self.deadzone = deadzone
         self.clear()
         if path is not None:
@@ -3530,10 +3544,48 @@ def preload(source, *, perFrame=2, persistent=False):
     return Preload([dict(row) for row in source], perFrame, persistent)
 
 
+def warmup(draw=None, *, upscaling=False, rayTracing=False):
+    """Prepare only selected GPU paths and optionally draw into a disposable target."""
+    if draw is not None and not callable(draw):
+        raise TypeError("Expected a drawing callback")
+    _prepareGraphics(bool(upscaling),bool(rayTracing))
+    if draw is not None:
+        target = createRenderTarget(64,64)
+        try:
+            target.capture(draw)
+        finally:
+            target.unload()
+
+
+_profile_windows = {}
+_profile_previous = {}
+
+
+def _profileWindow(traced):
+    if _profile is None:
+        return
+    window = currentWindow()
+    stats = renderStats()
+    row = _profile_windows.setdefault(window, {"window":window,"resolution":resolution(),
+                                             "render":{}, "ray":None})
+    for key in ("hudDraws","hudItems","drawCalls","visibleModels","hudTextureBreaks",
+                "hudCapacityBreaks","hudStateBreaks","draws3D","rayTracingMs","triangles"):
+        delta = stats[key]-_profile_previous.get(key,0)
+        _profile_previous[key] = stats[key]
+        row["render"][key] = row["render"].get(key,0)+delta
+    if traced:
+        row["ray"] = rayTracingInfo()
+    if "cache" not in row:
+        row["cache"] = cacheStats()
+
+
 def setProfiler(enabled=True, *, frames=240, thresholdMs=16.67):
     global _profile, _profile_time
     import collections, time
     _profile_time = time.perf_counter()
+    _profileEnabled(bool(enabled))
+    _profile_windows.clear()
+    _profile_previous.clear()
     if type(frames) is not int or not 1<=frames<=10000 or not 0<thresholdMs<1e6:
         raise ValueError("Use 1..10000 frames and a positive finite threshold")
     if not enabled:
@@ -3549,7 +3601,10 @@ def _profile_update():
     now = time.perf_counter()
     ms = (now-_profile_time)*1000
     _profile_time = now
-    history.append({"frame":_input_epoch, "window":currentWindow(), "ms":ms,
+    windows = list(_profile_windows.values())
+    _profile_windows.clear()
+    _profile_previous.clear()
+    history.append({"windows":windows,"frame":_input_epoch, "window":currentWindow(), "ms":ms,
                     "slow":ms>limit, "resolution":resolution(), "render":stats,
                     "hint":"Use atlas() for alternating HUD textures" if stats["hudTextureBreaks"]>=32 else "",
                     "ray":rayTracingInfo(), "cache":cacheStats()})

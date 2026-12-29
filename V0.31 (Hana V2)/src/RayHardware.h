@@ -17,7 +17,8 @@ struct Instance {
 };
 struct Plan {
     std::uint64_t topology=0,geometry=0,builds=0,refits=0,materialUploads=0,meshBuilds=0;
-    double waitMs=0,uploadMs=0;
+    double waitMs=0,readbackMs=0,uploadMs=0;
+    bool queuedTransfer=false;
     std::size_t transferBytes=0;
     std::vector<Instance> instances;
 };

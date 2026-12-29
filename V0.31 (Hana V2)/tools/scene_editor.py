@@ -1,4 +1,4 @@
-"""Optional V0.35 scene-editor prototype, entirely in TRE and Python stdlib."""
+"""Optional V0.31 scene-editor prototype, entirely in TRE and Python stdlib."""
 from dataclasses import dataclass
 from pathlib import Path
 import argparse
@@ -7,6 +7,7 @@ import math
 import os
 import sys
 import tempfile
+import uuid
 
 # --smoke opts into a local Linux software/offscreen SDL context. No assets,
 # private games, external packages, or visible window are needed for the test.
@@ -35,7 +36,7 @@ def triple(v,low,high,name):
     return tuple(float(n) for n in v)
 
 def validate_record(record):
-    if not isinstance(record,dict) or set(record)!={"name","primitive","pos","scale","rotation","color"}:
+    if not isinstance(record,dict) or set(record)-{"id"}!={"name","primitive","pos","scale","rotation","color"}:
         raise ValueError("Invalid object record")
     name=record["name"]
     primitive=record["primitive"]
@@ -46,13 +47,19 @@ def validate_record(record):
     color=triple(record["color"],0,255,"color")
     if any(n!=int(n) for n in color):
         raise ValueError("Color must use integer RGB")
-    return dict(name=name,primitive=primitive,pos=triple(record["pos"],-50,50,"position"),
+    uid=record.get("id")
+    if uid is None and "id" not in record:
+        uid=uuid.uuid4().hex
+    if not isinstance(uid,str) or len(uid)!=32 or any(c not in "0123456789abcdef" for c in uid):
+        raise ValueError("Invalid object ID")
+    return dict(id=uid,name=name,primitive=primitive,pos=triple(record["pos"],-50,50,"position"),
                 scale=triple(record["scale"],.1,8,"scale"),
                 rotation=tuple(n%360 for n in triple(record["rotation"],-360,360,"rotation")),
                 color=tuple(map(int,color)))
 
 @dataclass
 class Item:
+    id: str
     name: str
     primitive: str
     color: tuple
@@ -70,10 +77,10 @@ class Item:
         except Exception:
             model.unload()
             raise
-        return cls(record["name"],record["primitive"],record["color"],model)
+        return cls(record["id"],record["name"],record["primitive"],record["color"],model)
 
     def record(self):
-        return dict(name=self.name,primitive=self.primitive,color=list(self.color),
+        return dict(id=self.id,name=self.name,primitive=self.primitive,color=list(self.color),
                     pos=list(self.model.pos()),scale=list(self.model.scale()),rotation=list(self.model.rotation()))
 
 class Scene:
@@ -135,7 +142,7 @@ class Scene:
             self.selected=min(index,len(self.items)-1) if self.items else None
 
     def snapshot(self):
-        return {"schema":1,"selected":self.selected,"objects":[item.record() for item in self.items]}
+        return {"schema":2,"selected":self.selected,"objects":[item.record() for item in self.items]}
 
     def save(self,path):
         if Path(path).suffix.lower()!=".json":
@@ -145,15 +152,26 @@ class Scene:
     def load(self,path):
         if Path(path).suffix.lower()!=".json":
             raise ValueError("Scene file must end in .json")
-        payload=be.loadGame(path)
+        self.restore(be.loadGame(path))
+
+    def snap(self,step=.5):
+        if not math.isfinite(step) or step<=0:
+            raise ValueError("Grid step must be positive")
+        if self.current:
+            model=self.current.model
+            model.pos(tuple(clamp(round(x/step)*step,-50,50) for x in model.pos()))
+
+    def restore(self,payload):
         if (not isinstance(payload,dict) or set(payload)!={"schema","selected","objects"}
-                or type(payload["schema"]) is not int or payload["schema"]!=1 or
+                or type(payload["schema"]) is not int or payload["schema"] not in (1,2) or
                 not isinstance(payload["objects"],list) or len(payload["objects"])>MAX_OBJECTS):
             raise ValueError("Unsupported scene schema or object limit")
         selected=payload["selected"]
         if selected is not None and (type(selected) is not int or not 0<=selected<len(payload["objects"])):
             raise ValueError("Invalid selection")
         records=[validate_record(r) for r in payload["objects"]]
+        if (payload["schema"]==2 and any("id" not in row for row in payload["objects"])) or len({r["id"] for r in records})!=len(records):
+            raise ValueError("Missing or duplicate object ID")
         # Transactional load: invalid or failed model creation leaves the old
         # editable scene alive. No arbitrary model/image paths in this schema.
         staged=[]
@@ -227,6 +245,9 @@ class Label:
 
 class Editor:
     def __init__(self,path):
+        self.undo=[]
+        self.redo=[]
+        self.gesture=None
         self.path=Path(path)
         self.scene=Scene()
         self.scene.add("cube",(-2,.5,0))
@@ -256,8 +277,34 @@ class Editor:
         be.camera.pitch(self.pitch)
         be.camera.fov(52)
 
+    def history(self,back=True):
+        stack,other=(self.undo,self.redo) if back else (self.redo,self.undo)
+        self.gesture=None
+        if stack:
+            current=self.scene.snapshot()
+            self.scene.restore(stack[-1])
+            stack.pop()
+            other.append(current)
+            self.status="UNDO" if back else "REDO"
+
+    def remember(self,before,gesture=None):
+        after=self.scene.snapshot()
+        if before["objects"]!=after["objects"]:
+            if gesture is None or gesture!=self.gesture:
+                self.undo.append(before)
+                del self.undo[:-64]
+            self.redo.clear()
+        self.gesture=gesture
+
     def update(self):
         scene=self.scene
+        if be.keyPressed("u") or be.keyPressed("i"):
+            self.history(be.keyPressed("u"))
+            return
+        before=scene.snapshot()
+        if be.keyPressed("n"):
+            scene.snap()
+            self.status="GRID 0.5"
         dt=min(.1,be.deltaTime())
         held=lambda key:int(be.keyDown(key))
         if be.keyPressed("tab"):scene.cycle(-1 if be.keyDown("left shift") else 1)
@@ -287,6 +334,9 @@ class Editor:
                     self.status="ERROR "+str(error)
                     print(self.status,file=sys.stderr)
 
+        gesture=(scene.selected,move,turn,scale) if any(move) or any(turn) or scale else None
+        self.remember(before,gesture)
+
     def render(self):
         self.floor.render()
         self.line.renderInstances(self.grid)
@@ -299,7 +349,7 @@ class Editor:
                 self.marker.pos(point[0]-4,point[1]-4)
                 self.marker.render()
         self.panel.render()
-        self.title.draw("TRE SCENE EDITOR\nOPTIONAL V0.35 PROOF")
+        self.title.draw("TRE SCENE EDITOR\nOPTIONAL V0.31 PROOF")
         self.controls.draw("TAB / CLICK SELECT\n1-6 ADD   DEL REMOVE\nWASD XZ   QE Y\nRF YAW    TG PITCH\nYH ROLL   ZX SCALE\nARROWS ORBIT\nWHEEL ZOOM\nF5 SAVE   F9 LOAD\nESC QUIT")
         text=f"OBJECTS {len(self.scene.items):02d}\n"
         if selected:
@@ -342,6 +392,15 @@ def main(smoke=False,path="tre_editor_scene.json"):
                 good=Path(directory)/"scene.json"
                 bad=Path(directory)/"invalid.json"
                 expected=scene.snapshot()
+                scene.snap()
+                editor.remember(expected)
+                snapped=scene.snapshot()
+                if snapped!=expected:
+                    editor.history()
+                    assert scene.snapshot()==expected
+                    editor.history(False)
+                    assert scene.snapshot()==snapped
+                    editor.history()
                 scene.save(good)
                 scene.remove()
                 scene.load(good)

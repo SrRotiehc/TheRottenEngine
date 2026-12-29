@@ -377,7 +377,7 @@ struct MeasureStage {
 };
 #include "src/Metrics.h"
 struct LodList;
-bool defaultCast=true,sortMaterials=false,profileOverlay=false;
+bool defaultCast=true,sortMaterials=false,profileOverlay=false,profileActive=false,profileRays=false;
 std::optional<bool> defaultAlpha;
 blue::StallTrace stallTrace;
 #ifdef TRE_WEB_EXPERIMENT
@@ -1591,6 +1591,7 @@ void flushScene() {
     blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Scene);
     if(rayImage::active()){
         try{
+            profileRays=profileActive;
             if(rayImage::drawGlobal()){
                 scene.clear();
                 shadows.current.clear();
@@ -2081,6 +2082,12 @@ void drainLayer(int index){
     items.clear();
 }
 void flushBackground(){drainLayer(0);}
+void profileWindow(){
+    if(profileActive && g_frameStage!=FrameStage::Pending && !offscreenCaptureActive){
+        py::module_::import_("tre").attr("_profileWindow")(profileRays);
+        profileRays=false;
+    }
+}
 void finishLayers(){
     flushScene();
     flushHud();
@@ -3322,6 +3329,7 @@ void engineFlip(){
     clearFrame(); //a frame where nothing was drawn still shows the window color
     finishLayers();
     effects::finish();
+    profileWindow();
     if(!offscreenOnly)windows::presentOthers();
     {
         blue::StallTrace::Timer timer(stallTrace,blue::StallTrace::Present);
@@ -3981,6 +3989,12 @@ NB_MODULE(tre,m){
     },py::arg("on"));
     m.def("setSmoothing",[](bool on){ smoothing=on; },py::arg("on"));
     m.def("smoothing",[](){ return smoothing; });
+    m.def("_prepareGraphics",[](bool scale,bool rays){
+        requireGL();
+        if(scale)reconstruction::prepare();
+        if(rays)rayGpu::prepare();
+    });
+    m.def("_profileEnabled",[](bool enabled){profileActive=enabled;profileRays=false;});
     m.def("_profileOverlayEnabled",[](bool enabled){profileOverlay=enabled;});
     m.def("setHudBatching",[](bool on){
         requireGL();

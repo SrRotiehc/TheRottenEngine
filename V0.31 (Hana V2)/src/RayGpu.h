@@ -76,10 +76,11 @@ struct Maps {
     std::vector<Range> ranges;
     std::array<GLuint,4> textures{},samplers{};
     int used=0;
-    int slot(GLuint id,GLuint sampler){
-        for(int i=0;i<used;++i)if(textures[i]==id && samplers[i]==sampler)return i+1;
+    std::array<float,4> cutoffs{};
+    int slot(GLuint id,GLuint sampler,float cutoff){
+        for(int i=0;i<used;++i)if(textures[i]==id && samplers[i]==sampler && cutoffs[i]==cutoff)return i+1;
         if(used==4)return 0;
-        textures[used]=id;samplers[used]=sampler;
+        textures[used]=id;samplers[used]=sampler;cutoffs[used]=cutoff;
         return ++used;
     }
 };
@@ -114,7 +115,8 @@ struct Resources {
             }
         }
     }
-    GLuint prog=0,quad=0,data=0;
+    GLuint prog=0,quad=0,data=0,staging[2]{};
+    unsigned cursor=0;
     std::uint64_t revision=0;
     int rows=0,endNode=0;
     void reset(){
@@ -124,10 +126,21 @@ struct Resources {
         if(prog)gl.DeleteProgram(prog);
         if(quad)gl.DeleteVertexArrays(1,&quad);
         if(data)releaseTextures(1,&data);
+        if(staging[0])gl.DeleteBuffers(2,staging);
         *this={};
     }
 };
 inline Resources cache;
+inline void prepare(){
+#if !defined(TRE_GLES_BACKEND) && !defined(TRE_WEB_EXPERIMENT)
+    if(!cache.prog)cache.prog=Pipeline::makeProgram(R"GLSL(#version 330 core
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0,1);}
+)GLSL",fragment);
+    if(!cache.quad)gl.GenVertexArrays(1,&cache.quad);
+#else
+    throw std::runtime_error("TRE GPU rays require desktop OpenGL");
+#endif
+}
 inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangles,
                                         const rt::Camera& camera,const rt::Settings& s,
                                         std::shared_ptr<Canvas>* texture,std::uint64_t revision,
@@ -217,6 +230,17 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
         auto output=outputPool::acquire(s.width,s.height);
         glBindTexture(GL_TEXTURE_2D,output->image->id);
         auto start=hw::Clock::now();
+        // Optional double-buffered pixel unpack. The current frame is always
+        // presented immediately. No read from the previous frame's buffer.
+        if(plan && plan->queuedTransfer){
+            if(!cache.staging[0])gl.GenBuffers(2,cache.staging);
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER,cache.staging[cache.cursor++%2]);
+            gl.BufferData(GL_PIXEL_UNPACK_BUFFER,GLsizeiptr(s.width)*s.height*4,pixels,GL_STREAM_DRAW);
+            if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE Vulkan transfer staging failed.");
+            pixels=nullptr;
+            plan->readbackMs=hw::elapsed(start);
+            start=hw::Clock::now();
+        }
         glTexSubImage2D(GL_TEXTURE_2D,0,0,0,s.width,s.height,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
         if(plan){plan->transferBytes=size_t(s.width)*s.height*4;plan->uploadMs=hw::elapsed(start);}
         if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("TRE Vulkan texture upload failed.");
@@ -226,10 +250,7 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
     backend="gpu";
     auto renderer=glGetString(GL_RENDERER);
     device=renderer?reinterpret_cast<const char*>(renderer):"OpenGL";
-    if(!cache.prog)cache.prog=Pipeline::makeProgram(R"GLSL(#version 330 core
-void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0,1);}
-)GLSL",fragment);
-    if(!cache.quad)gl.GenVertexArrays(1,&cache.quad);
+    prepare();
     auto output=outputPool::acquire(s.width,s.height);
     if(!cache.data)glGenTextures(1,&cache.data);
     glBindTexture(GL_TEXTURE_2D,cache.data);
@@ -313,6 +334,7 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0
         ui(("albedo"+std::to_string(i)).c_str(),1+i);
     }
     gl.ActiveTexture(GL_TEXTURE0);
+    if(maps && maps->used)gl.Uniform4fv(location("alphaCuts"),1,maps->cutoffs.data());
     ui("textureOutput",texture!=nullptr);
     ui("endNode",cache.endNode);ui("triangles",0);ui("count",int(triangles.size()));ui("shadows",s.shadows);ui("bounces",s.bounces);
     gl.Uniform2f(location("imageSize"),float(s.width),float(s.height));

@@ -54,6 +54,7 @@ void select(Id id) {
     auto& next=get(id);
     auto& old=get(current);
     finishLayers();
+    profileWindow();
     blue::Window::check(SDL_GL_MakeCurrent(next.properties.handle,g_context));
     old.properties=std::move(win);
     old.display.filter=reconstruction::presentationFilter;
