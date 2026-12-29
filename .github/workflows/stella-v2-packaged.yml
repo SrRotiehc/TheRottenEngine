@@ -5,6 +5,7 @@ on:
     branches: [dev/v0.32]
     paths:
       - 'V0.32 (Stella Octangula V2)/Compilations/**'
+      - 'V0.32 (Stella Octangula V2)/tests/windows_gl.py'
       - '.github/workflows/stella-v2-packaged.yml'
 permissions:
   contents: read
@@ -63,9 +64,21 @@ jobs:
           New-Item -ItemType Directory -Path $env:MESA_SHADER_CACHE_DIR -Force | Out-Null
           python -B tests/hana_tools.py --engine Compilations --mesa $mesa
           if ($LASTEXITCODE) { throw 'Windows packaged game test failed' }
-          python -B tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/hana_v2.py
+      - name: Check Windows rendering and mesh collisions
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"
+          $env:MESA_SHADER_CACHE_DIR = "$env:RUNNER_TEMP/stella-cold-cache"
+          python -uB tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/hana_v2.py
           if ($LASTEXITCODE) { throw 'Windows rendering test failed' }
-          python -B tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/stella.py
+      - name: Check Windows script events, interpolation and frame pacing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"
+          $env:MESA_SHADER_CACHE_DIR = "$env:RUNNER_TEMP/stella-cold-cache"
+          python -uB tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/stella.py
           if ($LASTEXITCODE) { throw 'Windows script or frame pacing test failed' }
   transfer-hd:
     runs-on: ubuntu-24.04
