@@ -4,7 +4,7 @@
 
 **Nunca usou a TRE?** Comece pelo [guia simplificado de primeiros passos](PRIMEIROS_PASSOS.pt-BR.md).
 
-[Instalação](#instalação) · [Teclado](#teclado) · [Soma gradual](#soma-gradual) · [Jogo 2D](#jogo-2d) · [Física 3D](#física-3d) · [Câmera e mira](#câmera-e-mira) · [Sprites e texturas](#sprites-e-texturas) · [Salvamento](#salvamento) · [Ray tracing e multiplayer](#ray-tracing-e-multiplayer) · [Diagnóstico](#diagnóstico) · [API completa](../REFERENCE.md)
+[Instalação](#instalação) · [Teclado](#teclado) · [Soma gradual](#soma-gradual) · [Jogo 2D](#jogo-2d) · [Física 3D](#física-3d) · [Câmera e mira](#câmera-e-mira) · [Sprites e texturas](#sprites-e-texturas) · [Salvamento](#salvamento) · [Upscaling e Frame Gen](#upscaling-e-frame-gen) · [Ray tracing e multiplayer](#ray-tracing-e-multiplayer) · [Diagnóstico](#diagnóstico) · [API completa](../REFERENCE.md)
 
 ## Instalação
 
@@ -252,6 +252,47 @@ with TemporaryDirectory() as folder:
 ```
 
 Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recusa a colisão antes de substituir o save anterior. A pasta pai deve existir. Consulte os [códigos de erro](../API.md#error-codes) para distinguir argumentos inválidos, recursos ausentes e falhas de leitura ou escrita.
+
+## Upscaling e Frame Gen
+
+O upscaling reduz a quantidade de pixels renderizados e reconstrói a imagem na resolução de saída. Por exemplo, para uma janela de 1920 × 1080 no desktop, adicione após `be.start(...)`:
+
+```python
+be.setResolution(1280, 720)
+be.setUpscaling("temporal")
+```
+
+Escolha o modo com `be.setUpscaling(modo)`:
+
+| Modo | Uso |
+| --- | --- |
+| `bilinear` | Filtro padrão. |
+| `nearest` | Pixel art, sem suavização. |
+| `fast` | Filtro espacial de quatro amostras. |
+| `adaptive` | Filtro espacial com nitidez ajustável. |
+| `temporal` | Reconstrução que aproveita quadros anteriores e estima movimento. |
+
+A resolução interna precisa ser menor que a saída para que haja ampliação. Para ativar o Frame Gen (geração de quadros) de forma independente, chame:
+
+```python
+be.setFrameInterpolation(True, mode="flow")
+```
+
+O modo `flow` estima o movimento local e apresenta um quadro intermediário. Há também os modos `blend` (mistura simples) e `guarded` (rejeita diferenças grandes de cor). Não é necessário alterar as chamadas de `render()` ou `flip()`.
+
+Para retornar à resolução nativa e aos filtros padrão:
+
+```python
+be.setFrameInterpolation(False)
+be.setUpscaling()
+be.setResolution()
+```
+
+Altere essas configurações antes de desenhar o quadro. Os algoritmos são próprios da TRE, sem DLSS, FSR ou modelo de IA. O ganho de desempenho depende da cena e da GPU; a geração de quadros pode aumentar a latência ou produzir rastros, e não aumenta a frequência da física ou da leitura de entradas.
+
+- [Exemplo da bola](../tools/examples/bola.py): **U** alterna upscaling, **F** alterna Frame Gen e **R** alterna ray tracing.
+- [Guia técnico: histórico temporal, nitidez e cortes de câmera](HANA_V2.pt-BR.md#upscaling-temporal-e-frame-gen).
+- [API de upscaling](../REFERENCE.md#tre-setupscaling) e [API de Frame Gen](../REFERENCE.md#tre-setframeinterpolation).
 
 ## Ray tracing e multiplayer
 

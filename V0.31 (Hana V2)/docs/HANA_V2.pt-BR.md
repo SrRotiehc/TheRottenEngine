@@ -27,6 +27,8 @@ Confira se aparece `0.31`. Se houver uma cópia antiga de `tre` ao lado do scrip
 
 Os quatro exemplos aceitam `--smoke` para executar uma verificação curta. Use os arquivos na estrutura da versão, pois a arena importa `tilemap.py` e a sala importa `networking`.
 
+[Upscaling temporal e Frame Gen](#upscaling-temporal-e-frame-gen) · [Ray tracing e materiais](#ray-tracing-e-materiais)
+
 ## Renderização e apresentação
 
 O padrão continua sendo rasterização na resolução da janela. O RT global usa os modelos que o jogo envia com `render()`. Configure as opções antes do primeiro desenho do quadro. Para uma janela de 1920 × 1080, este exemplo reduz a resolução interna a 1280 × 720 e reconstrói a imagem na apresentação.

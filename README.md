@@ -12,6 +12,18 @@ A 2D and 3D engine for Python by SrRotiehc. Write game logic in Python and use a
 
 [V0.31 guide](V0.31%20%28Hana%20V2%29/README.md) · [All 540 functions and methods](V0.31%20%28Hana%20V2%29/REFERENCE.md) · [Keyboard and input](V0.31%20%28Hana%20V2%29/docs/INPUT.md#key-names) · [Guia em português](V0.31%20%28Hana%20V2%29/docs/GUIA.pt-BR.md) · [API by topic](V0.31%20%28Hana%20V2%29/API.md) · [Changes](V0.31%20%28Hana%20V2%29/CHANGES.md) · [Project archive .tre](V0.31%20%28Hana%20V2%29/tools/PROJECT_FORMAT.md) · [Compile](#compile) · [Feedback / bugs](V0.31%20%28Hana%20V2%29/FEEDBACK.md)
 
+## Upscaling and frame generation (Frame Gen)
+
+Hana V2 includes built-in GPU upscaling and motion-based frame generation with its own shaders. Both are optional and can be enabled independently. For a 1920 × 1080 window, add these settings after `be.start()`:
+
+```python
+be.setResolution(1280, 720)
+be.setUpscaling("temporal")
+be.setFrameInterpolation(True, mode="flow")  # optional Frame Gen
+```
+
+[Upscaling modes and Frame Gen](V0.31%20%28Hana%20V2%29/README.md#hana-v2-display-modes) · [Guia em português](V0.31%20%28Hana%20V2%29/docs/GUIA.pt-BR.md#upscaling-e-frame-gen) · [Interactive ball example](V0.31%20%28Hana%20V2%29/tools/examples/bola.py) (U: upscaling, F: Frame Gen).
+
 ## Live rendering and multiplayer
 
 - [GPU ray tracing and NVIDIA RTX](V0.31%20%28Hana%20V2%29/docs/REALTIME.md) covers live views, transparent surfaces, backend choice and limits. Call `tre.setRayTracing(True)` after startup to trace ordinary `model.render()` calls. Use `tre.rayTracingInfo()` after a frame to check the backend and resolution.

@@ -4,6 +4,8 @@
 
 **New to TRE?** [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos em português](docs/PRIMEIROS_PASSOS.pt-BR.md)
 
+**Graphics:** [Upscaling and Frame Gen](#hana-v2-display-modes) · [Upscaling e Frame Gen em português](docs/GUIA.pt-BR.md#upscaling-e-frame-gen) · [Ray tracing](docs/REALTIME.md)
+
 [Modules](Compilations/) · [Complete reference](REFERENCE.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Hana by topic](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Development snapshots](VERSIONS.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/hana-v2.yml) · [Feedback / bugs](FEEDBACK.md)
 
 Hana V2 builds on [V0.30 · Hana](../V0.30%20%28Hana%29/README.md). The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
@@ -80,6 +82,8 @@ Light selection considers the visible volume, intensity, range and distance. Eac
 `be.setFrameInterpolation(True)` enables an additional presentation between frames. It uses global motion or a crossfade. Independently moving objects can leave trails. A synchronized swap can reduce simulation throughput. Use `be.setFrameInterpolation(True, cut=True)` at a camera cut. Disable it to minimize input latency. The manual `interpolateFrames` function still works independently.
 
 ### Hana V2 display modes
+
+**Upscaling and frame generation (Frame Gen).** Upscaling reconstructs a smaller internal image at the drawable resolution; frame generation inserts an intermediate presentation between real frames. Neither requires an AI model or vendor SDK. The increased presentation count is not a higher physics or input-update rate.
 
 Use `be.setUpscaling("fast")` for a four-sample spatial pass or `be.setUpscaling("nearest")` for pixel art. Try `be.setFrameInterpolation(True, mode="guarded")` to reject large color changes. Supply `cut=True` once on a teleport. Both legacy interpolation modes use a single displacement for the whole frame, including its HUD. Measure real frame time alongside presentation count with [benchmark_display.py](tools/benchmark_display.py).
 

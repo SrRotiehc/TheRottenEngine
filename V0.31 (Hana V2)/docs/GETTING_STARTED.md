@@ -95,6 +95,20 @@ be.quit()
 
 You will see a spinning cube. A 3D model has a position `(x, y, z)`: X is horizontal, Y is height and Z is depth. The initial camera already looks toward the cube. Try replacing `"cube"` with `"sphere"`.
 
+### Optional: upscaling and frame generation
+
+In the cube example, add these lines after `be.start()`, before the loop:
+
+```python
+be.setResolution(640, 360)
+be.setUpscaling("temporal")
+be.setFrameInterpolation(True, mode="flow")  # optional
+```
+
+Upscaling renders below the 800 × 450 window resolution and reconstructs the image. Frame generation adds intermediate frames to smooth motion without another physics update. Either feature can be used independently. To restore the defaults, call `be.setFrameInterpolation(False)`, `be.setUpscaling()` and `be.setResolution()` before drawing.
+
+See [upscaling modes and frame generation](../README.md#hana-v2-display-modes) to choose a setting.
+
 ## 5. What to learn next
 
 When both examples work, try creating a tiny game: a moving character, a target and a score.

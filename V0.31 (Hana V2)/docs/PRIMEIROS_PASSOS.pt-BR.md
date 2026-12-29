@@ -95,6 +95,20 @@ be.quit()
 
 Você verá um cubo girando. Um modelo 3D tem posição `(x, y, z)`: X é horizontal, Y é altura e Z é profundidade. A câmera inicial já aponta para o cubo. Troque `"cube"` por `"sphere"` para experimentar.
 
+### Opcional: upscaling e frame gen
+
+No exemplo do cubo, adicione estas linhas após `be.start()`, antes do loop:
+
+```python
+be.setResolution(640, 360)
+be.setUpscaling("temporal")
+be.setFrameInterpolation(True, mode="flow")  # opcional
+```
+
+O upscaling renderiza abaixo da resolução da janela de 800 × 450 e reconstrói a imagem. O frame gen cria quadros intermediários para suavizar o movimento, sem atualizar a física novamente. Os dois recursos podem ser usados separadamente. Para voltar ao padrão, chame `be.setFrameInterpolation(False)`, `be.setUpscaling()` e `be.setResolution()` antes de desenhar.
+
+Veja [os modos de upscaling e frame gen](GUIA.pt-BR.md#upscaling-e-frame-gen) para escolher o melhor ajuste.
+
 ## 5. Próximos passos
 
 Quando conseguir rodar os exemplos, experimente criar um pequeno jogo: um personagem que se move, um alvo e uma pontuação.
