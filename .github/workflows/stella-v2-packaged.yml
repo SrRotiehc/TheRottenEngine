@@ -1,0 +1,111 @@
+name: Stella Octangula V2 packaged games
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/v0.32]
+    paths:
+      - 'V0.32 (Stella Octangula V2)/Compilations/**'
+      - '.github/workflows/stella-v2-packaged.yml'
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: V0.32 (Stella Octangula V2)
+jobs:
+  packaged:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      SDL_AUDIODRIVER: dummy
+      LP_NUM_THREADS: '4'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install desktop runtime before checking the module
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl1 libopenal1 libsdl2-2.0-0 ffmpeg fonts-dejavu-core xvfb xauth
+      - run: |
+          python -m pip install pillow
+          python -ISB tests/packaged.py
+      - name: Run portable Linux module including packaged game from a clean folder
+        if: runner.os == 'Linux'
+        run: |
+          export PYTHONPATH="$PWD/Compilations:$PWD/tools:$PWD/tests"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a python -B tests/hana_tools.py --engine Compilations
+          SDL_VIDEODRIVER=offscreen EGL_PLATFORM=surfaceless python -B tests/api.py
+          xvfb-run -a python -B tests/package_game.py
+          xvfb-run -a python -B tests/stella.py
+          xvfb-run -a python -B tools/examples/scripts/main.py --smoke
+      - name: Test the Windows game using Mesa only on this GPU-less runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = "$env:RUNNER_TEMP/mesa.7z"
+          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'Unexpected Mesa checksum' }
+          7z x $archive "-o$env:RUNNER_TEMP/mesa" "x64/*" -y
+          $mesa = "$env:RUNNER_TEMP/mesa/x64/opengl32.dll"
+          $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"
+          python -B tests/hana_tools.py --engine Compilations --mesa $mesa
+          if ($LASTEXITCODE) { throw 'Windows packaged game test failed' }
+          python -B tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/hana_v2.py
+          if ($LASTEXITCODE) { throw 'Windows rendering test failed' }
+          python -B tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/stella.py
+          if ($LASTEXITCODE) { throw 'Windows script or frame pacing test failed' }
+  transfer-hd:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compare 720p and 1080p via software Vulkan with completed frames
+        run: |
+          apt-get -o Acquire::Retries=3 update -qq
+          apt-get install -y --no-install-recommends python3 libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri libgl1 libegl1 libsdl2-2.0-0 xvfb xauth
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          export XDG_RUNTIME_DIR="$(mktemp -d)" SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
+          cd "V0.32 (Stella Octangula V2)"
+          export PYTHONPATH="$PWD/Compilations"
+          xvfb-run -a -s "-screen 0 1920x1080x24" python3 tools/benchmark_display.py --transfer vulkan --output transfer-hd.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: transfer-hd-${{ github.sha }}
+          path: V0.32 (Stella Octangula V2)/transfer-hd.json
+          if-no-files-found: error
+  bundle:
+    needs: packaged
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check each distribution and include matching typing information
+        run: |
+          for dir in Compilations Compilations/arm64; do
+            (cd "$dir" && sha256sum -c SHA256SUMS && test -f tre.pyd && test -f tre.abi3.so)
+            cp tre.pyi "$dir/"
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TRE-V0.32-Stella-Octangula-V2-Builds
+          path: V0.32 (Stella Octangula V2)/Compilations/
+          if-no-files-found: error
