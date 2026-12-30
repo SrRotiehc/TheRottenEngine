@@ -12,7 +12,7 @@ An overview of the current engine's capabilities, grouped by area. Experimental 
 
 - **2D and 3D rendering:** sprites, HUD, primitive geometry and imported models; native C++ renderer with OpenGL 3.3 on desktop.
 - **Lighting and shadows:** directional sun, ambient lighting, model-attached point lights and spotlights, configurable shadow maps and approximate diffuse bounce in raster mode.
-- **Real-time ray tracing:** global switch or independent ray scenes, reflections and shadows, OpenGL GPU rendering and optional Vulkan ray queries on compatible devices (including NVIDIA RTX), plus CPU ray-traced image export. Global hybrid mode supports selected diffuse textures and cutouts on OpenGL; unsupported batches fall back to raster.
+- **Real-time ray tracing:** global switch or independent ray scenes, reflections and shadows, OpenGL GPU rendering and optional Vulkan ray queries on compatible devices (including NVIDIA RTX), plus CPU ray-traced image export. Global RT tracks animated poses. Hybrid OpenGL supports submaterial textures, cutouts, normal maps, emission, specular highlights and GGX/ORM. Unsupported batches use raster.
 - **Upscaling:** bilinear, nearest, fast, adaptive and temporal reconstruction; adjustable sharpness and temporal history. Dynamic internal resolution is also available.
 - **[Frame generation](README.md#frame-generation)** supports blend, guarded, flow, pyramid, cascade and desktop hybrid interpolation at 2×, 3× or 4×. The active window spaces swaps under a positive cap. The simulation clock advances independently of synthetic frames.
 - **[Multiple scripts](README.md#multiple-scripts)** with private packages, relative imports, shared state, group events, scene callbacks and local dependency packaging.
@@ -52,6 +52,8 @@ An overview of the current engine's capabilities, grouped by area. Experimental 
 
 ## Input and game runtime
 
+- [3D picking and pointer capture](tools/examples/picking/main.py) on posed triangles or physics colliders.
+
 - **Input:** keyboard, mouse, relative capture/center lock, controller axes/buttons and rumble, multitouch and gestures, supported device sensors, and remappable action maps.
 - **Game lifecycle:** scoped scenes with cleanup, scene restart, pause, time scaling, delta time, timers and gradual value changes.
 - **Math and procedural generation:** vectors, interpolation, easing, remapping, seeded noise and independent deterministic random streams with serializable state.
@@ -70,8 +72,10 @@ An overview of the current engine's capabilities, grouped by area. Experimental 
 
 ## Multiplayer and networking
 
+- [Built-in game and server API](docs/STELLA_3D_REDE.pt-BR.md) with authoritative state, mutual TLS and opt-in NAT-PMP leases.
+
 - **Optional multiplayer toolkit:** authoritative TCP servers/clients, matchmaking by mode/region/rating, room management and reconnects.
-- **Synchronization:** host-authoritative 2D/3D physics state, snapshots, delta compression and adaptive interpolation/reconciliation. Remote connections require explicit configuration and mutual TLS; no hosted service or NAT traversal is provided.
+- **Synchronization:** host-authoritative 2D/3D physics state, snapshots, delta compression and adaptive interpolation/reconciliation. Remote connections require explicit configuration and mutual TLS. Hosting and relays remain external.
 
 [More: Self-hosting and physics synchronization](tools/networking/HOSTING.md)
 

@@ -1,5 +1,6 @@
 """Verify pointer capture, posed geometry and desktop hybrid material rendering."""
 import math
+import tempfile
 from pathlib import Path
 
 
@@ -82,6 +83,41 @@ def verify(be,call):
         be.setPBR(cube,metallic=1.,roughness=.2,orm=tex((0,255,255)))
         assert capture(cube)[0]!=plain
         print("HYBRID_MATERIALS_OK",after["textureSlots"])
+        # Adjacent imported ranges use different textures and UV indices.
+        be.setLighting(False)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name,rgb in (("left",(255,0,0)),("right",(0,255,0))):
+                be.saveImage(str(root/(name+".png")),1,1,bytes((*rgb,255)))
+            (root/"two.mtl").write_text("newmtl left\nKd 1 1 1\nmap_Kd left.png\nnewmtl right\nKd 1 1 1\nmap_Kd right.png\n")
+            (root/"two.obj").write_text("""mtllib two.mtl
+v -2 -1 0
+v 0 -1 0
+v 0 1 0
+v -2 1 0
+v 2 -1 0
+v 2 1 0
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+usemtl left
+f 1/1 2/2 3/3 4/4
+usemtl right
+f 2/1 5/2 6/3 3/4
+""")
+            obj = be.loadModel(str(root/"two.obj"),pos=(0,0,-3),transparent=False)
+            be.setRayTracing(True,mode="hybrid",backend="gpu",bounces=0)
+            obj.render()
+            w,h,rgba = be.captureFrame()
+            be.flip()
+            info = be.rayTracingInfo()
+            def pixel(x):
+                i = (h//2*w+x)*4
+                return tuple(rgba[i:i+3])
+            print("RAY_RANGES_OK",pixel(w//2-15),pixel(w//2+15))
+            assert not info["fallback"] and info["textureSlots"]==2
+            assert pixel(w//2-15)==(255,0,0) and pixel(w//2+15)==(0,255,0)
     finally:
         be.quit()
 

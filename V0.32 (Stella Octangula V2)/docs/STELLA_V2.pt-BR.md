@@ -4,6 +4,8 @@ Versão em desenvolvimento na branch `dev/v0.32`. [Módulos de desktop](../Compi
 
 [Prefabs, passo fixo, recarga de scripts, efeitos de câmera e exemplos](STELLA_GAMEPLAY.pt-BR.md)
 
+[Mouse 3D, materiais, RT animado e multiplayer em dois scripts](STELLA_3D_REDE.pt-BR.md)
+
 ## Vários scripts no mesmo jogo
 
 O `main.py` abre a janela e controla o loop. A cada `flip()`, a TRE chama os scripts ativos na ordem em que foram registrados. Todos os `update` terminam antes de começar o primeiro `render`. A física automática, os temporizadores e a leitura de entrada seguem o ritmo dos quadros reais.
