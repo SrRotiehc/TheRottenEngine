@@ -2,7 +2,7 @@ name: Stella Octangula V2 portable builds
 on:
   workflow_dispatch:
   push:
-    branches: [dev/v0.32]
+    branches: [main, dev/v0.32]
     paths:
       - '.github/workflows/stella-v2-portable.yml'
       - 'V0.32 (Stella Octangula V2)/tools/networking/tre_net.py'

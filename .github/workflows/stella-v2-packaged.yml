@@ -2,7 +2,7 @@ name: Stella Octangula V2 packaged games
 on:
   workflow_dispatch:
   push:
-    branches: [dev/v0.32]
+    branches: [main, dev/v0.32]
     paths:
       - 'V0.32 (Stella Octangula V2)/Compilations/**'
       - 'V0.32 (Stella Octangula V2)/tests/windows_gl.py'

@@ -1,10 +1,19 @@
 name: Stella Octangula V2 validation
 on:
   push:
-    branches: [dev/v0.32]
+    branches: [main, dev/v0.32]
     paths:
       - 'V0.32 (Stella Octangula V2)/**'
       - '!V0.32 (Stella Octangula V2)/**/*.md'
+      - 'API.md'
+      - 'V0.32 (Stella Octangula V2)/API.md'
+      - 'V0.32 (Stella Octangula V2)/REFERENCE.md'
+      - 'V0.32 (Stella Octangula V2)/docs/GETTING_STARTED.md'
+      - 'V0.32 (Stella Octangula V2)/docs/PRIMEIROS_PASSOS.pt-BR.md'
+      - 'V0.32 (Stella Octangula V2)/docs/GUIA.pt-BR.md'
+      - 'V0.32 (Stella Octangula V2)/docs/INPUT.md'
+      - 'V0.32 (Stella Octangula V2)/docs/REALTIME.md'
+      - 'V0.32 (Stella Octangula V2)/docs/STELLA_V2.pt-BR.md'
       - '!V0.32 (Stella Octangula V2)/Compilations/**'
       - '.github/workflows/stella-v2.yml'
   workflow_dispatch:

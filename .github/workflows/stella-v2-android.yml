@@ -2,9 +2,10 @@ name: Stella Octangula V2 Android compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [dev/v0.32]
+    branches: [main, dev/v0.32]
     paths:
       - 'V0.32 (Stella Octangula V2)/tools/android/**'
+      - '!V0.32 (Stella Octangula V2)/tools/android/**/*.md'
       - 'V0.32 (Stella Octangula V2)/tre.cpp'
       - 'V0.32 (Stella Octangula V2)/src/**'
       - 'V0.32 (Stella Octangula V2)/cmake/**'
