@@ -2,11 +2,11 @@
 
 [Getting started](README.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Frame timing](API.md#frame-and-coordinate-guide) · [Error codes](API.md#error-codes) · [Compatibility](tools/COMPATIBILITY.md)
 
-Find all **600 public functions and methods** below. Each name counts once across overloads. Search for a method name or choose the type of object you already have.
+Find all **614 public functions and methods** below. Each name counts once across overloads. Search for a method name or choose the type of object you already have.
 
 ## Objects
 
-[tre (237)](#tre) · [AppStorage (7)](#appstorage) · [AssetTask (2)](#assettask) · [Atlas (1)](#atlas) · [AudioInput (9)](#audioinput) · [Camera (35)](#camera) · [CameraInput (9)](#camerainput) · [Font (1)](#font) · [FrameRecorder (4)](#framerecorder) · [Hud (37)](#hud) · [HudGroup (3)](#hudgroup) · [InputMap (8)](#inputmap) · [Interface (6)](#interface) · [Joint (2)](#joint) · [LightProbes (2)](#lightprobes) · [LiquidSurface (7)](#liquidsurface) · [Mixer (4)](#mixer) · [Model (103)](#model) · [ModelGroup (20)](#modelgroup) · [NavMesh (3)](#navmesh) · [Particles (16)](#particles) · [Prefab (2)](#prefab) · [PrefabInstance (2)](#prefabinstance) · [Preload (4)](#preload) · [Project (2)](#project) · [Ragdoll (2)](#ragdoll) · [RandomStream (7)](#randomstream) · [RayScene (2)](#rayscene) · [RenderCamera (4)](#rendercamera) · [RenderTexture (5)](#rendertexture) · [ScriptGroup (8)](#scriptgroup) · [Sound (2)](#sound) · [SpriteAnimation (8)](#spriteanimation) · [SpriteSheet (3)](#spritesheet) · [StateMachine (3)](#statemachine) · [StaticInstances (2)](#staticinstances) · [SurfaceTransition (3)](#surfacetransition) · [Text (2)](#text) · [TextureSource (3)](#texturesource) · [Timer (1)](#timer) · [Translations (1)](#translations) · [Video (13)](#video) · [VirtualTexture (3)](#virtualtexture) · [WorldStream (2)](#worldstream)
+[tre (242)](#tre) · [AppStorage (7)](#appstorage) · [AssetTask (2)](#assettask) · [Atlas (1)](#atlas) · [AudioInput (9)](#audioinput) · [Camera (35)](#camera) · [CameraInput (9)](#camerainput) · [Font (1)](#font) · [FrameRecorder (4)](#framerecorder) · [GameClient (4)](#gameclient) · [GameServer (4)](#gameserver) · [Hud (37)](#hud) · [HudGroup (3)](#hudgroup) · [InputMap (8)](#inputmap) · [Interface (6)](#interface) · [Joint (2)](#joint) · [LightProbes (2)](#lightprobes) · [LiquidSurface (7)](#liquidsurface) · [Mixer (4)](#mixer) · [Model (103)](#model) · [ModelGroup (20)](#modelgroup) · [Mouse3D (1)](#mouse3d) · [NavMesh (3)](#navmesh) · [Particles (16)](#particles) · [Prefab (2)](#prefab) · [PrefabInstance (2)](#prefabinstance) · [Preload (4)](#preload) · [Project (2)](#project) · [Ragdoll (2)](#ragdoll) · [RandomStream (7)](#randomstream) · [RayScene (2)](#rayscene) · [RenderCamera (4)](#rendercamera) · [RenderTexture (5)](#rendertexture) · [ScriptGroup (8)](#scriptgroup) · [Sound (2)](#sound) · [SpriteAnimation (8)](#spriteanimation) · [SpriteSheet (3)](#spritesheet) · [StateMachine (3)](#statemachine) · [StaticInstances (2)](#staticinstances) · [SurfaceTransition (3)](#surfacetransition) · [Text (2)](#text) · [TextureSource (3)](#texturesource) · [Timer (1)](#timer) · [Translations (1)](#translations) · [Video (13)](#video) · [VirtualTexture (3)](#virtualtexture) · [WorldStream (2)](#worldstream)
 
 ## How to read the tables
 
@@ -44,6 +44,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-clamp"></a>`tre.clamp(value, minimum, maximum)` | `float` | Restrict a number to the inclusive bounds. |
 | <a name="tre-clearcache"></a>`tre.clearCache()` | `None` | Drop cached resources and counters. Live objects retain references. Clear after editing external dependencies of a mesh. |
 | <a name="tre-closewindow"></a>`tre.closeWindow(window)` | `None` | Closes the given window ID. Closing the selected window selects another open one. Closing the last window shuts down the engine. |
+| <a name="tre-connect"></a>`tre.connect(host='127.0.0.1', port=7777, *, tls=None, serverName=None)` | `GameClient` | Join a server by IP address. Remote access requires mutual TLS with a verified server name or IP. |
 | <a name="tre-controlleraxis"></a>`tre.controllerAxis(id, axis)` | `float` | Read normalized named SDL controller axis. Sticks range -1 to 1 and triggers 0 to 1. Use leftx, lefty, rightx, righty, lefttrigger or righttrigger. |
 | <a name="tre-controllerdown"></a>`tre.controllerDown(id, button)` | `bool` | Read a held SDL game controller button, such as a, b, x, y, start, leftshoulder or dpup. |
 | <a name="tre-controllerpressed"></a>`tre.controllerPressed(id, button)` | `bool` | Return the press edge collected during the latest flip, cleared on the next input poll. |
@@ -58,7 +59,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-createparticles"></a>`tre.createParticles(image='square', count=100, mode='2D', size=None, seed=1, layer=None, additive=False)` | `Particles` | Allocate a pool. Use a HUD shape or image for 2D, and a model, supported primitive or image for 3D. Additive applies to 3D. |
 | <a name="tre-createragdoll"></a>`tre.createRagdoll(model, nodes=None, *, radius=0.08, mass=1.0)` | `Ragdoll` | Create a scene-owned positional ragdoll from the chosen skeletal nodes. |
 | <a name="tre-createrandom"></a>`tre.createRandom(seed=0)` | `RandomStream` | Create an independent deterministic SplitMix64 game RNG; does not alter Python's random state. Not cryptographic. |
-| <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | `RayScene` | Snapshot up to 512 static models, 600,000 vertices and 200,000 triangles. Set opacity before capture. Optional mirror weights are in [0,1], one per model. Acceleration is built on first use. Move the camera freely and recreate the scene after modifying a model. Expires at quit(). |
+| <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | `RayScene` | Snapshot the current pose of up to 512 models, 600,000 vertices and 200,000 triangles. Set opacity before capture. Optional mirror weights are in [0,1], one per model. Acceleration is built on first use. Move the camera freely and recreate the scene after modifying a model. Expires at quit(). |
 | <a name="tre-createrendertarget"></a>`tre.createRenderTarget(width, height)` | `RenderTexture` | Create an independent persistent offscreen render view and completed reusable TextureSource. Requires an active TRE graphics context. |
 | <a name="tre-createsurfacetransition"></a>`tre.createSurfaceTransition(texture, pos=(0, 0), size=None, depth=2, *, smooth=None)` | `SurfaceTransition` | Create independent HUD and world plane sharing a texture source, with projection-aligned transforms. |
 | <a name="tre-createtexture"></a>`tre.createTexture(width, height, pixels, format='rgba8')` | `TextureSource` | Create GPU texture from exact top-down raw interleaved bytes: r8, rg8, rgb8, rgba8, rgba16 UNORM, rgba16f IEEE half, rgba32f IEEE single (little-endian). Optional BC1/BC3 pre-encoded 4x4 blocks. Verifies GL storage; no fallback/decoding. WebGL2 accepts the core sized eight-bit formats only, using successful exact sized upload rather than unsupported desktop storage introspection. |
@@ -109,6 +110,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-loadtexture"></a>`tre.loadTexture(path)` | `TextureSource` | Load or reuse a GPU texture handle. A loaded handle can be shared across models and HUDs. |
 | <a name="tre-loadvideo"></a>`tre.loadVideo(path, alpha=True, audio=True, sound='')` | `Video` | Opens a local video on its first frame. Set `alpha=False` to force opacity or `audio=False` for silence. With audio enabled, `sound` can replace the soundtrack with another file. |
 | <a name="tre-monitorcount"></a>`tre.monitorCount()` | `int` | Returns the number of displays reported by SDL. |
+| <a name="tre-mouse3d"></a>`tre.mouse3D(models=None, *, button=1, drag=False, distance=None, mask=4294967295)` | `Mouse3D` | Create a 3D mouse controller. Set drag=True to move the captured model in the initial camera plane. |
 | <a name="tre-mousebtdown"></a>`tre.mouseBTDown(button)` | `bool` | Returns whether the specified mouse button is held. |
 | <a name="tre-mousebtpressed"></a>`tre.mouseBTPressed(button)` | `bool` | Returns whether the specified mouse button was pressed during the latest event poll. |
 | <a name="tre-mousecap"></a>`tre.mouseCap()` | `bool` | Returns whether the mouse is in relative mode. |
@@ -117,6 +119,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-mousepos"></a>`tre.mousePos()` | `tuple[int, int]` | Returns accumulated relative mouse movement `(dx, dy)` for this frame. Works with the cursor free while the window receives motion events. |
 | <a name="tre-mouseposxy"></a>`tre.mousePosXY()` | `tuple[int, int]` | Returns absolute cursor coordinates in HUD pixels, accounting for internal resolution and letterboxing. Coordinates can fall outside the image. While center-locked, returns the center of the render image. |
 | <a name="tre-mousescroll"></a>`tre.mouseScroll()` | `tuple[int, int]` | Returns accumulated horizontal and vertical wheel motion as `(dx, dy)` for this frame. |
+| <a name="tre-mutualtls"></a>`tre.mutualTLS(cert, key, ca, *, server=False)` | `Any` | Load a trusted CA and a local certificate and private key. Set server=True only for the server identity. |
 | <a name="tre-muxmedia"></a>`tre.muxMedia(video, audio, destination, *, fit='video', overwrite=False, timeout=120)` | `str` | Combine first visual stream and first audio stream of explicitly supplied local files. Align starts, fit video duration by padding/trimming audio or fit="shortest", output MP4/MOV/MKV/WebM reencoded, optional local FFmpeg/FFprobe, atomic and no overwrite by default. |
 | <a name="tre-noise2d"></a>`tre.noise2D(x, y, seed=0)` | `float` | Deterministic smooth 2D value noise using a separate seed. |
 | <a name="tre-openappstorage"></a>`tre.openAppStorage(appId, kind='data', create=False, *, maxBytes=67108864, maxEntries=4096)` | `AppStorage` | Open existing or explicitly create a scoped AppStorage. Per-file operation limit 1–256 MiB, list entry limit 1–10,000. Not disk quota. |
@@ -130,6 +133,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-packproject"></a>`tre.packProject(source, destination, entry='main.py', *, overwrite=False)` | `str` | Pack regular files from a selected project directory into one deterministic .tre ZIP-based archive with versioned manifest and per-file SHA-256, atomic output; returns absolute path. Reject links, invalid paths, excessive sizes and name collisions. Android requires kernel/filesystem RENAME_NOREPLACE for no-overwrite output; explicit error on older kernels. Browser uses synchronous single-thread virtual FS publication; synchronize the save mount for durability. |
 | <a name="tre-pause"></a>`tre.pause(on=True)` | `None` | Pause physics, animation clocks, particles, timers and group rules. Input, drawing and real-time UI remain available. |
 | <a name="tre-pausesound"></a>`tre.pauseSound(sound)` | `None` | Pauses matching playbacks and keeps their positions. |
+| <a name="tre-pick3d"></a>`tre.pick3D(models=None, *, xy=None, distance=None, mask=4294967295)` | `(Model, distance, point) or None` | Pick the nearest posed triangle of the supplied models, or a physics collider by mask when models is omitted. Return (model, distance, world point) or None. |
 | <a name="tre-playsound"></a>`tre.playSound(sound, volume=1.0, loop=False, *, source=None, minDistance=1.0, maxDistance=50.0)` | `Playback` | Plays ordinary stereo with `source=None`. Supply a model or world XYZ point for camera-relative panning and linear attenuation from full level at `minDistance` to silence at `maxDistance`. The mixer has 64 slots including paused copies. |
 | <a name="tre-preload"></a>`tre.preload(source, *, perFrame=2, persistent=False)` | `Preload` | Load a directory, JSON manifest or list of assets with at most four pending workers. Process up to perFrame completions at each flip. |
 | <a name="tre-profilerreport"></a>`tre.profilerReport(path=None)` | `dict` | Copy frame history including window counters, GPU path, percentiles and cache statistics. Optionally save to JSON. |
@@ -139,7 +143,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-raycast"></a>`tre.raycast(origin, direction, distance, mask=4294967295)` | `(Model, distance, point) or None` | Return the nearest (model, distance, position) or None. Rays inside a primitive hit at zero. Mesh colliders return the nearest triangle surface in the ray direction. |
 | <a name="tre-raycast2d"></a>`tre.raycast2D(origin, direction, distance, mask=4294967295)` | `(Hud, distance, point) or None` | Find nearest HUD collider using exact circle/oriented-box intersection. Return (Hud,distance,point) or None, normalized direction and pixel coordinates; sensors included, layer query mask. |
 | <a name="tre-raycastbatch"></a>`tre.raycastBatch(rays, mask=4294967295)` | `list[hit or None]` | Up to 65,536 ordered ray specs (origin,direction,distance) or (origin,direction,distance,mask), validate whole input before querying. One world/BVH refresh, identical nearest-hit Model/distance/position or None per ray. Per-ray mask overrides default. |
-| <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=None, ambient=None, background=[0.0, 0.0, 0.0], shadows=None, backend='cpu')` | `(w, h, RGBA bytes)` | Inherit [scene lights](docs/REALTIME.md#shared-lighting) by default. Trace static untextured models with opacity, shadow transmission and reflections. Returns (width, height, top-down RGBA bytes). CPU supports 1/4/9/16 samples and 0–3 bounces. Desktop backends `gpu` (OpenGL), `vulkan`, `rtx` and `auto` use one sample and 0–2 bounces. See [limits and backend selection](docs/REALTIME.md). |
+| <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=None, ambient=None, background=[0.0, 0.0, 0.0], shadows=None, backend='cpu')` | `(w, h, RGBA bytes)` | Inherit [scene lights](docs/REALTIME.md#shared-lighting) by default. Trace untextured models at their current pose with opacity, shadow transmission and reflections. Returns (width, height, top-down RGBA bytes). CPU supports 1/4/9/16 samples and 0–3 bounces. Desktop backends `gpu` (OpenGL), `vulkan`, `rtx` and `auto` use one sample and 0–2 bounces. See [limits and backend selection](docs/REALTIME.md). |
 | <a name="tre-raytracinginfo"></a>`tre.rayTracingInfo()` | `dict` | Read the last backend, mode, size and fallback reason with zero-based model index. Includes geometryBuilds, refits, meshBuilds, materialUpdates, materialUploads, waitMs, readbackMs, uploadMs, transferBytes, dispatches and cacheHits. |
 | <a name="tre-rebaseorigin"></a>`tre.rebaseOrigin(offset)` | `None` | Subtract a shared offset from models, cameras, 3D particles and static batches. Shift application-owned coordinates separately. |
 | <a name="tre-recordvideo"></a>`tre.recordVideo(destination, fps=30, *, maxSeconds=30, maxFrames=1800, maxBytes=536870912, overwrite=False, timeout=120)` | `FrameRecorder` | Create a bounded silent MP4/WebM FrameRecorder using installed FFmpeg/FFprobe. Caller controls when frames are captured; not a desktop recorder. |
@@ -181,7 +185,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-setmousecap"></a>`tre.setMouseCap(on)` | `None` | Pass `True` for hidden relative mouse look or `False` for a free, visible cursor. Pass False to clear a center lock too; True retains an active center lock in this window. Unsupported changes to relative mode can raise `RuntimeError`. |
 | <a name="tre-setmousegrab"></a>`tre.setMouseGrab(on)` | `None` | Leaves relative mode and clears the center lock. Pass `True` to confine the visible pointer to the focused window or `False` to release it. |
 | <a name="tre-setmouselock"></a>`tre.setMouseLock(on, restore=None)` | `None` | True confines the cursor to the center of the selected window. On release, `restore=True` frees the cursor at its saved position before locking; `restore=False` frees it at the center. With None/omitted the previous grab and relative-mode behavior is preserved. Explicit position requires a focused window and OS support. Windows/X11 support native confinement with SDL 2.0.18+. Wayland and unsupported backends use focused relative capture with a fixed logical center. Combine with setMouseCap(True) for continuous look deltas. |
-| <a name="tre-setpbr"></a>`tre.setPBR(model, *, metallic=0.0, roughness=0.5, occlusion=1.0, enabled=True)` | `None` | Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1. |
+| <a name="tre-setpbr"></a>`tre.setPBR(model, *, metallic=0.0, roughness=0.5, occlusion=1.0, orm=None, enabled=True)` | `None` | Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1. |
 | <a name="tre-setphysicsauto"></a>`tre.setPhysicsAuto(on)` | `None` | Controls automatic physics updates during `tre.flip()`. Enabled by default. Disable it for manual stepping. |
 | <a name="tre-setphysicsauto2d"></a>`tre.setPhysicsAuto2D(on)` | `None` | Enables or disables the default automatic 2D step on `tre.flip()`. The 3D setting is independent. |
 | <a name="tre-setposteffects"></a>`tre.setPostEffects(*, hdr=False, exposure=1.0, taa=False, ssao=0.0, ssr=0.0, adaptive=True)` | `None` | Configure the selected desktop window's raster postprocessing and hybrid interpolation policy. |
@@ -211,6 +215,7 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="tre-spritesheet"></a>`tre.spriteSheet(image, columns, rows, margin=0, spacing=0)` | `SpriteSheet` | Create a sheet of uniform tiles from an image or loaded texture, with pixel margins and spacing. |
 | <a name="tre-start"></a>`tre.start(width=None, height=None, title='TheRottenEngine', resizable=False, mode='windowed', monitor=0, maximized=False, bordered=True, refresh=0)` | `None` | Creates the SDL window and OpenGL context. The default window is 1600 × 800. Loads `lighting.txt` from the working directory if present. See [Windows and displays](../API.md#windows-and-displays) for modes. |
 | <a name="tre-startoffscreen"></a>`tre.startOffscreen(width=1280, height=720, *, driver=None)` | `None` | Start a hidden SDL OpenGL context with mandatory FBO and no window presentation/swap. Linux driver="offscreen" explicitly selects SDL software/headless-capable driver; Windows default hidden native WGL context still requires usable driver/desktop. No keyboard/mouse capture or visible window operations. |
+| <a name="tre-startserver"></a>`tre.startServer(port=7777, *, host='127.0.0.1', state=None, onInput=None, onJoin=None, onLeave=None, onTick=None, tickRate=30, maxPlayers=8, tls=None, nat=False, gateway=None)` | `GameServer` | Start an authoritative desktop server without a window. Remote binds require mutual TLS. Enable nat for a temporary NAT-PMP lease. |
 | <a name="tre-statemachine"></a>`tre.stateMachine(model=None, *, fade=0.15)` | `StateMachine` | Create an independent gameplay or animation state machine. |
 | <a name="tre-stepphysics"></a>`tre.stepPhysics(dt)` | `None` | Adds 0 to 1 second to the simulation accumulator. This suppresses the automatic step at the next `flip()`. |
 | <a name="tre-stepphysics2d"></a>`tre.stepPhysics2D(dt)` | `None` | Advances the 2D world by 0 to 1 second using fixed 1/120-second ticks. The next `tre.flip()` skips its automatic 2D step. |
@@ -385,6 +390,28 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="framerecorder-cancel"></a>`frameRecorder.cancel()` | `None` | Discard recorded frames and clean temporary files; safe to call repeatedly. Context manager cancels unless finished. |
 | <a name="framerecorder-finish"></a>`frameRecorder.finish()` | `str` | Synchronously encode silent video at fixed FPS; publish atomically and clean temporary frames on success. Returns absolute destination path. |
 | <a name="framerecorder-framecount"></a>`frameRecorder.frameCount()` | `int` | Return recorded frame count. |
+
+## GameClient
+
+[Objects](#objects) · [Input names](docs/INPUT.md#key-names)
+
+| Call | Returns | Behavior |
+| --- | --- | --- |
+| <a name="gameclient-close"></a>`gameClient.close()` | `None` | Disconnect and stop the background transport. |
+| <a name="gameclient-poll"></a>`gameClient.poll()` | `list[dict]` | Drain client events and remember the latest authoritative state. |
+| <a name="gameclient-send"></a>`gameClient.send(payload)` | `int` | Queue a JSON input object without blocking and return its sequence number. |
+| <a name="gameclient-snapshot"></a>`gameClient.snapshot(*, smooth=True)` | `dict` | Read the latest world after poll, optionally interpolating remote positions. |
+
+## GameServer
+
+[Objects](#objects) · [Input names](docs/INPUT.md#key-names)
+
+| Call | Returns | Behavior |
+| --- | --- | --- |
+| <a name="gameserver-close"></a>`gameServer.close()` | `None` | Release the TCP mapping and stop the server and its peers. |
+| <a name="gameserver-poll"></a>`gameServer.poll()` | `list[dict]` | Drain player, callback and transport events without waiting. |
+| <a name="gameserver-snapshot"></a>`gameServer.snapshot()` | `dict` | Copy the latest authoritative world state. |
+| <a name="gameserver-status"></a>`gameServer.status()` | `dict` | Return players, tick, packet counters, external endpoint and NAT error if any. |
 
 ## Hud
 
@@ -647,6 +674,14 @@ Find all **600 public functions and methods** below. Each name counts once acros
 | <a name="modelgroup-rule"></a>`group.rule(*, move=[0.0, 0.0, 0.0], removeOn=None, local=False)` | `None` | Replaces the rule. Each `flip()` moves the group in units per second, then unloads only members overlapping `removeOn` before automatic physics. Keep the external target alive and give both sides bodies. `rule()` clears movement and both removal targets. In Hana, set movement before calling `removeOnCollision(otherGroup)`. |
 | <a name="modelgroup-spawn"></a>`group.spawn(pos)` | `Model` | Add an independent copy with group physics, layers and rules. Returns the model. |
 | <a name="modelgroup-unload"></a>`group.unload()` | `None` | Unloads every member, releases bodies and clears the rule. |
+
+## Mouse3D
+
+[Objects](#objects) · [Input names](docs/INPUT.md#key-names)
+
+| Call | Returns | Behavior |
+| --- | --- | --- |
+| <a name="mouse3d-update"></a>`mouse3D.update(*, xy=None, down=None, blocked=False)` | `dict` | Return hover, hit, enter, leave, press, drag, release and click. Capture persists until release. Block while interacting with the HUD. |
 
 ## NavMesh
 

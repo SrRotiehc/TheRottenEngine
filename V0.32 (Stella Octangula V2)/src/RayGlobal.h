@@ -19,8 +19,11 @@ struct ObjectKey {
     std::array<float,4> uv{};
     GLuint sampler=0;
     float cutoff=-1;
+    rayGpu::Maps::Surface surface{};
+    std::uint64_t normalTexture=0,ormTexture=0,mapping=0;
     bool operator==(const ObjectKey& o) const {
-        return cutoff==o.cutoff && texture==o.texture && uv==o.uv && sampler==o.sampler && mesh==o.mesh && material==o.material && pose.pos==o.pose.pos &&
+        return surface==o.surface && normalTexture==o.normalTexture && ormTexture==o.ormTexture &&
+            mapping==o.mapping && cutoff==o.cutoff && texture==o.texture && uv==o.uv && sampler==o.sampler && mesh==o.mesh && material==o.material && pose.pos==o.pose.pos &&
             pose.rot==o.pose.rot && pose.scale==o.pose.scale && color==o.color &&
             mirror==o.mirror && opacity==o.opacity && lit==o.lit &&
             casts==o.casts && receives==o.receives;
@@ -61,16 +64,32 @@ struct Global {
 inline Global current;
 inline void resetGlobal(){globalEnabled=false;current=Global{};}
 
-template<class Entry> GLuint diffuseMap(const Entry& q){
-    if(q.image)return q.image->id;
+template<class Entry> rayGpu::Maps::Surface raySurface(const Entry& q){
     const auto& m=q.model;
-    if(m.overrideDiffuse || m.material->batches.size()!=1)return 0;
-    return m.material->batches.front().texture;
+    return {m.surface[0],m.surface[1],m.surface[2],m.emission,m.specular,m.shininess,0,0};
+}
+// Bits are carried as small, exactly representable integers in the old
+// lighting flag. Preserve the eight-texel triangle stride on both backends.
+template<class Entry,class Batch> int raySlots(const Entry& q,const Batch& b){
+    auto& maps=current.maps;
+    const auto& m=q.model;
+    GLuint diffuse=q.image?q.image->id:(m.overrideDiffuse?0:b.texture);
+    GLuint normal=q.normalImage?q.normalImage->id:(m.overrideNormal?0:b.normalMap);
+    GLuint orm=q.ormImage?q.ormImage->id:0;
+    if(m.cutoff>=0 && !diffuse)return -1;
+    if(diffuse && m.transparent && m.cutoff<0 && m.opacity>=1)return -1;
+    int a=diffuse?maps.slot(diffuse,q.sampler,m.cutoff):0;
+    int n=normal?maps.slot(normal,q.sampler,-1):0;
+    int o=orm?maps.slot(orm,q.sampler,-1):0;
+    bool extra=m.surface[0]>=0 || m.emission!=0 || m.specular>=0 || m.shininess>=0;
+    int material=extra?maps.material(raySurface(q)):0;
+    if((diffuse && !a)||(normal && !n)||(orm && !o)||(extra && !material))return -2;
+    return a+5*(n+5*(o+5*material));
 }
 inline const char* unsupported(){
     auto& g=current;
     g.fallbackIndex=-1;
-    g.maps.used=0;g.maps.ranges.clear();
+    g.maps.used=g.maps.materialCount=0;g.maps.ranges.clear();
     if(g_wireframe)return "wireframe";
     if(scene.size()>rt::maxModels)return "model limit";
     std::size_t vertices=0,triangles=0;
@@ -79,18 +98,14 @@ inline const char* unsupported(){
         ++g.fallbackIndex;
         if(q.stream || m.skin)return "instance stream or skin";
         if(m.distanceLimit<0)return "shadow-only distance range";
-        if(m.normalOverride)return "normal map";
-        const GLuint diffuse=diffuseMap(q);
-        if(diffuse || q.image || m.source()){
-            if(g.cfg.mode!="hybrid")return "texture or normal map";
-            if(g.cfg.backend!="gpu" && g.cfg.backend!="auto")return "textured RT requires OpenGL";
-            if(!diffuse || (m.transparent && m.cutoff<0) || m.opacity<1)return "non-opaque diffuse map";
-            if(!g.maps.slot(diffuse,q.sampler,m.cutoff))return "diffuse map limit";
+        if(m.additive || (m.blend && m.opacity>=1) || m.facingMode || m.lods)return "raster material or LOD";
+        for(const auto& b:m.material->batches){
+            int slots=raySlots(q,b);
+            if(slots==-1)return "unsupported diffuse alpha mode";
+            if(slots==-2)return "texture or surface limit";
+            if(slots && g.cfg.mode!="hybrid")return "material needs hybrid mode";
+            if(slots && g.cfg.backend!="gpu" && g.cfg.backend!="auto")return "hybrid material requires OpenGL";
         }
-        if(m.additive || (m.blend && m.opacity>=1) || (m.cutoff>=0 && !diffuse) || m.emission!=0 ||
-           m.specular>=0 || m.shininess>=0 || m.facingMode || m.lods)return "raster material or LOD";
-        for(const auto& b:m.material->batches)
-            if((!m.overrideDiffuse && b.texture && !diffuse) || (!m.overrideNormal && b.normalMap))return "material map";
         vertices+=m.mesh->vertexCount;
         triangles+=m.mesh->indexCount/3;
         if(vertices>rt::maxVertices || triangles>rt::maxTriangles)return "geometry limit";
@@ -122,7 +137,10 @@ inline void syncGeometry(const phys::Vec& eye){
                       m.reflectivity<0?g.cfg.mirror:m.reflectivity,m.opacity,m.lit,m.castShadow,m.receiveShadow};
         auto& old=g.objects[i];
         key.texture=q.image?q.image->revision:0;
-        const GLuint diffuse=diffuseMap(q);
+        key.surface=raySurface(q);
+        key.mapping=m.mapRevision;
+        key.normalTexture=q.normalImage?q.normalImage->revision:0;
+        key.ormTexture=q.ormImage?q.ormImage->revision:0;
         key.cutoff=m.cutoff;key.uv=m.uv;key.sampler=q.sampler;
         shifted|=key.mesh!=old.mesh;
         topology|=shifted;
@@ -134,7 +152,11 @@ inline void syncGeometry(const phys::Vec& eye){
             dirty=true;
             auto copy=m;
             copy.color=color;
-            if(diffuse){copy.overrideDiffuse=true;copy.cutoff=-1;}
+            // Map and BRDF attributes are evaluated per hit in the GL shader.
+            copy.overrideDiffuse=copy.overrideNormal=true;
+            copy.normalOverride.reset();
+            copy.cutoff=copy.specular=copy.shininess=-1;
+            copy.emission=0;
             appendModel(copy,g.anchor,key.mirror,g.triangles,vertices,faces,nullptr,!moved);
             if(moved)++g.updates;else ++g.materialChanges;
             g.objects[i]=key;
@@ -152,7 +174,13 @@ inline void syncGeometry(const phys::Vec& eye){
                 instance.transform[a][3]=float(m.pos[a]-g.anchor[a]);
             }
         }
-        if(diffuse)g.maps.ranges.push_back({first,faces,g.maps.slot(diffuse,q.sampler,m.cutoff),m.uv,&instance});
+        for(const auto& b:m.material->batches){
+            int slots=raySlots(q,b);
+            if(!slots)continue;
+            auto begin=first+b.first/3;
+            auto end=m.material->batches.size()==1?faces:begin+b.count/3;
+            g.maps.ranges.push_back({begin,end,slots,m.uv,&instance});
+        }
     }
     if(dirty){
         if(topology)g.plan.topology=++nextRevision;
@@ -194,7 +222,7 @@ inline bool drawGlobal(){
         ++g.hits;
     }else{
         g.image.reset();
-        rayGpu::render(g.triangles,camera,s,&g.image,g.revision,g.maps.used?"gpu":g.cfg.backend,g.backend,g.device,&g.plan,&g.maps);
+        rayGpu::render(g.triangles,camera,s,&g.image,g.revision,(g.maps.used || g.maps.materialCount)?"gpu":g.cfg.backend,g.backend,g.device,&g.plan,&g.maps);
         g.camera=camera;
         g.settings=s;
         ++g.dispatches;
@@ -253,6 +281,8 @@ inline void bindGlobal(py::module_& m){
         info["fallback"]=g.fallback;
         info["width"]=g.image && g.fallback.empty()?g.settings.width:0;
         info["height"]=g.image && g.fallback.empty()?g.settings.height:0;
+        info["textureSlots"]=g.maps.used;
+        info["surfaceSlots"]=g.maps.materialCount;
         info["mode"]=g.cfg.mode;
         info["fallbackIndex"]=g.fallbackIndex;
         info["materialUpdates"]=g.materialChanges;

@@ -75,7 +75,16 @@ struct Maps {
     };
     std::vector<Range> ranges;
     std::array<GLuint,4> textures{},samplers{};
-    int used=0;
+    // Two vec4s for each distinct set of optional surface parameters.
+    using Surface=std::array<float,8>;
+    std::array<Surface,32> materials{};
+    int used=0,materialCount=0;
+    int material(const Surface& params){
+        for(int i=0;i<materialCount;++i)if(materials[i]==params)return i+1;
+        if(materialCount==int(materials.size()))return 0;
+        materials[materialCount]=params;
+        return ++materialCount;
+    }
     std::array<float,4> cutoffs{};
     int slot(GLuint id,GLuint sampler,float cutoff){
         for(int i=0;i<used;++i)if(textures[i]==id && samplers[i]==sampler && cutoffs[i]==cutoff)return i+1;
@@ -288,7 +297,7 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
             for(size_t j=range.begin;j<range.end;++j){
                 auto* dst=rows.data()+cache.inverse[j]*8;
                 for(int k=0;k<3;++k){
-                    auto idx=range.instance->indices[(j-range.begin)*3+k];
+                    auto idx=range.instance->indices[(j-range.instance->first)*3+k];
                     const float* v=range.instance->vertices+idx*5;
                     dst[k][3]=range.uv[0]+v[3]*range.uv[2];
                     dst[k+3][3]=range.uv[1]+(1-v[4])*range.uv[3];
@@ -335,6 +344,8 @@ inline std::vector<std::uint8_t> render(const std::vector<rt::Triangle>& triangl
     }
     gl.ActiveTexture(GL_TEXTURE0);
     if(maps && maps->used)gl.Uniform4fv(location("alphaCuts"),1,maps->cutoffs.data());
+    if(maps && maps->materialCount)
+        gl.Uniform4fv(location("surfaces[0]"),2*maps->materialCount,maps->materials[0].data());
     ui("textureOutput",texture!=nullptr);
     ui("endNode",cache.endNode);ui("triangles",0);ui("count",int(triangles.size()));ui("shadows",s.shadows);ui("bounces",s.bounces);
     gl.Uniform2f(location("imageSize"),float(s.width),float(s.height));

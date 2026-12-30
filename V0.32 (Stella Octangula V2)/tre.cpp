@@ -429,7 +429,7 @@ struct Model_set : phys::Transform {
     std::uint64_t motionId=0;
     bool overrideDiffuse=false,overrideNormal=false;
     std::uint64_t mapRevision=0;
-    std::shared_ptr<Canvas> diffuseOverride,normalOverride;
+    std::shared_ptr<Canvas> diffuseOverride,normalOverride,orm;
     const std::shared_ptr<Canvas>& source() const {
         return overrideDiffuse?diffuseOverride:material->source;
     }
@@ -808,7 +808,7 @@ bool uploadMesh(Mesh& mesh,const float* vertexData,size_t vertexFloats,const uin
 
 struct Pipeline{
     GLuint program=0;
-    GLint previous=-1,temporal=-1,surface=-1,irradiance=-1,jitter=-1;
+    GLint previous=-1,temporal=-1,surface=-1,irradiance=-1,jitter=-1,useORM=-1;
     GLint uDepthRange=-1, uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
     GLint uLightTiles=-1,uTileScale=-1,uEmission=-1,uLightCount=-1,uLightPositions=-1,uLightPowers=-1,uLightAxes=-1;
@@ -880,6 +880,7 @@ struct Pipeline{
         uStatic=gl.GetUniformLocation(program,"uStatic");
         uUVBase=gl.GetUniformLocation(program,"uUVBase");
         uUVScale=gl.GetUniformLocation(program,"uUVScale");
+        useORM=gl.GetUniformLocation(program,"uUseORM");
         previous=gl.GetUniformLocation(program,"uPrevious");
         temporal=gl.GetUniformLocation(program,"uTemporal");
         surface=gl.GetUniformLocation(program,"uSurface");
@@ -894,6 +895,7 @@ struct Pipeline{
 
         gl.UseProgram(program);
         gl.Uniform1i(uTex,0);
+        if(useORM>=0)gl.Uniform1i(gl.GetUniformLocation(program,"uORM"),6);
         gl.Uniform1i(gl.GetUniformLocation(program,"uNormals"),1);
         gl.Uniform1i(gl.GetUniformLocation(program,"uDepth"),2);
         gl.Uniform1i(gl.GetUniformLocation(program,"uFlux"),3);
@@ -1387,7 +1389,7 @@ struct Submission {
     blue::ShadowRegion coverage;
     std::shared_ptr<LiveFrame> image;
     std::shared_ptr<metrics::Stream> stream;
-    std::shared_ptr<LiveFrame> normalImage;
+    std::shared_ptr<LiveFrame> normalImage,ormImage;
     // Only nearest sampling keeps a binary mask binary. Use the sampler
     // captured on submission, even if the game switches smoothing later.
     bool cutout() const {
@@ -1528,6 +1530,9 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
     auto& m=item.model;
     bool lightPass=pass==1 || pass==3;
     gl.Uniform1i(p.uPass,pass);
+#if !defined(TRE_GLES_BACKEND) && !defined(TRE_WEB_EXPERIMENT)
+    gl.Uniform1i(p.useORM,item.ormImage && !lightPass?1:0);
+    if(item.ormImage && !lightPass)bindTexture(6,item.ormImage->id);
     int motion=0;
     auto& temporal=stella::options;
     if(!lightPass && stella::advanced() && sceneTarget.motion && !m.transparent && effects::frame.stage!=effects::Frame::Capturing){
@@ -1552,6 +1557,7 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
     }else gl.Uniform2f(p.jitter,0,0);
     gl.Uniform3f(p.surface,m.surface[0],m.surface[1],m.surface[2]);
     gl.Uniform3f(p.irradiance,m.irradiance[0],m.irradiance[1],m.irradiance[2]);
+#endif
     gl.Uniform1i(p.uSkinned,m.skin?1:0);
     if (m.skin) {
         gl.ActiveTexture(GL_TEXTURE5);
@@ -1638,7 +1644,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
             while (i<scene.size() && instanceData.size()<batchLimit) {
                 const auto& next=scene[i];
                 if (selected(next)) {
-                    if (next.stream || next.model.occlusion || next.image!=first.image || next.normalImage!=first.normalImage || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
+                    if (next.stream || next.model.occlusion || next.image!=first.image || next.normalImage!=first.normalImage || next.ormImage!=first.ormImage || next.sampler!=first.sampler || !compatible(m,next.model,light)) break;
                     if (instanceData.empty()) queueInstance(first,light);
                     queueInstance(next,light);
                 }
@@ -1886,10 +1892,11 @@ struct DrawBasis {
         const auto& src=m.source();
         if(src)src->check();
         if(m.normalOverride)m.normalOverride->check();
+        if(m.orm)m.orm->check();
         auto normalImage=m.normalOverride?m.normalOverride->image:nullptr;
         auto image=src?src->image:nullptr;
-        const GLuint sampler=!image && !normalImage && m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
-        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image,stream,normalImage});
+        const GLuint sampler=!image && !normalImage && !m.orm && m.material->textures.empty()?0:imageSamplers.select(m.smooth,m.material->tiles);
+        scene.push_back({m,shade,model,normal,camera,light,visible,caster,sampler,region,image,stream,normalImage,m.orm?m.orm->image:nullptr});
         auto& snapshot=scene.back().model;
         if(src)snapshot.uv=composeUV(m.uv,src->rect);
         if(rayImage::active()){
@@ -2442,8 +2449,12 @@ public:
         return true;
     }
     void syncPose() {
-        if (!player || !player->upload) return;
-        if (prepareSkin()) return;
+        if (!player) return;
+        // A GPU palette has no deformed vertices in the bind mesh. Materialize
+        // the same pose once, even when RT was enabled while animation paused.
+        const bool rays=rayImage::active();
+        if (!player->upload && !(rays && data.skin)) return;
+        if (!rays && prepareSkin()) return;
         if (data.skin) {
             data.skin.reset();
             binding.reset();
@@ -2468,6 +2479,12 @@ public:
             stream(mesh->normals,pose.normals);
             gl.BindBuffer(GL_ARRAY_BUFFER,0);
             if (glGetError()!=GL_NO_ERROR) throw std::runtime_error("Could not update pose");
+        }
+        if(rays){
+            auto cache=std::make_shared<blue::MeshData>(pose);
+            cache->indices=player->source().indices;
+            mesh->raySource=std::move(cache);
+            mesh->rayRevision=mesh->revision;
         }
         player->topology=player->upload=false;
     }
@@ -4018,8 +4035,18 @@ NB_MODULE(tre,m){
             throw py::value_error("CCD needs a solid dynamic box, circle or sphere");
         b.continuous=on;
     };
-    m.def("_surface",[](Model& m,std::array<float,3> values){m.data.surface=values;});
-    m.def("_irradiance",[](Model& m,std::array<float,3> values){m.data.irradiance=values;});
+    m.def("_clipDepth",[](){return std::array<double,2>{Camera::nearPlane,g_camera.renderDepth};});
+    m.def("_pickMesh",rayImage::pickMesh);
+    m.def("_surface",[](Model& m,std::array<float,3> values,py::handle orm){
+        requireGL();
+        windows::checkStella();
+        auto source=orm.is_none()?std::shared_ptr<Canvas>{}:textureSource(orm,true);
+        if(source && source->rect!=std::array<float,4>{0,0,1,1})
+            throw py::value_error("Use a complete ORM texture, not an atlas region");
+        m.data.orm=std::move(source);
+        m.data.surface=values;
+    },py::arg("model"),py::arg("values"),py::arg("orm").none());
+    m.def("_irradiance",[](Model& m,std::array<float,3> values){requireGL();windows::checkStella();m.data.irradiance=values;});
     m.def("_renderThreads",[](int n){
         if(n!=1 && n!=2)throw py::value_error("Use 1 or 2 render preparation threads");
 #if defined(TRE_WEB_EXPERIMENT) || defined(__ANDROID__)
@@ -5019,5 +5046,8 @@ NB_MODULE(tre,m){
           py::arg("pivot")=py::none(),
           py::arg("smooth")=py::none(),
           "Load a HUD image or shape. Rotation is in degrees around the center or a normalized pivot.");
+#ifdef TRE_EMBED_NET
+    m.attr("_netBytes")=py::bytes(reinterpret_cast<const char*>(treNetSource),sizeof(treNetSource)-1);
+#endif
     py::module_::import_("builtins").attr("exec")(reinterpret_cast<const char*>(hanaSource),m.attr("__dict__"));
 }

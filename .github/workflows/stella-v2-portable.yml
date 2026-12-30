@@ -5,6 +5,8 @@ on:
     branches: [dev/v0.32]
     paths:
       - '.github/workflows/stella-v2-portable.yml'
+      - 'V0.32 (Stella Octangula V2)/tools/networking/tre_net.py'
+      - 'V0.32 (Stella Octangula V2)/CMakeLists.txt'
       - 'V0.32 (Stella Octangula V2)/tools/manylinux.sh'
       - 'V0.32 (Stella Octangula V2)/cmake/**'
       - 'V0.32 (Stella Octangula V2)/tools/build_wheel.py'

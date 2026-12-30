@@ -1,6 +1,6 @@
 # TheRottenEngine V0.32 · Stella Octangula V2 API
 
-[Complete reference · 600 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
+[Complete reference · 614 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
 
 TRE preserves the 241 [base entries](../API.md). This page covers the other 306 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
 
@@ -280,7 +280,7 @@ Wind is a linear drag simulation, not a fluid solver. Wind alone does nothing wh
 | <a name="tre-createrendertarget"></a>`tre.createRenderTarget(width, height)` | Create an independent persistent offscreen render view and completed reusable TextureSource. Requires an active TRE graphics context. |
 | <a name="rendertexture-capture"></a>`RenderTexture.capture(draw, background=(0,0,0), transparent=False)` | Synchronously render a callback into the target with its own persistent camera/effects. Switches be.camera to the target during the callback; restores main view afterwards. Does not flip or advance simulation. Sampling the same target uses previous completed image; nested capture/window operations are rejected. Transparent=True returns straight-alpha HUD-only output; 3D and camera effects are rejected in this mode. |
 | <a name="rendertexture-resize"></a>`RenderTexture.resize(width, height)` | Reallocate target outside capture; clears completed texture. Inherited size/unload work as on other texture sources. |
-| <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="cpu")` | Inherit [scene lights](docs/REALTIME.md#shared-lighting) by default. Trace static untextured models with opacity, shadow transmission and reflections. Returns (width, height, top-down RGBA bytes). CPU supports 1/4/9/16 samples and 0–3 bounces. Desktop backends `gpu` (OpenGL), `vulkan`, `rtx` and `auto` use one sample and 0–2 bounces. See [limits and backend selection](docs/REALTIME.md). |
+| <a name="tre-raytraceimage"></a>`tre.raytraceImage(models, width, height, *, samples=1, bounces=1, reflectivities=None, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="cpu")` | Inherit [scene lights](docs/REALTIME.md#shared-lighting) by default. Trace untextured models at their current pose with opacity, shadow transmission and reflections. Returns (width, height, top-down RGBA bytes). CPU supports 1/4/9/16 samples and 0–3 bounces. Desktop backends `gpu` (OpenGL), `vulkan`, `rtx` and `auto` use one sample and 0–2 bounces. See [limits and backend selection](docs/REALTIME.md). |
 | <a name="tre-createimage"></a>`tre.createImage(width, height, rgba)` | Create a reusable TextureSource from exact top-down RGBA bytes. Requires an active graphics context. |
 | <a name="tre-setupscaling"></a>`tre.setUpscaling(mode='bilinear', sharpness=0.25, *, history=0.625, cut=False)` | Choose bilinear (default), nearest, fast, adaptive or temporal per window. Temporal reprojects the last reconstructed frame only when enlarging. Sharpness and history are in [0,1]. Use cut=True on scene changes. |
 | <a name="tre-upscaletexture"></a>`tre.upscaleTexture(source, width, height, mode='adaptive', sharpness=0.25, *, previous=None, history=0.625)` | Enlarge a full RGBA8 texture on the GPU. Temporal accepts the previous real texture at the same input size. Omitting it uses adaptive spatial reconstruction. No hidden texture history. |
@@ -434,7 +434,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-setraytracing"></a>`tre.setRayTracing(enabled=True, *, backend='auto', width=None, height=None, bounces=1, reflectivity=0.2, mode='strict', transfer='direct')` | Enable [global RT](docs/HANA_V2.pt-BR.md) before drawing. Strict uses the original eligibility rules. Hybrid enables up to four diffuse sampler combinations with optional cutouts on desktop GL. Vulkan offers direct or experimental pbo transfer. |
 | <a name="tre-raytracinginfo"></a>`tre.rayTracingInfo()` | Read the last backend, mode, size and fallback reason with zero-based model index. Includes geometryBuilds, refits, meshBuilds, materialUpdates, materialUploads, waitMs, readbackMs, uploadMs, transferBytes, dispatches and cacheHits. |
 | <a name="tre-setraytracingthreads"></a>`tre.setRayTracingThreads(count=0)` | Use 1–32 CPU workers, including the calling thread. Zero selects up to 16 using the available hardware. Starts with one. Tiny frames limit parallelism and the web build uses one worker. |
-| <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | Snapshot up to 512 static models, 600,000 vertices and 200,000 triangles. Set opacity before capture. Optional mirror weights are in [0,1], one per model. Acceleration is built on first use. Move the camera freely and recreate the scene after modifying a model. Expires at quit(). |
+| <a name="tre-createrayscene"></a>`tre.createRayScene(models, reflectivities=None)` | Snapshot the current pose of up to 512 models, 600,000 vertices and 200,000 triangles. Set opacity before capture. Optional mirror weights are in [0,1], one per model. Acceleration is built on first use. Move the camera freely and recreate the scene after modifying a model. Expires at quit(). |
 | <a name="rayscene-render"></a>`RayScene.render(width, height, *, samples=1, bounces=1, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="cpu")` | Return (width, height, RGBA bytes) from the current camera. Use the current [scene lights](docs/REALTIME.md#shared-lighting) and the same backends as `raytraceImage`. Read `scene.backend` and `scene.device` after rendering. |
 | <a name="rayscene-rendertexture"></a>`RayScene.renderTexture(width=None, height=None, *, bounces=1, lightDirection=None, ambient=None, background=(0,0,0), shadows=None, backend="auto", present=False)` | Return a live TextureSource. Omit `lightDirection` to follow the [scene sun and object lights](docs/REALTIME.md#shared-lighting). Both dimensions default to the current `tre.resolution()` each frame. Supply one to preserve the view aspect or both for a fixed grid. `present=True` also fills the active view with corrected projection before overlays and `flip()`. `auto` tries Vulkan hardware then OpenGL. `rtx` requires an NVIDIA RTX adapter. `gpu` keeps the output in GL. Vulkan stages through mapped memory before upload. See [real-time rendering](docs/REALTIME.md). |
 | <a name="tre-setdynamicresolution"></a>`tre.setDynamicResolution(on, targetFPS=60, minScale=.5, maxScale=1.0)` | Adjust internal dimensions every 24 valid timing samples. Range 0.1–1.0 of the drawable dimensions. Smooths the larger of GPU time and host render time, excluding the final buffer swap and FPS cap. Disable to restore the previous resolution when no presentation option still needs a target. A successful manual setResolution call disables dynamic adjustment for that window, including when enabled by a compatibility profile. |
@@ -501,6 +501,14 @@ Set display and lighting controls before submitting a frame. Display settings be
 
 | Call | Behavior |
 | --- | --- |
+| <a name="gameclient-close"></a>`gameClient.close()` | Disconnect and stop the background transport. |
+| <a name="gameclient-poll"></a>`gameClient.poll()` | Drain client events and remember the latest authoritative state. |
+| <a name="gameclient-send"></a>`gameClient.send(payload)` | Queue a JSON input object without blocking and return its sequence number. |
+| <a name="gameclient-snapshot"></a>`gameClient.snapshot(*, smooth=True)` | Read the latest world after poll, optionally interpolating remote positions. |
+| <a name="gameserver-close"></a>`gameServer.close()` | Release the TCP mapping and stop the server and its peers. |
+| <a name="gameserver-poll"></a>`gameServer.poll()` | Drain player, callback and transport events without waiting. |
+| <a name="gameserver-snapshot"></a>`gameServer.snapshot()` | Copy the latest authoritative world state. |
+| <a name="gameserver-status"></a>`gameServer.status()` | Return players, tick, packet counters, external endpoint and NAT error if any. |
 | <a name="interface-begin"></a>`interface.begin(*, pointer=None, pressed=None, down=None, text=None)` | Read input once before declaring this frame's controls. Optional overrides support replays. |
 | <a name="interface-button"></a>`interface.button(label, rect, *, id=None)` | Draw a button and return True on activation. |
 | <a name="interface-close"></a>`interface.close()` | End text input and release UI resources. |
@@ -515,6 +523,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="mixer-play"></a>`mixer.play(bus, sound, volume=1.0, loop=False, **options)` | Play a sound on a bus. Spatial options are forwarded to playSound(). |
 | <a name="mixer-stop"></a>`mixer.stop(bus)` | Stop all active voices on one bus. |
 | <a name="mixer-volume"></a>`mixer.volume(bus, value=None)` | Get or change a channel gain between zero and one, including paused sounds. |
+| <a name="mouse3d-update"></a>`mouse3D.update(*, xy=None, down=None, blocked=False)` | Return hover, hit, enter, leave, press, drag, release and click. Capture persists until release. Block while interacting with the HUD. |
 | <a name="navmesh-block"></a>`navMesh.block(face, blocked=True)` | Close or reopen a numbered walkable triangle for future routes. |
 | <a name="navmesh-locate"></a>`navMesh.locate(point)` | Return the nearest face index under or above an XZ position, or None outside. |
 | <a name="navmesh-path"></a>`navMesh.path(start, end)` | Find connected face portals in 3D. Empty means off mesh, closed or unreachable. |
@@ -532,6 +541,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="translations-select"></a>`translations.select(language)` | Select a catalog for subsequent lookups. |
 | <a name="tre-audiomixer"></a>`tre.audioMixer(*, persistent=False)` | Create a mixer scoped to this scene or the whole game. |
 | <a name="tre-bakeprobes"></a>`tre.bakeProbes(points, *, rays=32, distance=32.0, sky=(0.16, 0.19, 0.25), bounce=0.5, mask=4294967295)` | Bake sky visibility and one diffuse color bounce against CPU physics geometry. |
+| <a name="tre-connect"></a>`tre.connect(host='127.0.0.1', port=7777, *, tls=None, serverName=None)` | Join a server by IP address. Remote access requires mutual TLS with a verified server name or IP. |
 | <a name="tre-createjoint"></a>`tre.createJoint(a, b, kind='distance', *, length=None, stiffness=80.0, damping=8.0, axis=(0, 1, 0), auto=True)` | Make a distance, rope, damped spring or planar hinge constraint between two models. |
 | <a name="tre-createnavmesh"></a>`tre.createNavMesh(vertices, triangles=None, *, maxSlope=50.0)` | Build a walkable graph from world-space triangles or a frozen snapshot of a model. |
 | <a name="tre-createragdoll"></a>`tre.createRagdoll(model, nodes=None, *, radius=0.08, mass=1.0)` | Create a scene-owned positional ragdoll from the chosen skeletal nodes. |
@@ -539,12 +549,16 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-debugdraw"></a>`tre.debugDraw(*models, rays=(), vectors=(), contacts=(), bounds=())` | Draw projected 3D collider bounds, ray segments, vectors, contact points and world AABBs. |
 | <a name="tre-findpath"></a>`tre.findPath(grid, start, end, *, diagonal=False, limit=100000)` | A* on rectangular rows. Coordinates are (x,y), truthy cells block passage. |
 | <a name="tre-loadprefab"></a>`tre.loadPrefab(source)` | Load a trusted dictionary, JSON file or project archive containing prefab.json. |
+| <a name="tre-mouse3d"></a>`tre.mouse3D(models=None, *, button=1, drag=False, distance=None, mask=4294967295)` | Create a 3D mouse controller. Set drag=True to move the captured model in the initial camera plane. |
+| <a name="tre-mutualtls"></a>`tre.mutualTLS(cert, key, ca, *, server=False)` | Load a trusted CA and a local certificate and private key. Set server=True only for the server identity. |
+| <a name="tre-pick3d"></a>`tre.pick3D(models=None, *, xy=None, distance=None, mask=4294967295)` | Pick the nearest posed triangle of the supplied models, or a physics collider by mask when models is omitted. Return (model, distance, world point) or None. |
 | <a name="tre-restart"></a>`tre.restart()` | Restart a standalone desktop Python game with its original arguments or restart the Android activity. |
 | <a name="tre-setccd"></a>`tre.setCCD(body, enabled=True)` | Sweep a dynamic sphere, circle or box against static boxes and balls during each physics step. |
-| <a name="tre-setpbr"></a>`tre.setPBR(model, *, metallic=0.0, roughness=0.5, occlusion=1.0, enabled=True)` | Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1. |
+| <a name="tre-setpbr"></a>`tre.setPBR(model, *, metallic=0.0, roughness=0.5, occlusion=1.0, orm=None, enabled=True)` | Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1. |
 | <a name="tre-setposteffects"></a>`tre.setPostEffects(*, hdr=False, exposure=1.0, taa=False, ssao=0.0, ssr=0.0, adaptive=True)` | Configure the selected desktop window's raster postprocessing and hybrid interpolation policy. |
 | <a name="tre-setrenderthreads"></a>`tre.setRenderThreads(count=1)` | Use one or two CPU threads to prepare long opaque material-sorted draw runs on desktop. |
 | <a name="tre-solveik"></a>`tre.solveIK(model, chain, target, *, iterations=12, tolerance=0.001)` | Solve a parent-to-child chain in model space with FABRIK and apply node translations. |
+| <a name="tre-startserver"></a>`tre.startServer(port=7777, *, host='127.0.0.1', state=None, onInput=None, onJoin=None, onLeave=None, onTick=None, tickRate=30, maxPlayers=8, tls=None, nat=False, gateway=None)` | Start an authoritative desktop server without a window. Remote binds require mutual TLS. Enable nat for a temporary NAT-PMP lease. |
 | <a name="tre-statemachine"></a>`tre.stateMachine(model=None, *, fade=0.15)` | Create an independent gameplay or animation state machine. |
 | <a name="tre-streamworld"></a>`tre.streamWorld(loader, *, size=64, radius=2, budget=2, unload=None)` | Create an XZ chunk stream from a loader(x,z) returning a disposable object. |
 | <a name="tre-translations"></a>`tre.translations(catalog, language=None, *, fallback=None)` | Load a language dictionary or JSON file. Call the result with a key. |
@@ -599,6 +613,14 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [FrameRecorder.cancel](#framerecorder-cancel)
 - [FrameRecorder.finish](#framerecorder-finish)
 - [FrameRecorder.frameCount](#framerecorder-framecount)
+- [GameClient.close](#gameclient-close)
+- [GameClient.poll](#gameclient-poll)
+- [GameClient.send](#gameclient-send)
+- [GameClient.snapshot](#gameclient-snapshot)
+- [GameServer.close](#gameserver-close)
+- [GameServer.poll](#gameserver-poll)
+- [GameServer.snapshot](#gameserver-snapshot)
+- [GameServer.status](#gameserver-status)
 - [Hud.airDrag](#hud-airdrag)
 - [Hud.anchor](#hud-anchor)
 - [Hud.collisionLayer](#hud-collisionlayer)
@@ -689,6 +711,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [ModelGroup.reserve](#modelgroup-reserve)
 - [ModelGroup.resume](#modelgroup-resume)
 - [ModelGroup.spawn](#modelgroup-spawn)
+- [Mouse3D.update](#mouse3d-update)
 - [NavMesh.block](#navmesh-block)
 - [NavMesh.locate](#navmesh-locate)
 - [NavMesh.path](#navmesh-path)
@@ -787,6 +810,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.changeScene](#tre-changescene)
 - [tre.clamp](#tre-clamp)
 - [tre.clearCache](#tre-clearcache)
+- [tre.connect](#tre-connect)
 - [tre.controllerAxis](#tre-controlleraxis)
 - [tre.controllerDown](#tre-controllerdown)
 - [tre.controllerPressed](#tre-controllerpressed)
@@ -830,6 +854,8 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.loadSphere](#tre-loadsphere)
 - [tre.loadText3D](#tre-loadtext3d)
 - [tre.loadTexture](#tre-loadtexture)
+- [tre.mouse3D](#tre-mouse3d)
+- [tre.mutualTLS](#tre-mutualtls)
 - [tre.muxMedia](#tre-muxmedia)
 - [tre.noise2D](#tre-noise2d)
 - [tre.openAppStorage](#tre-openappstorage)
@@ -842,6 +868,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.own](#tre-own)
 - [tre.packProject](#tre-packproject)
 - [tre.pause](#tre-pause)
+- [tre.pick3D](#tre-pick3d)
 - [tre.preload](#tre-preload)
 - [tre.profilerReport](#tre-profilerreport)
 - [tre.projectInfo](#tre-projectinfo)
@@ -892,6 +919,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 - [tre.solveIK](#tre-solveik)
 - [tre.spriteSheet](#tre-spritesheet)
 - [tre.startOffscreen](#tre-startoffscreen)
+- [tre.startServer](#tre-startserver)
 - [tre.stateMachine](#tre-statemachine)
 - [tre.streamWorld](#tre-streamworld)
 - [tre.systemInfo](#tre-systeminfo)

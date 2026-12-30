@@ -45,6 +45,9 @@ def check(folder):
     assert capture(plain)==(255,0,0) and not be.rayTracingInfo()["fallback"]
     model.normalMap(be.createImage(1,1,bytes((128,128,255,255))))
     capture(model)
+    assert not be.rayTracingInfo()["fallback"] and be.rayTracingInfo()["textureSlots"]==2
+    model.billboard(True)
+    capture(model)
     assert be.rayTracingInfo()["fallbackIndex"]==0
     for i in range(16):
         plain.render()

@@ -79,6 +79,8 @@ def render(tre):
            "from types import ModuleType", "from os import PathLike", "import collections.abc", "from typing import Any, Callable, TypeVar, overload",
            '_T = TypeVar("_T")', "__version__: str", "camera: Camera", "lighting: _Lighting",
            "defaults: _Defaults", ""]
+    out.extend(["class _NetworkResource:", "    def __enter__(self: _T) -> _T: ...",
+                "    def __exit__(self, *args: Any) -> None: ...", ""])
     for cls in (tre._Lighting,tre._Defaults):
         out.append("class "+cls.__name__+":")
         for name,fn in vars(cls).items():
@@ -99,6 +101,12 @@ def render(tre):
             out.append("class "+owner+("("+base+")" if base!="object" else "")+":")
             if not methods:
                 out.append("    ...")
+            if owner=="GameServer":
+                out.extend(["    port: int","    host: str"])
+            if owner=="GameClient":
+                out.append("    id: int")
+            if owner=="Mouse3D":
+                out.extend(["    hover: Model | None","    held: Model | None"])
             if owner=="PrefabInstance":
                 out.extend(["    model: Model","    data: dict","    scripts: ScriptGroup | None","    sounds: dict[str,Sound]"])
             if owner=="Translations":

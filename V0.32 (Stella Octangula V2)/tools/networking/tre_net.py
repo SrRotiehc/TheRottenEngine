@@ -1032,3 +1032,108 @@ class Client:
 
     def __exit__(self, *_):
         self.close()
+
+def _default_gateway(host):
+    """Resolve the local interface's gateway from the routing table without sending a probe."""
+    if sys.platform.startswith("linux"):
+        import fcntl
+        routes = []
+        with open("/proc/net/route", encoding="ascii") as table, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            next(table, None)
+            for row in table:
+                name, target, router, flags, _, _, cost, mask, *_ = row.split()
+                if int(target,16) or int(mask,16) or int(flags,16)&3 != 3:
+                    continue
+                try:
+                    # SIOCGIFADDR, sockaddr_in.sin_addr at byte 20.
+                    info = fcntl.ioctl(sock, 0x8915, struct.pack("256s",name.encode()))
+                except OSError:
+                    continue
+                if socket.inet_ntoa(info[20:24]) == host:
+                    routes.append((int(cost),socket.inet_ntoa(struct.pack("=I",int(router,16)))))
+        if routes:
+            return min(routes)[1]
+    if sys.platform == "win32":
+        import ctypes as c
+        route = (c.c_uint32*14)()
+        # GetBestRoute only consults the local IP table.
+        address = lambda ip: struct.unpack("=I",socket.inet_aton(ip))[0]
+        lookup = c.windll.iphlpapi.GetBestRoute
+        lookup.argtypes = [c.c_uint32,c.c_uint32,c.POINTER(c.c_uint32)]
+        if not lookup(address("192.0.2.1"),address(host),route) and route[3]:
+            return socket.inet_ntoa(struct.pack("=I",route[3]))
+    raise OSError("No gateway for this interface. Supply gateway= with its local IPv4 address")
+
+
+class _PortMapping:
+    """RFC 6886. Only the caller's listening TCP port, with a finite lifetime."""
+    def __init__(self, host, port, gateway=None):
+        address = ipaddress.IPv4Address(gateway or _default_gateway(host))
+        if not address.is_private or address.is_multicast or address.is_unspecified or address.is_loopback:
+            raise ValueError("Expected the private IPv4 address of the local gateway")
+        self.host, self.port, self.router = host, port, (str(address),5351)
+        self._stop = threading.Event()
+        self._thread = None
+        self._assigned = 0
+        self.endpoint = None
+        self.error = None
+
+    def _exchange(self, opcode, data, size):
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+            sock.bind((self.host,0))
+            sock.connect(self.router)
+            for timeout in (.25,.5,1.):
+                sock.settimeout(timeout)
+                sock.send(bytes((0,opcode))+data)
+                try:
+                    response = sock.recv(64)
+                except socket.timeout:
+                    continue
+                if len(response)<8 or response[:2]!=bytes((0,128+opcode)):
+                    raise OSError("Invalid NAT-PMP gateway response")
+                result = int.from_bytes(response[2:4],"big")
+                if result:
+                    raise OSError(f"NAT-PMP gateway refused operation ({result})")
+                if len(response)!=size:
+                    raise OSError("Invalid NAT-PMP reply length")
+                return response[8:]
+        raise TimeoutError("No NAT-PMP reply from the configured gateway")
+
+    def _map(self, seconds):
+        request = struct.pack("!HHHI",0,self.port,self._assigned if seconds else 0,seconds)
+        local, public, lifetime = struct.unpack("!HHI",self._exchange(2,request,16))
+        if local!=self.port or (seconds and (not public or not lifetime)) or (not seconds and lifetime):
+            raise OSError("Inconsistent NAT-PMP TCP lease")
+        self._assigned = public if seconds else 0
+        return lifetime
+
+    def _renew(self):
+        address = socket.inet_ntoa(self._exchange(0,b"",12))
+        lifetime = self._map(3600)
+        self.endpoint = address,self._assigned
+        self.error = None
+        return lifetime*.5
+
+    def _worker(self, delay):
+        while not self._stop.wait(delay):
+            try:
+                delay = self._renew()
+            except OSError as exc:
+                self.error, self.endpoint = str(exc), None
+                delay = 15.
+
+    def start(self):
+        delay = self._renew()
+        self._thread = threading.Thread(target=self._worker,args=(delay,),daemon=True,name="TRE-NAT-PMP")
+        self._thread.start()
+
+    def close(self):
+        self._stop.set()
+        if self._thread is not None and self._thread.ident is not None:
+            self._thread.join()
+        if self._assigned:
+            try:
+                self._map(0)
+            except OSError as exc:
+                self.error = str(exc)
+        self.endpoint = None

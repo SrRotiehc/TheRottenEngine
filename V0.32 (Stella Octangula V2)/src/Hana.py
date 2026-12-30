@@ -4882,12 +4882,12 @@ def setPostEffects(*,hdr=False,exposure=1.,taa=False,ssao=0.,ssr=0.,adaptive=Tru
     _stellaEffects(bool(hdr),bool(taa),ssao,ssr,exposure,bool(adaptive))
 
 
-def setPBR(model,*,metallic=0.,roughness=.5,occlusion=1.,enabled=True):
+def setPBR(model,*,metallic=0.,roughness=.5,occlusion=1.,orm=None,enabled=True):
     """Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1."""
     values = tuple(map(_finite_number,(metallic,roughness,occlusion)))
     if any(x<0 or x>1 for x in values):
         raise ValueError("PBR parameters must be in [0,1]")
-    _surface(model,values if enabled else (-1.,.5,1.))
+    _surface(model,values if enabled else (-1.,.5,1.),orm if enabled else None)
 
 
 class LightProbes:
@@ -4945,3 +4945,211 @@ def bakeProbes(points,*,rays=32,distance=32.,sky=(.16,.19,.25),bounce=.5,mask=42
                 value[channel] += sky[channel]*albedo[channel]*2*v[1]/rays
         output.append((p,value))
     return LightProbes(output)
+
+def _pointerRay(xy):
+    xy = mousePosXY() if xy is None else xy
+    x,y = map(_finite_number,xy)
+    w,h = resolution()
+    if not (0<=x<w and 0<=y<h):
+        return None
+    origin = _projection_origin(camera,True)
+    direction = _unit(_sub(camera.screenToWorld((x,y),1.),origin))
+    return origin,direction
+
+
+def pick3D(models=None, *, xy=None, distance=None, mask=0xffffffff):
+    """Pick the nearest posed triangle of the supplied models, or a physics collider by mask when models is omitted. Return (model, distance, world point) or None."""
+    ray = _pointerRay(xy)
+    if ray is None:
+        return None
+    origin,direction = ray
+    axial = _dot(direction,camera.axes()[2])
+    near,far = _clipDepth()
+    lo,hi = near/axial,far/axial
+    if distance is not None:
+        hi = min(hi,_finite_number(distance))
+    if hi<=lo:
+        return None
+    if models is None:
+        hit = raycast(_add(origin,_mul(direction,lo)),direction,hi-lo,mask)
+        return (hit[0],hit[1]+lo,hit[2]) if hit else None
+    nearest = None
+    for model in (models,) if isinstance(models,Model) else models:
+        length = _pickMesh(model,origin,direction,lo,hi)
+        if length is not None and (nearest is None or length<hi):
+            nearest,hi = model,length
+    if nearest is not None:
+        return nearest,hi,_add(origin,_mul(direction,hi))
+
+
+class Mouse3D:
+    """One independent hover and pointer capture per mouse button."""
+    def __init__(self,models,button,drag,distance,mask):
+        self.models,self.button,self.drag = models,button,drag
+        self.distance,self.mask = distance,mask
+        self.hover = self.held = self._start = None
+        self._down = self._moved = False
+
+    def update(self, *, xy=None, down=None, blocked=False):
+        """Return hover, hit, enter, leave, press, drag, release and click. Capture persists until release. Block while interacting with the HUD."""
+        xy = mousePosXY() if xy is None else tuple(xy)
+        down = mouseBTDown(self.button) if down is None else bool(down)
+        hit = None if blocked else pick3D(self.models,xy=xy,distance=self.distance,mask=self.mask)
+        old = self.hover
+        self.hover = hit[0] if hit else None
+        events = dict(hover=self.hover,hit=hit,enter=None,leave=None,press=None,drag=None,release=None,click=None)
+        if old is not self.hover:
+            events.update(leave=old,enter=self.hover)
+        if down and not self._down and hit:
+            events["press"] = self.held = self.hover
+            self._start,self._moved = xy,False
+            self._normal = camera.axes()[2]
+            self._anchor = hit[2]
+            self._offset = _sub(self.held.pos(),self._anchor)
+        if self.held is not None:
+            self._moved |= _math.dist(xy,self._start)>2
+            if not down or blocked:
+                events["release"] = self.held
+                if not blocked and not self._moved and self.hover is self.held:
+                    events["click"] = self.held
+                self.held = None
+            elif self._moved:
+                ray = _pointerRay(xy)
+                if ray and _dot(ray[1],self._normal)>1e-6:
+                    depth = _dot(_sub(self._anchor,ray[0]),self._normal)/_dot(ray[1],self._normal)
+                    if depth>0:
+                        events["drag"] = _add(_add(ray[0],_mul(ray[1],depth)),self._offset)
+                        if self.drag:
+                            self.held.pos(events["drag"])
+        self._down = down
+        return events
+
+
+def mouse3D(models=None, *, button=1, drag=False, distance=None, mask=0xffffffff):
+    """Create a 3D mouse controller. Set drag=True to move the captured model in the initial camera plane."""
+    if models is not None and not isinstance(models,(Model,list,tuple)):
+        models = tuple(models)
+    return Mouse3D(models,button,drag,distance,mask)
+
+
+_networkModule = None
+
+
+def _network():
+    global _networkModule
+    if _networkModule is None:
+        import sys, types
+        if "_netBytes" not in globals():
+            raise RuntimeError("Multiplayer requires the TRE desktop build")
+        module = types.ModuleType("_tre_multiplayer")
+        sys.modules[module.__name__] = module
+        try:
+            exec(compile(_netBytes,"<tre_net>","exec",dont_inherit=True),vars(module))
+        except BaseException:
+            sys.modules.pop(module.__name__,None)
+            raise
+        _networkModule = module
+    return _networkModule
+
+
+def mutualTLS(cert, key, ca, *, server=False):
+    """Load a trusted CA and a local certificate and private key. Set server=True only for the server identity."""
+    net = _network()
+    return (net.server_tls if server else net.client_tls)(cert,key,ca)
+
+
+class _NetworkResource:
+    def __enter__(self):
+        return self
+
+    def __exit__(self,*_):
+        self.close()
+
+
+class GameServer(_NetworkResource):
+    def __init__(self,server):
+        self._server = server
+        self.port,self.host = server.port,server.host
+        self._lease = None
+
+    def status(self):
+        """Return players, tick, packet counters, external endpoint and NAT error if any."""
+        status = self._server.status()
+        status.update(endpoint=self._lease and self._lease.endpoint,natError=self._lease and self._lease.error)
+        return status
+
+    def poll(self):
+        """Drain player, callback and transport events without waiting."""
+        return self._server.poll()
+
+    def snapshot(self):
+        """Copy the latest authoritative world state."""
+        return self._server.snapshot().get("state",{})
+
+    def close(self):
+        """Release the TCP mapping and stop the server and its peers."""
+        try:
+            if self._lease:
+                self._lease.close()
+        finally:
+            self._server.close()
+
+
+def startServer(port=7777, *, host="127.0.0.1", state=None, onInput=None, onJoin=None,
+                onLeave=None, onTick=None, tickRate=30, maxPlayers=8, tls=None, nat=False, gateway=None):
+    """Start an authoritative desktop server without a window. Remote binds require mutual TLS. Enable nat for a temporary NAT-PMP lease."""
+    net = _network()
+    host,address = net._host(host)
+    if type(nat) is not bool or (gateway is not None and not nat):
+        raise ValueError("Specify nat=True when supplying a gateway")
+    if nat and (tls is None or address.version!=4 or address.is_loopback or not address.is_private):
+        raise ValueError("NAT requires mutual TLS and the server's private LAN IPv4 address")
+    server = net.Server(state,on_input=onInput,on_join=onJoin,on_leave=onLeave,on_tick=onTick,
+                        tick_rate=tickRate,max_clients=maxPlayers,deltas=True,compression=True)
+    server.start(port,host=host,tls=tls,allow_remote=tls is not None)
+    game = GameServer(server)
+    try:
+        if nat:
+            game._lease = net._PortMapping(host,server.port,gateway)
+            game._lease.start()
+        return game
+    except BaseException:
+        game.close()
+        raise
+
+
+class GameClient(_NetworkResource):
+    def __init__(self,client):
+        self._client,self.id = client,client.id
+        self._state = {}
+
+    def send(self, payload):
+        """Queue a JSON input object without blocking and return its sequence number."""
+        return self._client.send_input(payload)
+
+    def poll(self):
+        """Drain client events and remember the latest authoritative state."""
+        import copy
+        events = self._client.poll()
+        for event in events:
+            if event["type"]=="state":
+                self._state = copy.deepcopy(event["state"])
+        return events
+
+    def snapshot(self, *, smooth=True):
+        """Read the latest world after poll, optionally interpolating remote positions."""
+        import copy
+        data = copy.deepcopy(self._state)
+        if smooth and "positions" in data:
+            data["positions"] = self._client.sample()
+        return data
+
+    def close(self):
+        """Disconnect and stop the background transport."""
+        self._client.close()
+
+
+def connect(host="127.0.0.1", port=7777, *, tls=None, serverName=None):
+    """Join a server by IP address. Remote access requires mutual TLS with a verified server name or IP."""
+    return GameClient(_network().Client.connect(port,host=host,tls=tls,server_hostname=serverName,
+                      allow_remote=tls is not None,deltas=True,compression=True,interpolation="positions"))

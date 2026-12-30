@@ -39,7 +39,7 @@ uniform int bounces;
 out vec4 rgba;
 vec4 fetch(int k){return texelFetch(triangles,ivec2(k%1024,k/1024),0);}
 vec4 field(int i,int j){return fetch(i*8+j);}
-uniform vec4 alphaCuts;
+uniform vec4 alphaCuts,surfaces[64];
 vec4 diffuseSample(int i,int slot,vec2 uv){
     vec3 weights=vec3(1.0-uv.x-uv.y,uv);
     vec2 coord=vec2(dot(weights,vec3(field(i,0).w,field(i,1).w,field(i,2).w)),
@@ -103,7 +103,7 @@ Hit closest(vec3 o,vec3 d,float lo,float hi,bool shadow){
             if(dist<lo || dist>=best.t)continue;
             vec4 flags=field(i,7);
             if(flags.w<=0.0 || (shadow && flags.y<0.5))continue;
-            int slot=int(flags.x)/2;
+            int slot=(int(flags.x)/2)%5;
             if(slot>0 && alphaCuts[slot-1]>0.0 &&
                diffuseSample(i,slot,vec2(u,w)).a<alphaCuts[slot-1])continue;
             best=Hit(i,dist,vec2(u,w));
@@ -125,11 +125,34 @@ float visibility(vec3 p,float bias){
     }
     return transmit;
 }
-float highlight(vec3 n,vec3 viewDir,vec3 dir){
-    if(lampRows[2].w<=0.0)return 0.0;
+vec4 factors=vec4(-1.,.5,1.,0.);
+vec2 spec=vec2(-1.);
+#ifndef TRE_VK
+vec3 brdf(vec3 base,vec3 n,vec3 v,vec3 l){
+    float metal=factors.x, rough=max(.045,factors.y);
+    vec3 h=(l+v)*inversesqrt(max(dot(l+v,l+v),1e-12));
+    float nv=max(dot(n,v),.0001),nl=max(dot(n,l),.0001),nh=max(dot(n,h),0.);
+    float a2=rough*rough*rough*rough;
+    float d=nh*nh*(a2-1.)+1.;
+    float D=a2/max(3.14159265*d*d,1e-10);
+    float k=(rough+1.)*(rough+1.)*.125;
+    float G=nv*nl/((nv*(1.-k)+k)*(nl*(1.-k)+k));
+    vec3 f0=mix(vec3(.04),base,metal);
+    vec3 F=f0+(1.-f0)*pow(clamp(1.-dot(h,v),0.,1.),5.);
+    return (1.-F)*(1.-metal)*base/3.14159265 + F*(D*G/(4.*nv*nl));
+}
+
+#endif
+vec3 response(vec3 albedo,vec3 n,vec3 viewDir,vec3 dir){
+#ifndef TRE_VK
+    if(factors.x>=0.)return brdf(albedo,n,viewDir,dir);
+#endif
+    float strength=spec.x<0.?lampRows[2].w:spec.x;
+    float gloss=spec.y<0.?lampRows[3].x:spec.y;
+    if(strength<=0.0)return albedo;
     vec3 halfDir=viewDir+dir;
     halfDir*=inversesqrt(max(dot(halfDir,halfDir),1e-20));
-    return lampRows[2].w*pow(max(0.0,dot(n,halfDir)),lampRows[3].x);
+    return albedo+vec3(strength*pow(max(0.0,dot(n,halfDir)),gloss));
 }
 vec3 illuminate(vec3 p,vec3 n,vec3 viewDir,vec3 color,float sunlight){
     // Match the forward shader's linear albedo, hemispheric ambient and
@@ -137,7 +160,8 @@ vec3 illuminate(vec3 p,vec3 n,vec3 viewDir,vec3 color,float sunlight){
     float gamma=lampRows[3].z;
     vec3 albedo=gamma==1.0?color:pow(color,vec3(gamma));
     vec3 rgb=albedo*mix(lampRows[2].rgb,lampRows[1].rgb,n.y*0.5+0.5);
-    if(sunlight>0.0)rgb+=(albedo+vec3(highlight(n,viewDir,light)))*lampRows[0].rgb*sunlight;
+    rgb=albedo*factors.w+rgb*((1.-max(0.,factors.x))*factors.z);
+    if(sunlight>0.0)rgb+=response(albedo,n,viewDir,light)*lampRows[0].rgb*sunlight;
     for(int i=0;i<int(lampRows[3].y);++i){
         vec4 pos=lampRows[4+3*i],power=lampRows[5+3*i],axis=lampRows[6+3*i];
         vec3 delta=pos.xyz-(p-origin);
@@ -148,7 +172,7 @@ vec3 illuminate(vec3 p,vec3 n,vec3 viewDir,vec3 color,float sunlight){
         if(lambert<=0.0)continue;
         float falloff=w*w;
         if(power.w>=-1.0)falloff*=smoothstep(power.w,axis.w,dot(-dir,axis.xyz));
-        rgb+=(albedo+vec3(highlight(n,viewDir,dir)))*power.rgb*(lambert*falloff);
+        rgb+=response(albedo,n,viewDir,dir)*power.rgb*(lambert*falloff);
     }
     rgb=clamp(rgb*lampRows[1].w,0.0,1.0);
     return gamma==1.0?rgb:pow(rgb,vec3(1.0/gamma));
@@ -177,11 +201,36 @@ vec3 trace(vec3 o,vec3 d,float lo,float hi){
             if(dot(n,d)>0.0)n=g;
             vec4 mat=field(i,6),flags=field(i,7);
 #ifndef TRE_VK
-            int slot=int(flags.x)/2;
-            if(slot!=0){
-                flags.x-=float(slot*2);
-                mat.rgb*=diffuseSample(i,slot,h.uv).rgb;
+            int code=int(flags.x)/2;
+            flags.x-=float(code*2);
+            int slot=code%5, normalSlot=(code/5)%5, ormSlot=(code/25)%5;
+            int surface=code/125;
+            factors=vec4(-1.,.5,1.,0.);
+            spec=vec2(-1.);
+            if(surface>0){
+                factors=surfaces[2*surface-2];
+                spec=surfaces[2*surface-1].xy;
             }
+            if(slot>0)mat.rgb*=diffuseSample(i,slot,h.uv).rgb;
+            if(ormSlot>0 && factors.x>=0.)factors.xyz*=diffuseSample(i,ormSlot,h.uv).bgr;
+            if(normalSlot>0){
+                vec2 a=vec2(field(i,0).w,field(i,3).w);
+                vec2 b=vec2(field(i,1).w,field(i,4).w)-a;
+                vec2 c=vec2(field(i,2).w,field(i,5).w)-a;
+                float det=b.x*c.y-b.y*c.x;
+                vec3 e1=field(i,1).xyz-v,e2=field(i,2).xyz-v;
+                vec3 tangent=(e1*c.y-e2*b.y)*sign(det);
+                tangent-=n*dot(tangent,n);
+                if(abs(det)>1e-9 && dot(tangent,tangent)>1e-16){
+                    tangent=normalize(tangent);
+                    vec3 bitangent=cross(n,tangent);
+                    bitangent*=sign(dot(bitangent,(e2*b.x-e1*c.x)*sign(det)));
+                    vec3 map=diffuseSample(i,normalSlot,h.uv).xyz*2.-1.;
+                    vec3 perturbed=mat3(tangent,bitangent,n)*map;
+                    if(dot(perturbed,g)>0. && dot(perturbed,d)<0.)n=normalize(perturbed);
+                }
+            }
+            if(factors.x>=0.)mat.a*=mix(.04,1.,factors.x)*(1.-factors.y*factors.y);
 #endif
             float bias=offsetAt(h.t);
             vec3 direct=mat.rgb;
