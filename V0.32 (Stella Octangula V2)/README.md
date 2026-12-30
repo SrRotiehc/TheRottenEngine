@@ -2,6 +2,12 @@
 
 **Development build** · [Guia da V0.32 em português](docs/STELLA_V2.pt-BR.md) · [Medições](docs/MEDICOES_STELLA.pt-BR.md) · [Linux and Windows modules](Compilations/) · [Full API](REFERENCE.md)
 
+## Desktop interaction and multiplayer
+
+[Mouse 3D, PBR, ray tracing and multiplayer in Portuguese](docs/STELLA_3D_REDE.pt-BR.md) · [Click and drag](tools/examples/picking/main.py) · [Server](tools/examples/multiplayer/server.py) · [Game](tools/examples/multiplayer/game.py)
+
+Use `tre.pick3D(models)` for a triangle hit or `tre.mouse3D(models, drag=True)` for press, capture, drag and release. Start `python tools/examples/multiplayer/server.py` in one terminal and `python tools/examples/multiplayer/game.py` in another. Both scripts import only TRE and the standard library. Remote play requires mutual TLS. Opt-in NAT-PMP requests a temporary mapping on a compatible local router.
+
 ## Stella gameplay
 
 [Português · Guia e limites](docs/STELLA_GAMEPLAY.pt-BR.md) · [Órbita example](tools/examples/orbit/)
@@ -75,7 +81,7 @@ A model attached with `rotation="copy"` or `rotation="face"` stores `lookAt(targ
 
 ## Input and timing
 
-Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 600 public calls](REFERENCE.md) for parameter defaults and return types.
+Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 614 public calls](REFERENCE.md) for parameter defaults and return types.
 
 ### Gradual addition
 
@@ -154,7 +160,7 @@ Run `python tools/examples/bola.py` and toggle U for temporal scaling, F for flo
 
 ### Global ray tracing
 
-Hana V2 adds `mode="hybrid"` for opaque and cutout diffuse textures on OpenGL desktop. See [supported material combinations](docs/REALTIME.md#global-ray-tracing).
+Stella traces animated poses and adds submaterial textures, normal maps, emission, custom highlights and GGX with ORM in `mode="hybrid"` on desktop OpenGL. See [supported material combinations](docs/REALTIME.md#global-ray-tracing).
 
 Call `be.setRayTracing(True)` before drawing. Continue using `model.render()` for each visible game object and `be.flip()` once at the end of the frame. Obtain the actual backend, resolution, cache hits and fallback reason with `be.rayTracingInfo()`. The [global RT guide](docs/REALTIME.md#global-ray-tracing) covers compatible materials, live lighting, optional resolution overrides and a moving ball example. Use `be.setRayTracing(False)` to restore raster.
 
@@ -1320,7 +1326,7 @@ Each call returns one model or HUD. Draw it with `.render()`. The model's positi
 | FBX / COLLADA (.dae) / 3DS | Triangle geometry, node transforms, diffuse images and animation channels when supplied by the importer. |
 | PLY / STL | Triangle geometry. PLY can supply UVs for an explicit texture. STL has no standard UV channel. |
 
-Assimp imports the non-OBJ formats. The engine uses positions, texture coordinates and triangle indices. It retains node hierarchies, animation channels and skin bindings. Vertex colors and additional PBR material channels are outside this build. Export plain meshes without Draco compression. If an asset appears too large or small, set the model's `scale` to match its units.
+Assimp imports the non-OBJ formats. The engine uses positions, texture coordinates and triangle indices. It retains node hierarchies, animation channels and skin bindings. Vertex colors and automatic import of additional PBR material channels are limited. Assign GGX and optional packed ORM maps using `setPBR()`. Export plain meshes without Draco compression. If an asset appears too large or small, set the model's `scale` to match its units.
 
 ### Texture selection
 
@@ -1682,7 +1688,7 @@ The [TRE multiplayer guide](tools/networking/README.md) covers self-hosting,
 matchmaking by mode, region and skill, per-room controls, mutual TLS, compressed
 snapshots and automatic 2D and 3D physics synchronization. Run the
 [host and client demo](tools/networking/physics_demo.py) in two processes.
-Network code stays separate from the 600 native and embedded Python entry points.
+Desktop builds embed the authoritative transport. Use `tre.startServer` and `tre.connect` directly or use the tools below for standalone hosting.
 
 [Application storage and diagnostics](tools/SYSTEM_HELPERS.md) are desktop
 APIs for app-scoped safe relative file operations and non-identifying CPU,

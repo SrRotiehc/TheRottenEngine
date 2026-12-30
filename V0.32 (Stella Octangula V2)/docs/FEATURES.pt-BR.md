@@ -18,7 +18,7 @@ Visão geral dos recursos da versão atual, agrupados por área. Recursos experi
 
 - **Renderização 2D e 3D:** sprites, HUD, formas primitivas e modelos importados; renderizador nativo em C++ com OpenGL 3.3 no desktop.
 - **Iluminação e sombras:** sol direcional, luz ambiente, luzes pontuais e spots ligados a modelos, mapas de sombra configuráveis e iluminação indireta aproximada no raster.
-- **Ray tracing em tempo real:** ativação global ou cenas independentes, reflexos e sombras, renderização GPU OpenGL e ray queries Vulkan opcionais em dispositivos compatíveis (incluindo NVIDIA RTX), além de exportação de imagens por ray tracing na CPU. O modo híbrido global aceita determinadas texturas difusas e recortes de alfa no OpenGL; lotes incompatíveis voltam ao raster.
+- **Ray tracing em tempo real:** ativação global ou cenas independentes, reflexos e sombras, renderização GPU OpenGL e ray queries Vulkan opcionais em dispositivos compatíveis (incluindo NVIDIA RTX), além de exportação de imagens por ray tracing na CPU. O RT global acompanha poses animadas. O modo híbrido OpenGL aceita texturas por submaterial, recortes, normais, emissão, brilho e GGX/ORM. Lotes incompatíveis voltam ao raster.
 - **Upscaling:** reconstrução bilinear, nearest, fast, adaptive e temporal; nitidez e histórico temporal ajustáveis. Há também resolução interna dinâmica.
 - **[Frame Gen](STELLA_V2.pt-BR.md#frame-gen)** usa os modos blend, guarded, flow, pyramid, cascade e hybrid (desktop). Escolha 2×, 3× ou 4×. A janela ativa distribui as apresentações com limite de FPS positivo. A simulação conserva seu próprio ritmo.
 - **[Múltiplos scripts](STELLA_V2.pt-BR.md)** com módulos Python isolados por grupo, imports relativos, estado compartilhado, [eventos entre arquivos](STELLA_V2.pt-BR.md#eventos-entre-arquivos), callbacks por cena e empacotamento de dependências locais.
@@ -58,6 +58,8 @@ Visão geral dos recursos da versão atual, agrupados por área. Recursos experi
 
 ## Entrada e execução do jogo
 
+- [Mouse 3D](STELLA_3D_REDE.pt-BR.md#clicar-e-arrastar) para selecionar, clicar e arrastar com base na pose atual ou nos colisores.
+
 - **Entrada:** teclado, mouse, captura relativa/trava central, eixos/botões de controle e vibração, multitoque e gestos, sensores compatíveis e mapeamento de ações configurável.
 - **Ciclo de vida do jogo:** cenas com gerenciamento de recursos, reinício de cena, pausa, escala de tempo, delta time, temporizadores e alterações graduais de valores.
 - **Matemática e geração procedural:** vetores, interpolação, easing, remapeamento, ruído com seed e geradores aleatórios determinísticos independentes com estado serializável.
@@ -76,8 +78,10 @@ Visão geral dos recursos da versão atual, agrupados por área. Recursos experi
 
 ## Multiplayer e rede
 
+- [Jogo e servidor em dois scripts](STELLA_3D_REDE.pt-BR.md) com estado autoritativo, TLS mútuo e mapeamento automático opcional de porta TCP via NAT-PMP.
+
 - **Ferramentas opcionais de multiplayer:** servidores/clientes TCP autoritativos, matchmaking por modo/região/nível, gerenciamento de salas e reconexão.
-- **Sincronização:** estados de física 2D/3D autoritativos no host, snapshots, compressão delta e interpolação/reconciliação adaptativa. Acesso remoto exige configuração explícita e TLS mútuo; não há serviço de hospedagem ou NAT traversal integrado.
+- **Sincronização:** estados de física 2D/3D autoritativos no host, snapshots, compressão delta e interpolação/reconciliação adaptativa. O acesso remoto exige TLS mútuo. A hospedagem e eventuais relays ficam a cargo do jogo.
 
 [Mais detalhes: Hospedagem própria e sincronização de física](../tools/networking/HOSTING.md)
 

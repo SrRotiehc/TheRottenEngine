@@ -579,5 +579,9 @@ finally:
     e.quit()
 from stella_gameplay import verify as verify_gameplay
 verify_gameplay(e,call)
+from stella_interaction import verify as verify_interaction
+from stella_online import verify as verify_online
+verify_interaction(e,call)
+verify_online(e,call)
 assert tested==public, (sorted(public-tested), sorted(tested-public))
 print("API_CALLS_OK",sys.version.split()[0],len(tested))

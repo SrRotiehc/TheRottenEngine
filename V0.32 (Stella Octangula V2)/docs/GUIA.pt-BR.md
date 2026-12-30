@@ -300,6 +300,8 @@ Altere essas configurações antes de desenhar o quadro. Os algoritmos são pró
 
 Use a compilação da V0.32. Abra o terminal na pasta `V0.32 (Stella Octangula V2)` e deixe o módulo acessível ao Python. Em Linux x86_64, use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64, use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, troque a pasta por `Compilations/arm64`.
 
+[Clique e arraste em 3D, RT animado, PBR/HDR e multiplayer integrado](STELLA_3D_REDE.pt-BR.md)
+
 ### Ativar o ray tracing no jogo inteiro
 
 Após `be.start(...)`, chame `be.setRayTracing(True)` uma vez. Mantenha as chamadas de `render()` e `flip()` do seu jogo. Com a câmera já posicionada, você pode alternar com **R** e mudar a luz com **L**.
@@ -354,7 +356,7 @@ Para controlar uma cena manualmente, coloque `scene.renderTexture(present=True)`
 
 A resolução automática acompanha `be.resolution()` a cada quadro. Se você já fixou a resolução geral ou ativou a resolução dinâmica, chame `be.setResolution()` uma vez antes de desenhar para voltar ao tamanho nativo. Para inspecionar a resolução dos raios, consulte `frame.size()` na textura retornada. Se optar por manter um HUD com filtros, atualize também `hud.size(be.resolution())` quando a janela mudar.
 
-[O exemplo completo](REALTIME.md#a-live-view) cria a cena uma vez e atualiza a textura depois de mover a câmera. Defina `vidro.opacity(0.35)` antes de criar a cena. Nesse caso, a superfície transmite 65% da luz. Uma esfera fechada tem duas superfícies no caminho do raio. Recrie a cena depois de alterar a geometria ou os materiais. Use modelos estáticos e sem textura.
+[O exemplo completo](REALTIME.md#a-live-view) cria a cena uma vez e atualiza a textura depois de mover a câmera. Defina `vidro.opacity(0.35)` antes de criar a cena. Nesse caso, a superfície transmite 65% da luz. Uma esfera fechada tem duas superfícies no caminho do raio. Recrie a cena depois de alterar a geometria ou os materiais. Use modelos sem textura. A cena manual conserva a pose capturada até você recriá-la.
 
 ### Manter as luzes ao alternar o renderizador
 
@@ -363,6 +365,10 @@ Ajuste o sol com `be.lighting.direction(-1, 1, 0.5)` ou com `sun_direction` em `
 As luzes de `modelo.light(...)` acompanham a posição, a rotação e o deslocamento local do emissor nos dois modos. Mantenha uma referência ao emissor. A luz pode se mover sem recriar a cena de RT. Se você também incluiu a malha desse emissor na cena, recrie a cena para mover a malha visível. O sol projeta sombras. As luzes pontuais e os refletores seguem a mesma atenuação do raster, sem sombras próprias.
 
 ### Hospedar uma partida
+
+Para o servidor integrado da V0.32, execute `python tools/examples/multiplayer/server.py` e abra `python tools/examples/multiplayer/game.py` em outro terminal. O [guia de rede](STELLA_3D_REDE.pt-BR.md#uma-partida-em-dois-scripts) explica TLS mútuo e NAT-PMP.
+
+### Sincronizar a física com as ferramentas de hospedagem
 
 1. No primeiro terminal rode `python tools/networking/physics_demo.py --host`.
 2. No segundo, com o mesmo caminho de importação, rode `python tools/networking/physics_demo.py`.
@@ -383,4 +389,4 @@ Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.p
 | Colisão não ocorre | Confira `hasPhysics()`, as camadas e as máscaras dos dois corpos. Um modelo visual sem corpo não entra no raycast. |
 | O jogo abre localmente e falha ao distribuir | Na pasta da V0.32, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
 
-[Referência das 600 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
+[Referência das 614 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)

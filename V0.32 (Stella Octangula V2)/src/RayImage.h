@@ -23,6 +23,46 @@ inline const blue::MeshData& sourceGeometry(Mesh& mesh){
     }
     return *mesh.raySource;
 }
+// Transform the ray once. The parameter remains a world-space distance
+// under nonuniform scale. Keep the pose and topology in the native buffers.
+inline std::optional<double> pickMesh(Model& model,rt::Vec eye,rt::Vec dir,double lo,double hi){
+    checkTextureThread();
+    model.refresh();
+    auto& m=model.data;
+    if(!m.mesh || !rt::finite(eye) || !rt::finite(dir) || hi<lo)return {};
+    const auto basis=m.axes();
+    const auto offset=rt::sub(eye,m.pos);
+    for(int k=0;k<3;++k){
+        if(!m.scale[k])return {};
+        eye[k]=rt::dot(offset,basis[k])/m.scale[k];
+    }
+    auto world=dir;
+    for(int k=0;k<3;++k)dir[k]=rt::dot(world,basis[k])/m.scale[k];
+    const auto& topology=model.player?model.player->source():sourceGeometry(*m.mesh);
+    const auto& points=model.player?model.player->result().vertices:topology.vertices;
+    const auto& indices=topology.indices;
+    auto vertex=[&](size_t k){
+        auto j=size_t(indices[k])*blue::MeshData::stride;
+        if(j+2>=points.size())throw py::value_error("TRE invalid pick mesh");
+        return rt::Vec{points[j],points[j+1],points[j+2]};
+    };
+    bool found=false;
+    for(size_t i=0;i+2<indices.size();i+=3){
+        auto a=vertex(i),ab=rt::sub(vertex(i+1),a),ac=rt::sub(vertex(i+2),a);
+        auto p=rt::cross(dir,ac);
+        double det=rt::dot(ab,p);
+        if(det==0)continue;
+        auto s=rt::sub(eye,a);
+        double u=rt::dot(s,p)/det;
+        if(u<0 || u>1)continue;
+        auto q=rt::cross(s,ab);
+        double v=rt::dot(dir,q)/det;
+        if(v<0 || u+v>1)continue;
+        double t=rt::dot(ac,q)/det;
+        if(t>=lo && t<=hi){hi=t;found=true;}
+    }
+    return found?std::optional<double>{hi}:std::nullopt;
+}
 inline void appendModel(const Model_set& m,const rt::Vec& eye,double reflectivity,
                         std::vector<rt::Triangle>& triangles,std::size_t& vertices,
                         std::size_t& submittedTriangles,Model* original=nullptr,bool materialOnly=false){
@@ -30,7 +70,7 @@ inline void appendModel(const Model_set& m,const rt::Vec& eye,double reflectivit
     if(!m.mesh)throw std::runtime_error("TRE raytraceImage() cannot use an unloaded model.");
     if((original && m.source()) || m.normalOverride || !(m.opacity>=0 && m.opacity<=1) || m.cutoff>=0 || m.additive || (m.blend && (original || m.opacity>=1)) ||
        m.facingMode || m.lods || m.emission!=0 || m.specular>=0 || m.shininess>=0)
-        throw py::value_error("TRE raytraceImage() supports untextured static meshes with diffuse colors and opacity; cutouts, maps, explicit emission/specular, billboards and LOD are unsupported.");
+        throw py::value_error("TRE raytraceImage() supports untextured meshes with diffuse colors and opacity; cutouts, maps, explicit emission/specular, billboards and LOD are unsupported.");
     const auto& batches=m.material->batches;
     if(batches.empty())throw py::value_error("TRE ray tracing requires material ranges.");
     for(const auto& b:batches){
@@ -45,9 +85,12 @@ inline void appendModel(const Model_set& m,const rt::Vec& eye,double reflectivit
     if(m.mesh->indexCount<0)throw py::value_error("TRE invalid ray tracing mesh index count.");
     ensureCounts(m.mesh->vertexCount,static_cast<std::size_t>(m.mesh->indexCount));
     // Explicit snapshots must also see edits not yet uploaded to the mesh.
-    if(original && (!original->skeleton().joints.empty() || !original->skeleton().clips.empty() || m.skin))
-        throw py::value_error("TRE ray tracing requires static, non-animated geometry.");
-    const auto& mesh=original && original->player?original->player->source():sourceGeometry(*m.mesh);
+    blue::MeshData posed;
+    if(original && original->player){
+        posed=original->player->result();
+        posed.indices=original->player->source().indices;
+    }
+    const auto& mesh=original && original->player?posed:sourceGeometry(*m.mesh);
     if(mesh.vertices.size()%blue::MeshData::stride)
         throw py::value_error("TRE ray tracing mesh has incomplete vertices.");
     const auto count=mesh.vertices.size()/blue::MeshData::stride;
@@ -322,7 +365,7 @@ inline void bind(py::module_& m){
           py::arg("samples")=1,py::arg("bounces")=1,py::arg("reflectivities").none()=py::none(),
           py::arg("lightDirection").none()=py::none(),py::arg("ambient").none()=py::none(),
           py::arg("background")=Color{0,0,0},py::arg("shadows").none()=py::none(),py::arg("backend")="cpu",
-          "Trace static untextured models including alpha surfaces. Returns top-down RGBA bytes. For live camera updates reuse a RayScene.");
+          "Trace untextured models at their current pose including alpha surfaces. Returns top-down RGBA bytes. For live camera updates reuse a RayScene.");
 }
 } // namespace rayImage
 

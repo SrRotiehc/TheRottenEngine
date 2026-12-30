@@ -136,7 +136,7 @@ def check_renderer(be,call):
     box = be.loadModel("cube",pos=(0,0,-4))
     floor = be.loadModel("cube",pos=(0,-1,-4),scale=(10,.1,10))
     floor.addPhysics("static")
-    call(be.setPBR,box,metallic=.4,roughness=.3)
+    call(be.setPBR,box,metallic=.4,roughness=.3,orm=be.createImage(1,1,bytes((255,200,190,255))))
     probes = call(be.bakeProbes,[(0,0,-4),(1,0,-4)],rays=8)
     assert call(probes.sample,(0,0,-4))[0]>0
     call(probes.apply,box)

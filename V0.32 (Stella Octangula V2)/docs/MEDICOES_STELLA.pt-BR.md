@@ -2,7 +2,52 @@
 
 [Guia de uso](STELLA_V2.pt-BR.md) · [Código do benchmark](../tools/benchmark_framegen.py) · [Regressões de imagem](../tests/upscaling.py)
 
-## Comparação com o modo cascade
+## Frame Gen híbrido com vetores de movimento
+
+A versão com [rastreamento individual dos objetos](https://github.com/SrRotiehc/TheRottenEngine/commit/610f6cb363b5c3c9b4eb2bdc1c8942969d1e99b7) chegou a **109,21 apresentações/s em 1080p** usando `hybrid`, com 59,84 quadros reais/s. Com a resolução interna a 720p e saída a 1080p, foram **119,49 apresentações/s** a 60 quadros reais/s. Em 720p o `flow` já chegou perto do limite e o ganho de taxa com o híbrido foi pequeno. O `cascade` ficou sem tempo para enviar os intermediários na mediana de 1080p.
+
+O teste usou a compilação portátil Linux x86-64, CPython 3.12, SDL offscreen e Mesa llvmpipe 25.0.7, LLVM 19.1.7 com quatro threads. A renderização foi por software e nenhuma tela física participou da medição. O contador de apresentações inclui retornos de troca dos buffers. **Não mede a frequência efetivamente exibida, a latência do mouse ou o desempenho de uma RTX.** O multiplicador foi 2×, com limite de 60 quadros reais/s, seis de aquecimento e 120 medidos por modo. A tabela traz a mediana de cada métrica em três execuções por resolução. Duas execuções que coincidiram com a suíte de API foram repetidas separadamente.
+
+| Resolução | Modo | Reais/s | Apresentações/s | Extras enviados | Extras pulados | Intervalo p10–p90 em ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 720p | off | 60,00 | 60,00 | 0 | 0 | 14,82–18,56 |
+| 720p | flow | 60,00 | 119,49 | 119 | 1 | 8,33–8,35 |
+| 720p | cascade | 59,59 | 78,96 | 39 | 81 | 4,35–16,69 |
+| 720p | hybrid | 60,00 | 119,99 | 120 | 0 | 8,33–8,34 |
+| 1080p | off | 60,00 | 60,00 | 0 | 0 | 15,04–18,11 |
+| 1080p | flow | 56,34 | 84,05 | 59 | 61 | 0,10–19,84 |
+| 1080p | cascade | 53,87 | 53,87 | 0 | 120 | 16,67–22,06 |
+| 1080p | hybrid | 59,84 | 109,21 | 99 | 21 | 4,97–13,77 |
+| 720p → 1080p | off | 59,84 | 59,84 | 0 | 0 | 14,88–18,16 |
+| 720p → 1080p | flow | 58,92 | 97,12 | 76 | 44 | 2,33–16,69 |
+| 720p → 1080p | cascade | 57,82 | 59,27 | 3 | 117 | 16,66–18,31 |
+| 720p → 1080p | hybrid | 60,00 | 119,49 | 119 | 1 | 8,32–8,34 |
+
+A cena simples tem dois cubos opacos movendo-se em sentidos opostos, sem RT. A mediana de `motionObjects` foi dois nos três cenários híbridos. A adaptação dispensou o fluxo óptico em 117 dos 120 quadros de 720p e em 120 dos 120 nas duas saídas de 1080p. O teste favorece a geometria rígida. Onde faltam vetores, o modo econômico mantém a imagem atual. Para comparar o custo com fluxo habilitado, use `setPostEffects(adaptive=False)`. O [teste de pixels](../tests/stella_gameplay.py) verifica posições intermediárias dos cubos e cor do HUD. Ele não garante a reconstrução correta em todos os cenários.
+
+Para repetir em uma janela real, execute a partir da pasta da versão, com o módulo portátil instalado em `Compilations`. Retire `--gpu discrete` para usar a seleção padrão. Compare também as taxas de 72 e 100 quadros reais/s em telas de 144 e 200 Hz.
+
+```bash
+python3 tools/benchmark_framegen.py --engine Compilations --gpu discrete --size 1920 1080 --fps 60 --frames 120 --multiplier 2 --modes flow cascade hybrid --output nativo.json
+python3 tools/benchmark_framegen.py --engine Compilations --gpu discrete --size 1920 1080 --scale .666667 --fps 60 --frames 120 --multiplier 2 --modes flow cascade hybrid --output escala.json
+```
+
+### Teste de limites de 72 e 100 FPS
+
+Uma execução adicional por limite, com 120 quadros e escala de 720p para 1080p na mesma máquina, mostrou o custo de encurtar a janela de apresentação. São amostras individuais. O teste não usa hardware de tela de 144 ou 200 Hz.
+
+| Limite real | Sem geração | Reais com hybrid | Apresentações/s | Extras pulados |
+| ---: | ---: | ---: | ---: | ---: |
+| 72 | 72,00 | 71,46 | 125,66 | 29 |
+| 100 | 99,95 | 89,82 | 133,98 | 61 |
+
+Ao subir o limite para 100, o modo híbrido perdeu cerca de 10 quadros reais por segundo em relação à geração desligada. Confira os dois contadores no hardware do jogo antes de escolher um limite.
+
+## Medições anteriores ao modo híbrido
+
+Os registros abaixo foram obtidos com outra revisão do renderizador. Para comparar modos na mesma versão, use a tabela acima.
+
+### Comparação com o modo cascade
 
 Em 720p com limite de 60 quadros reais por segundo e multiplicador 2×, `cascade` entregou **104,88 apresentações/s**. Isso representa 19,4% a mais que `pyramid`. O modo `flow` teve o maior número de apresentações e a distribuição de intervalos mais próxima dos 8,33 ms ideais. Para escolher entre eles, confira também o [erro das imagens geradas](#qualidade-do-movimento).
 

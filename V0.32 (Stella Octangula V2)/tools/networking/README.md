@@ -1,13 +1,14 @@
 # TRE Hana opt-in multiplayer networking
 
+The V0.32 desktop module embeds this transport. Use [startServer and connect](../../docs/STELLA_3D_REDE.pt-BR.md) or run the [two-script game](../examples/multiplayer/). The standalone workflow below is still supported.
+
 **[Host rooms, match players and synchronize physics](HOSTING.md)** · [Dedicated server](tre_host.py) · [Two-process demo](physics_demo.py)
 
 Run `python tre_host.py --console` to host locally. For matchmaking, ship `tre_host.py` beside `tre_net.py`. Add `tre_physics.py` when a game uses physics replication. The original single-server examples below only need `tre_net.py`.
 
 `tre_net.py` is an official **optional, standalone Python module** for small
 real-time games, using Python 3.11+ standard-library TCP sockets and optional
-mutually authenticated TLS. It is separate from the native renderer, physics,
-`import tre`, and the legacy loopback experiment in `tools/networking-local`.
+mutually authenticated TLS. It can run independently of the renderer and physics.
 It uses the Python standard library.
 It creates no socket, worker or listener merely on import.
 
@@ -195,7 +196,7 @@ Host must be a literal IPv4/IPv6 unicast address, not a DNS name or wildcard;
 `server_hostname` is the expected certificate SAN name, **not** another
 socket destination. If omitted the certificate must match the chosen IP.
 Certificate files must already exist, use standards-compliant CA key usage and leaf extensions, and be trusted by the game operator;
-there is no certificate downloads, external login or NAT traversal. Mutual TLS
+the standalone server does not fetch identities or request a port mapping. The integrated desktop server supports explicit `nat=True` via NAT-PMP. Mutual TLS
 was tested on real loopback sockets with a disposable local CA, not on an
 Internet or LAN deployment. Do not weaken certificate verification to make a
 connection work. Unverified clients, wrong certificate names/CA and plaintext

@@ -16,7 +16,7 @@ with find_match(8765, mode="arena", region="br", skill=1250) as player:
     input("Press Enter to leave")
 ```
 
-`--console` accepts commands only from the host's terminal. Omit it for a headless process with event logging. Use Ctrl+C to shut down. For a real game, supply the callbacks shown below. To play on a LAN, use a specific local interface address with `--host`, `--allow-remote`, `--cert`, `--key` and `--client-ca`. Clients pass `host`, `allow_remote=True`, `tls` and `server_hostname` to `find_match` just as for [mutual TLS](README.md#lan--online-with-tls-explicit-opt-in). Never put private keys in game downloads. This is self-hosting. No Internet address, NAT traversal or managed server is provisioned.
+`--console` accepts commands only from the host's terminal. Omit it for a headless process with event logging. Use Ctrl+C to shut down. For a real game, supply the callbacks shown below. To play on a LAN, use a specific local interface address with `--host`, `--allow-remote`, `--cert`, `--key` and `--client-ca`. Clients pass `host`, `allow_remote=True`, `tls` and `server_hostname` to `find_match` just as for [mutual TLS](README.md#lan--online-with-tls-explicit-opt-in). Never put private keys in game downloads. This is self-hosting. This room host provides no managed service. For a single game with opt-in NAT-PMP, use the [integrated desktop server](../../docs/STELLA_3D_REDE.pt-BR.md).
 
 | Terminal | Local Python API | Effect |
 | --- | --- | --- |
