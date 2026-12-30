@@ -4,13 +4,15 @@
 struct RenderTarget {
     enum Kind { Scene, Shadow, ShadowDepth, CameraImage, BlurImage };
     Kind kind=Scene;
-    GLuint fbo=0, depth=0, color=0, facing=0;
+    GLuint fbo=0, depth=0, color=0, facing=0, motion=0;
+    bool hdr=false;
     int width=0,height=0;
     void destroy() {
         if (fbo) gl.DeleteFramebuffers(1,&fbo);
         if (depth) releaseTextures(1,&depth);
         if (color) releaseTextures(1,&color);
         if (facing) releaseTextures(1,&facing);
+        if (motion) releaseTextures(1,&motion);
         *this={};
     }
     void bind() const {
@@ -18,7 +20,9 @@ struct RenderTarget {
         glViewport(0,0,width,height);
     }
     void resize(int w,int h,Kind requested) {
-        if (width==w && height==h && kind==requested && fbo) return;
+        bool extra=requested==Scene && stella::advanced();
+        bool wide=extra && stella::options.hdr;
+        if (width==w && height==h && kind==requested && fbo && bool(motion)==extra && wide==hdr) return;
         const bool light=requested==Shadow;
         const bool linear=requested==CameraImage || requested==BlurImage;
         GLint limit=0,previous=0;
@@ -27,7 +31,7 @@ struct RenderTarget {
             throw std::invalid_argument("Render target exceeds GPU or engine limits");
         glGetIntegerv(GL_FRAMEBUFFER_BINDING,&previous);
         RenderTarget next;
-        next.width=w; next.height=h; next.kind=requested;
+        next.hdr=wide; next.width=w; next.height=h; next.kind=requested;
         while (glGetError()!=GL_NO_ERROR) {}
         gl.GenFramebuffers(1,&next.fbo);
         gl.BindFramebuffer(GL_FRAMEBUFFER,next.fbo);
@@ -40,8 +44,8 @@ struct RenderTarget {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
             glTexImage2D(GL_TEXTURE_2D,0,format,w,h,0,channels,
-                         channels==GL_DEPTH_COMPONENT?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,nullptr);
-            metrics::bytes[texture]=size_t(w)*h*(channels==GL_RG?2:4);
+                         channels==GL_DEPTH_COMPONENT?GL_UNSIGNED_INT:format==GL_RGBA16F?GL_HALF_FLOAT:GL_UNSIGNED_BYTE,nullptr);
+            metrics::bytes[texture]=size_t(w)*h*(channels==GL_RG?2:format==GL_RGBA16F?8:4);
             gl.FramebufferTexture2D(GL_FRAMEBUFFER,target,GL_TEXTURE_2D,texture,0);
         };
         if (requested!=BlurImage) attach(next.depth,GL_DEPTH_ATTACHMENT,GL_DEPTH_COMPONENT24,GL_DEPTH_COMPONENT);
@@ -49,7 +53,8 @@ struct RenderTarget {
             glDrawBuffer(GL_NONE);
             glReadBuffer(GL_NONE);
         } else {
-            attach(next.color,GL_COLOR_ATTACHMENT0,GL_RGBA8,GL_RGBA);
+            attach(next.color,GL_COLOR_ATTACHMENT0,wide?GL_RGBA16F:GL_RGBA8,GL_RGBA);
+            if(extra)attach(next.motion,GL_COLOR_ATTACHMENT2,GL_RGBA16F,GL_RGBA);
             if (light) attach(next.facing,GL_COLOR_ATTACHMENT1,GL_RG8,GL_RG);
             GLenum attachments[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1};
             gl.DrawBuffers(light?2:1,attachments);

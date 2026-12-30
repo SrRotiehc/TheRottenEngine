@@ -125,7 +125,42 @@ def exercise(be,call,root):
     call(mixer.stop,"fx")
     call(mixer.close)
     be.flip()
+    check_renderer(be,call)
     print("STELLA_GAMEPLAY_OK")
+
+
+def check_renderer(be,call):
+    be.setFPS(0)
+    call(be.setRenderThreads,2)
+    box = be.loadModel("cube",pos=(0,0,-4))
+    floor = be.loadModel("cube",pos=(0,-1,-4),scale=(10,.1,10))
+    floor.addPhysics("static")
+    call(be.setPBR,box,metallic=.4,roughness=.3)
+    probes = call(be.bakeProbes,[(0,0,-4),(1,0,-4)],rays=8)
+    assert call(probes.sample,(0,0,-4))[0]>0
+    call(probes.apply,box)
+    call(be.setPostEffects,hdr=True,taa=True,ssao=.5,ssr=.45,adaptive=False)
+    be.setFrameInterpolation(True,mode="hybrid",multiplier=2)
+    crosshair = be.loadHud("square",pos=(118,78),size=(4,4))
+    for i in range(5):
+        box.pos(.03*i,0,-4)
+        floor.render()
+        box.render()
+        crosshair.render()
+        be.flip()
+        row = be.renderStats()
+        assert row["frameGenQuality"]==1 and row["cameraPasses"]>0,row
+        if i:
+            assert row["motionObjects"]>=1 and row["interpolatedFrames"]==1,row
+        else:
+            assert row["historyResets"]==1
+    print("HYBRID_OK",row["motionObjects"],row["frameGenGpuMs"],row["shaderCacheHits"])
+    be.setFrameInterpolation(False)
+    be.setPostEffects()
+    be.setRenderThreads(1)
+    be.setMaterialSorting(False)
+    box.render()
+    be.flip()
 
 
 if __name__=="__main__":

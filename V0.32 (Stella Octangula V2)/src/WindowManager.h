@@ -1,9 +1,16 @@
 #pragma once
 // One GL context, moved between compatible SDL drawables. GPU resources and
 // the simulation are shared. Only inactive views store a copy of render state.
+#include "StellaPass.h"
 namespace windows {
 using Id=std::uint64_t;
 struct Display {
+    stella::Options saved;
+    StellaPass pipeline;
+    generation::Timer timer;
+    int pressure=0,recovery=0;
+    bool explicitEffects=false;
+    void shutdown(){releaseHistory();pipeline.destroy();timer.shutdown();}
     RenderTarget previous,resolved[2];
     int last=0,multiplier=2;
     using Clock=std::chrono::steady_clock;
@@ -85,6 +92,8 @@ void select(Id id) {
     finishLayers();
     profileWindow();
     blue::Window::check(SDL_GL_MakeCurrent(next.properties.handle,g_context));
+    old.display.saved=std::move(stella::options);
+    stella::options=std::move(next.display.saved);
     old.properties=std::move(win);
     old.display.filter=reconstruction::presentationFilter;
     old.display.sharpness=reconstruction::presentationSharpness;
@@ -143,7 +152,8 @@ Id create(int width,int height,const std::string& title,bool resizable,int monit
     return registerWindow(std::move(extra));
 }
 void shutdown() {
-    for(auto& entry:all)entry.second.display.releaseHistory();
+    for(auto& entry:all)entry.second.display.shutdown();
+    stella::options={};stella::threads=1;stella::collecting=false;
     for (auto& entry:all) if (entry.first!=current) {
         entry.second.effectsFrame.destroy();
         entry.second.target.destroy();
@@ -159,7 +169,7 @@ void close(Id id) {
     if (all.size()==1) { frame.stopped=true; engineQuit(); return; }
     if (id==current) select(order.front()==id?order[1]:order.front());
     centerLock.close(state.properties.handle);
-    state.display.releaseHistory();
+    state.display.shutdown();
     state.effectsFrame.destroy();
     state.target.destroy();
     SDL_DestroyWindow(state.properties.handle);
@@ -203,3 +213,21 @@ void bind(py::module_& m) {
     m.def("windowFocused",[](){requireGL();return !offscreenOnly && SDL_GetKeyboardFocus()==g_window;});
 }
 } // namespace windows
+
+void captureStellaUI(){
+    auto& pass=windows::get(windows::current).display.pipeline;
+    reconstruction::State restore;
+    pass.ui.resize(w_x,w_y,RenderTarget::BlurImage);
+    pass.ui.bind();
+    if(!pass.hasUI){
+        glClearColor(0,0,0,0);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    struct Scope{
+        Scope(){stella::collecting=true;}
+        ~Scope(){stella::collecting=false;}
+    } scope;
+    drainLayer(1);
+    drainLayer(2);
+    pass.hasUI=true;
+}

@@ -2,11 +2,11 @@
 
 [Getting started](README.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Frame timing](API.md#frame-and-coordinate-guide) · [Error codes](API.md#error-codes) · [Compatibility](tools/COMPATIBILITY.md)
 
-Find all **594 public functions and methods** below. Each name counts once across overloads. Search for a method name or choose the type of object you already have.
+Find all **600 public functions and methods** below. Each name counts once across overloads. Search for a method name or choose the type of object you already have.
 
 ## Objects
 
-[tre (233)](#tre) · [AppStorage (7)](#appstorage) · [AssetTask (2)](#assettask) · [Atlas (1)](#atlas) · [AudioInput (9)](#audioinput) · [Camera (35)](#camera) · [CameraInput (9)](#camerainput) · [Font (1)](#font) · [FrameRecorder (4)](#framerecorder) · [Hud (37)](#hud) · [HudGroup (3)](#hudgroup) · [InputMap (8)](#inputmap) · [Interface (6)](#interface) · [Joint (2)](#joint) · [LiquidSurface (7)](#liquidsurface) · [Mixer (4)](#mixer) · [Model (103)](#model) · [ModelGroup (20)](#modelgroup) · [NavMesh (3)](#navmesh) · [Particles (16)](#particles) · [Prefab (2)](#prefab) · [PrefabInstance (2)](#prefabinstance) · [Preload (4)](#preload) · [Project (2)](#project) · [Ragdoll (2)](#ragdoll) · [RandomStream (7)](#randomstream) · [RayScene (2)](#rayscene) · [RenderCamera (4)](#rendercamera) · [RenderTexture (5)](#rendertexture) · [ScriptGroup (8)](#scriptgroup) · [Sound (2)](#sound) · [SpriteAnimation (8)](#spriteanimation) · [SpriteSheet (3)](#spritesheet) · [StateMachine (3)](#statemachine) · [StaticInstances (2)](#staticinstances) · [SurfaceTransition (3)](#surfacetransition) · [Text (2)](#text) · [TextureSource (3)](#texturesource) · [Timer (1)](#timer) · [Translations (1)](#translations) · [Video (13)](#video) · [VirtualTexture (3)](#virtualtexture) · [WorldStream (2)](#worldstream)
+[tre (237)](#tre) · [AppStorage (7)](#appstorage) · [AssetTask (2)](#assettask) · [Atlas (1)](#atlas) · [AudioInput (9)](#audioinput) · [Camera (35)](#camera) · [CameraInput (9)](#camerainput) · [Font (1)](#font) · [FrameRecorder (4)](#framerecorder) · [Hud (37)](#hud) · [HudGroup (3)](#hudgroup) · [InputMap (8)](#inputmap) · [Interface (6)](#interface) · [Joint (2)](#joint) · [LightProbes (2)](#lightprobes) · [LiquidSurface (7)](#liquidsurface) · [Mixer (4)](#mixer) · [Model (103)](#model) · [ModelGroup (20)](#modelgroup) · [NavMesh (3)](#navmesh) · [Particles (16)](#particles) · [Prefab (2)](#prefab) · [PrefabInstance (2)](#prefabinstance) · [Preload (4)](#preload) · [Project (2)](#project) · [Ragdoll (2)](#ragdoll) · [RandomStream (7)](#randomstream) · [RayScene (2)](#rayscene) · [RenderCamera (4)](#rendercamera) · [RenderTexture (5)](#rendertexture) · [ScriptGroup (8)](#scriptgroup) · [Sound (2)](#sound) · [SpriteAnimation (8)](#spriteanimation) · [SpriteSheet (3)](#spritesheet) · [StateMachine (3)](#statemachine) · [StaticInstances (2)](#staticinstances) · [SurfaceTransition (3)](#surfacetransition) · [Text (2)](#text) · [TextureSource (3)](#texturesource) · [Timer (1)](#timer) · [Translations (1)](#translations) · [Video (13)](#video) · [VirtualTexture (3)](#virtualtexture) · [WorldStream (2)](#worldstream)
 
 ## How to read the tables
 
@@ -34,6 +34,7 @@ Find all **594 public functions and methods** below. Each name counts once acros
 | <a name="tre-atlas"></a>`tre.atlas(image, columns, rows, *, padding=0)` | `Atlas` | Use a fixed grid. Set padding to the repeated edge width, in pixels per side, to exclude it from each sprite. |
 | <a name="tre-audioinputdevices"></a>`tre.audioInputDevices()` | `list[str]` | List local SDL audio-input names. Empty enumeration may still permit a system default. Does not record. |
 | <a name="tre-audiomixer"></a>`tre.audioMixer(*, persistent=False)` | `Mixer` | Create a mixer scoped to this scene or the whole game. |
+| <a name="tre-bakeprobes"></a>`tre.bakeProbes(points, *, rays=32, distance=32.0, sky=(0.16, 0.19, 0.25), bounce=0.5, mask=4294967295)` | `LightProbes` | Bake sky visibility and one diffuse color bounce against CPU physics geometry. |
 | <a name="tre-bindaction"></a>`tre.bindAction(name, keys, *, context=None)` | `None` | Bind an action to a key or list of keys, mouse buttons, controller inputs and touch regions. |
 | <a name="tre-bugreport"></a>`tre.bugReport(path=None, *, description='', error=None, includeErrorText=False)` | `dict` | Return a local JSON-compatible diagnostic snapshot; optional .json save. Raw exception text is opt-in; no automatic external submission, host name or environment collection. |
 | <a name="tre-cachestats"></a>`tre.cacheStats()` | `dict` | Read aggregate hits, misses, evictions and estimated cached payload bytes in `textureRAM`, `textureVRAM`, `meshRAM` and `sphereVRAM`. Keys include path, modification time and variant. |
@@ -180,12 +181,15 @@ Find all **594 public functions and methods** below. Each name counts once acros
 | <a name="tre-setmousecap"></a>`tre.setMouseCap(on)` | `None` | Pass `True` for hidden relative mouse look or `False` for a free, visible cursor. Pass False to clear a center lock too; True retains an active center lock in this window. Unsupported changes to relative mode can raise `RuntimeError`. |
 | <a name="tre-setmousegrab"></a>`tre.setMouseGrab(on)` | `None` | Leaves relative mode and clears the center lock. Pass `True` to confine the visible pointer to the focused window or `False` to release it. |
 | <a name="tre-setmouselock"></a>`tre.setMouseLock(on, restore=None)` | `None` | True confines the cursor to the center of the selected window. On release, `restore=True` frees the cursor at its saved position before locking; `restore=False` frees it at the center. With None/omitted the previous grab and relative-mode behavior is preserved. Explicit position requires a focused window and OS support. Windows/X11 support native confinement with SDL 2.0.18+. Wayland and unsupported backends use focused relative capture with a fixed logical center. Combine with setMouseCap(True) for continuous look deltas. |
+| <a name="tre-setpbr"></a>`tre.setPBR(model, *, metallic=0.0, roughness=0.5, occlusion=1.0, enabled=True)` | `None` | Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1. |
 | <a name="tre-setphysicsauto"></a>`tre.setPhysicsAuto(on)` | `None` | Controls automatic physics updates during `tre.flip()`. Enabled by default. Disable it for manual stepping. |
 | <a name="tre-setphysicsauto2d"></a>`tre.setPhysicsAuto2D(on)` | `None` | Enables or disables the default automatic 2D step on `tre.flip()`. The 3D setting is independent. |
+| <a name="tre-setposteffects"></a>`tre.setPostEffects(*, hdr=False, exposure=1.0, taa=False, ssao=0.0, ssr=0.0, adaptive=True)` | `None` | Configure the selected desktop window's raster postprocessing and hybrid interpolation policy. |
 | <a name="tre-setprofiler"></a>`tre.setProfiler(enabled=True, *, frames=240, thresholdMs=16.67)` | `None` | Enable or reset a ring of 1–10000 frames and define a slow-frame threshold in milliseconds. |
 | <a name="tre-setraytracing"></a>`tre.setRayTracing(enabled=True, *, backend='auto', width=None, height=None, bounces=1, reflectivity=0.2, mode='strict', transfer='direct')` | `None` | Enable [global RT](docs/HANA_V2.pt-BR.md) before drawing. Strict uses the original eligibility rules. Hybrid enables up to four diffuse sampler combinations with optional cutouts on desktop GL. Vulkan offers direct or experimental pbo transfer. |
 | <a name="tre-setraytracingthreads"></a>`tre.setRayTracingThreads(count=0)` | `None` | Use 1–32 CPU workers, including the calling thread. Zero selects up to 16 using the available hardware. Starts with one. Tiny frames limit parallelism and the web build uses one worker. |
 | <a name="tre-setrenderdepth"></a>`tre.setRenderDepth(depth=5000.0)` | `None` | Sets the selected window camera’s far clipping plane in world units. Pass a finite number greater than 0.1, before drawing or before start(). Call without arguments to restore 5000. Distances above 5000 enable logarithmic camera depth for closely spaced surfaces. Shadow distance, HUD and physics stay unchanged. |
+| <a name="tre-setrenderthreads"></a>`tre.setRenderThreads(count=1)` | `None` | Use one or two CPU threads to prepare long opaque material-sorted draw runs on desktop. |
 | <a name="tre-setresolution"></a>`tre.setResolution()`<br>`tre.setResolution(width, height)` | `None` | Sets a fixed internal render size in windowed and fullscreen modes. Call without arguments to follow the drawable size again. Change it before drawing. In Hana, both forms disable dynamic resolution in the current window. |
 | <a name="tre-setscene"></a>`tre.setScene(factory)` | `None` | Start a scene. The factory sets up a round and may return a cleanup callback. |
 | <a name="tre-setsensor"></a>`tre.setSensor(id, enabled)` | `None` | Explicitly enable/disable a standalone device sensor. |
@@ -472,6 +476,15 @@ Find all **594 public functions and methods** below. Each name counts once acros
 | --- | --- | --- |
 | <a name="joint-close"></a>`joint.close()` | `None` | Unregister the joint without removing either body. |
 | <a name="joint-step"></a>`joint.step(dt)` | `None` | Apply the constraint once. Automatic at 120 Hz unless auto=False. |
+
+## LightProbes
+
+[Objects](#objects) · [Input names](docs/INPUT.md#key-names)
+
+| Call | Returns | Behavior |
+| --- | --- | --- |
+| <a name="lightprobes-apply"></a>`lightProbes.apply(*models)` | `None` | Update the extra linear diffuse irradiance at the origin of each model. |
+| <a name="lightprobes-sample"></a>`lightProbes.sample(position)` | `tuple[float,float,float]` | Interpolate up to four nearby probes by inverse squared distance. |
 
 ## LiquidSurface
 

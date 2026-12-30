@@ -63,6 +63,12 @@ RESULTS = {
     "Interface.close": "None",
     "tre.createUI": "Interface",
     "tre.debugDraw": "None",
+    "tre.setRenderThreads": "None",
+    "tre.setPostEffects": "None",
+    "tre.setPBR": "None",
+    "LightProbes.sample": "tuple[float,float,float]",
+    "LightProbes.apply": "None",
+    "tre.bakeProbes": "LightProbes",
     # End Stella
     "tre.loadScripts": "ScriptGroup", "ScriptGroup.add": "ModuleType",
     "ScriptGroup.get": "ModuleType", "ScriptGroup.enable": "None",

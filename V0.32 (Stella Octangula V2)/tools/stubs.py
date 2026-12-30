@@ -99,6 +99,18 @@ def render(tre):
             out.append("class "+owner+("("+base+")" if base!="object" else "")+":")
             if not methods:
                 out.append("    ...")
+            if owner=="PrefabInstance":
+                out.extend(["    model: Model","    data: dict","    scripts: ScriptGroup | None","    sounds: dict[str,Sound]"])
+            if owner=="Translations":
+                out.extend(["    language: str","    def __call__(self, key: str, **values: Any) -> str: ..."])
+            if owner=="Ragdoll":
+                out.extend(["    model: Model","    bodies: dict[str,Model]","    joints: list[Joint]"])
+            if owner=="StateMachine":
+                out.extend(["    current: str | None","    elapsed: float"])
+            if owner=="LightProbes":
+                out.append("    samples: tuple")
+            if owner=="WorldStream":
+                out.append("    cells: dict[tuple[int,int],Any]")
             if owner=="ScriptGroup":
                 out.append("    shared: dict")
             if owner=="InputMap":

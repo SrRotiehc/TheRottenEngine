@@ -17,6 +17,7 @@ constexpr const char* fragment=R"GLSL(#version 330 core
 uniform sampler2D aImage;
 uniform sampler2D bImage;
 uniform sampler2D flowMap;
+uniform sampler2D previousMotion,currentMotion;
 uniform sampler2D historyImage;
 uniform float historyWeight;
 uniform float vectorScale;
@@ -127,6 +128,25 @@ bool bridge(vec2 pos,vec2 dir,vec4 newer,out vec4 value){
     }
     return false;
 }
+// Native rigid-motion vectors map current to previous pixels. At an
+// occluding edge prefer the visible surface. A rejected candidate falls
+// through to image-space flow, or the current sample in low-cost mode.
+bool surfaceWarp(vec2 pos,out vec4 result){
+    vec4 v=texture(currentMotion,(pos+.5)/sourceSize);
+    if(v.w<=0.)return false;
+    vec2 shift=v.xy*sourceSize;
+    vec2 p=pos-shift*timeFraction, q=p+shift;
+    if(!inside(p) || !inside(q))return false;
+    vec4 prev=texture(previousMotion,(p+.5)/sourceSize);
+    vec4 next=texture(currentMotion,(q+.5)/sourceSize);
+    if(next.w<=0. || prev.z<=0. || abs(prev.z-next.z)>.065 ||
+       length((next.xy-v.xy)*sourceSize)>2.0){
+        result=bilinear(bImage,pos);
+        return true;
+    }
+    result=mix(bilinear(aImage,p),bilinear(bImage,q),timeFraction);
+    return true;
+}
 vec4 between(vec2 pos){
     vec4 newer=bilinear(bImage,pos);
     float delta=distanceRGBA(bilinear(aImage,pos),newer);
@@ -195,6 +215,9 @@ void main(){
     bool temporal=operation==2 || operation==4 || operation==6 || operation==8 || operation==9;
     if(temporal && (timeFraction==0.0 || timeFraction==1.0)){
         outColor=timeFraction==0.0?bilinear(aImage,pos):bilinear(bImage,pos);
+    }else if(operation==10 || operation==11){
+        if(!surfaceWarp(pos,outColor))
+            outColor=operation==10?between(pos):bilinear(bImage,pos);
     }else if(operation==6 || operation==8 || operation==9)outColor=between(pos);
     else if(operation==7)outColor=reconstruct(pos);
     else if(temporal){
@@ -280,10 +303,10 @@ int interpolation(const std::string& mode){
 // State is local to this GPU pass. Framebuffer resize and the shader must not
 // disrupt an already queued HUD, camera pass, texture upload or the next frame.
 struct State {
-    GLint read=0,draw=0,viewport[4]{},active=0,texture[4]{},sampler[4]{},shader=0,vao=0;
+    GLint read=0,draw=0,viewport[4]{},active=0,texture[6]{},sampler[6]{},shader=0,vao=0;
     GLboolean depth,blend,scissor,cull,dither,write[4]{};
     int units;
-    explicit State(bool temporal=false):units(temporal?4:2){
+    explicit State(bool temporal=false,bool extra=false):units(extra?6:temporal?4:2){
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
         glGetIntegerv(GL_VIEWPORT,viewport);
@@ -363,9 +386,15 @@ std::shared_ptr<Canvas> trajectories(const Canvas& field){
     return paths;
 }
 void draw(GLuint a,GLuint b,int w,int h,int operation,float sharpness,float t=0,
-          std::array<float,2> motion={0,0},bool opaque=false,GLuint field=0,GLuint history=0,float weight=0,bool pyramid=false){
+          std::array<float,2> motion={0,0},bool opaque=false,GLuint field=0,GLuint history=0,float weight=0,bool pyramid=false,GLuint prev=0,GLuint curr=0){
     prepare();
     beginPass(program,a,b,opaque);
+    if(prev && curr){
+        gl.ActiveTexture(GL_TEXTURE0+4);gl.BindSampler(4,0);glBindTexture(GL_TEXTURE_2D,prev);
+        gl.ActiveTexture(GL_TEXTURE0+5);gl.BindSampler(5,0);glBindTexture(GL_TEXTURE_2D,curr);
+        gl.Uniform1i(gl.GetUniformLocation(program,"previousMotion"),4);
+        gl.Uniform1i(gl.GetUniformLocation(program,"currentMotion"),5);
+    }
     if(field){
         gl.ActiveTexture(GL_TEXTURE0+2);gl.BindSampler(2,linearSampler);glBindTexture(GL_TEXTURE_2D,field);
         gl.ActiveTexture(GL_TEXTURE0+3);gl.BindSampler(3,linearSampler);glBindTexture(GL_TEXTURE_2D,history?history:b);

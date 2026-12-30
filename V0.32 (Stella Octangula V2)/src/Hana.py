@@ -4867,3 +4867,81 @@ def debugDraw(*models,rays=(),vectors=(),contacts=(),bounds=()):
         p = camera.worldToScreen(point)
         if p:
             loadHud("circle",pos=(p[0]-3,p[1]-3),size=(6,6),color=(255,75,75)).render()
+
+
+def setRenderThreads(count=1):
+    """Use one or two CPU threads to prepare long opaque material-sorted draw runs on desktop."""
+    _renderThreads(count)
+
+
+def setPostEffects(*,hdr=False,exposure=1.,taa=False,ssao=0.,ssr=0.,adaptive=True):
+    """Configure the selected desktop window's raster postprocessing and hybrid interpolation policy."""
+    exposure,ssao,ssr = map(_finite_number,(exposure,ssao,ssr))
+    if not (0<exposure<=32 and 0<=ssao<=1 and 0<=ssr<=1):
+        raise ValueError("Expected exposure in (0,32] and ssao/ssr in [0,1]")
+    _stellaEffects(bool(hdr),bool(taa),ssao,ssr,exposure,bool(adaptive))
+
+
+def setPBR(model,*,metallic=0.,roughness=.5,occlusion=1.,enabled=True):
+    """Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1."""
+    values = tuple(map(_finite_number,(metallic,roughness,occlusion)))
+    if any(x<0 or x>1 for x in values):
+        raise ValueError("PBR parameters must be in [0,1]")
+    _surface(model,values if enabled else (-1.,.5,1.))
+
+
+class LightProbes:
+    """Static diffuse irradiance samples in world coordinates."""
+    def __init__(self,samples):
+        self.samples = tuple((_xyz(p),_xyz(rgb)) for p,rgb in samples)
+        if not self.samples:
+            raise ValueError("Expected at least one light probe")
+
+    def sample(self,position):
+        """Interpolate up to four nearby probes by inverse squared distance."""
+        import heapq
+        point = _xyz(position)
+        samples = heapq.nsmallest(4,((_math.dist(point,p),rgb) for p,rgb in self.samples))
+        if samples[0][0]<1e-6:
+            return samples[0][1]
+        weights = [1/(distance*distance) for distance,_ in samples]
+        total = sum(weights)
+        return tuple(sum(w*sample[1][i] for w,sample in zip(weights,samples))/total for i in range(3))
+
+    def apply(self,*models):
+        """Update the extra linear diffuse irradiance at the origin of each model."""
+        for model in models:
+            _irradiance(model,self.sample(model.pos()))
+
+
+def bakeProbes(points,*,rays=32,distance=32.,sky=(.16,.19,.25),bounce=.5,mask=4294967295):
+    """Bake sky visibility and one diffuse color bounce against CPU physics geometry."""
+    if type(rays) is not int or not 4<=rays<=512 or not 0<=bounce<=1 or not 0<_finite_number(distance)<=1e9:
+        raise ValueError("Expected 4..512 rays, positive distance and bounce in [0,1]")
+    sky = _xyz(sky)
+    if min(sky)<0:
+        raise ValueError("Negative irradiance")
+    directions = []
+    for i in range(rays):
+        y = (i+.5)/rays
+        radius = _math.sqrt(1-y*y)
+        angle = i*2.399963229728653
+        directions.append((_math.cos(angle)*radius,y,_math.sin(angle)*radius))
+    output = []
+    for point in points:
+        p = _xyz(point)
+        hits = raycastBatch([(p,v,distance) for v in directions],mask)
+        value = [0.,0.,0.]
+        for v,hit in zip(directions,hits):
+            if hit:
+                # Approximate the incoming sky at the hit by a visibility ray.
+                q = _add(hit[2],_mul(v,-.002))
+                visible = raycast(q,(0,1,0),distance,mask) is None
+                gain = bounce*(1.-hit[1]/distance) if visible else 0.
+                albedo = tuple((c/255.)**2.2*gain for c in hit[0].color())
+            else:
+                albedo = (1.,1.,1.)
+            for channel in range(3):
+                value[channel] += sky[channel]*albedo[channel]*2*v[1]/rays
+        output.append((p,value))
+    return LightProbes(output)

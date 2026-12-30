@@ -509,6 +509,8 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="interface-textbox"></a>`interface.textBox(key, rect, value, *, limit=128)` | Edit a single line using SDL text input and Backspace. |
 | <a name="joint-close"></a>`joint.close()` | Unregister the joint without removing either body. |
 | <a name="joint-step"></a>`joint.step(dt)` | Apply the constraint once. Automatic at 120 Hz unless auto=False. |
+| <a name="lightprobes-apply"></a>`lightProbes.apply(*models)` | Update the extra linear diffuse irradiance at the origin of each model. |
+| <a name="lightprobes-sample"></a>`lightProbes.sample(position)` | Interpolate up to four nearby probes by inverse squared distance. |
 | <a name="mixer-close"></a>`mixer.close()` | Stop all channels of this mixer. |
 | <a name="mixer-play"></a>`mixer.play(bus, sound, volume=1.0, loop=False, **options)` | Play a sound on a bus. Spatial options are forwarded to playSound(). |
 | <a name="mixer-stop"></a>`mixer.stop(bus)` | Stop all active voices on one bus. |
@@ -529,6 +531,7 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="statemachine-update"></a>`stateMachine.update(dt)` | Advance the active state. A returned state name requests a transition. |
 | <a name="translations-select"></a>`translations.select(language)` | Select a catalog for subsequent lookups. |
 | <a name="tre-audiomixer"></a>`tre.audioMixer(*, persistent=False)` | Create a mixer scoped to this scene or the whole game. |
+| <a name="tre-bakeprobes"></a>`tre.bakeProbes(points, *, rays=32, distance=32.0, sky=(0.16, 0.19, 0.25), bounce=0.5, mask=4294967295)` | Bake sky visibility and one diffuse color bounce against CPU physics geometry. |
 | <a name="tre-createjoint"></a>`tre.createJoint(a, b, kind='distance', *, length=None, stiffness=80.0, damping=8.0, axis=(0, 1, 0), auto=True)` | Make a distance, rope, damped spring or planar hinge constraint between two models. |
 | <a name="tre-createnavmesh"></a>`tre.createNavMesh(vertices, triangles=None, *, maxSlope=50.0)` | Build a walkable graph from world-space triangles or a frozen snapshot of a model. |
 | <a name="tre-createragdoll"></a>`tre.createRagdoll(model, nodes=None, *, radius=0.08, mass=1.0)` | Create a scene-owned positional ragdoll from the chosen skeletal nodes. |
@@ -538,6 +541,9 @@ Set display and lighting controls before submitting a frame. Display settings be
 | <a name="tre-loadprefab"></a>`tre.loadPrefab(source)` | Load a trusted dictionary, JSON file or project archive containing prefab.json. |
 | <a name="tre-restart"></a>`tre.restart()` | Restart a standalone desktop Python game with its original arguments or restart the Android activity. |
 | <a name="tre-setccd"></a>`tre.setCCD(body, enabled=True)` | Sweep a dynamic sphere, circle or box against static boxes and balls during each physics step. |
+| <a name="tre-setpbr"></a>`tre.setPBR(model, *, metallic=0.0, roughness=0.5, occlusion=1.0, enabled=True)` | Opt into the raster GGX material with metallic, roughness and ambient occlusion in 0..1. |
+| <a name="tre-setposteffects"></a>`tre.setPostEffects(*, hdr=False, exposure=1.0, taa=False, ssao=0.0, ssr=0.0, adaptive=True)` | Configure the selected desktop window's raster postprocessing and hybrid interpolation policy. |
+| <a name="tre-setrenderthreads"></a>`tre.setRenderThreads(count=1)` | Use one or two CPU threads to prepare long opaque material-sorted draw runs on desktop. |
 | <a name="tre-solveik"></a>`tre.solveIK(model, chain, target, *, iterations=12, tolerance=0.001)` | Solve a parent-to-child chain in model space with FABRIK and apply node translations. |
 | <a name="tre-statemachine"></a>`tre.stateMachine(model=None, *, fade=0.15)` | Create an independent gameplay or animation state machine. |
 | <a name="tre-streamworld"></a>`tre.streamWorld(loader, *, size=64, radius=2, budget=2, unload=None)` | Create an XZ chunk stream from a loader(x,z) returning a disposable object. |

@@ -20,8 +20,24 @@ void displayFrame(bool primary=true){
     d.intervalCount=0;
     if(!sceneTarget.fbo){d.valid=false;d.releaseResolved();return;}
     MeasureStage timer{stats.upscaleMs};
+    const bool enhanced=stella::advanced() && sceneTarget.motion;
+    const bool hybrid=enhanced && d.interpolate && d.interpolation==10;
+    if(d.interpolate){
+        d.timer.poll();
+        stats.frameGenGpuMs=d.timer.measured;
+    }
+    if(hybrid){
+        // Hysteresis: keep fast native warp for at least 45 good frames
+        // after persistent missed slots or expensive optical estimation.
+        double budget=1000./(g_targetFps>0?g_targetFps:60)/d.multiplier;
+        if(!stella::options.adaptive)d.pressure=d.recovery=0;
+        else if(lastStats.skippedFrames || d.timer.measured>budget*.7){
+            d.pressure=std::min(4,d.pressure+1);d.recovery=0;
+        }else if(d.pressure>0 && ++d.recovery>=45)d.pressure=d.recovery=0;
+        stats.genQuality=d.pressure<3?1:0;
+    }
     const bool requested=reconstruction::presentationFilter==reconstruction::Temporal;
-    if(!requested && !d.interpolate){presentScene(smoothing);return;}
+    if(!enhanced && !requested && !d.interpolate){presentScene(smoothing);return;}
     int w=0,h=0;
     SDL_GL_GetDrawableSize(g_window,&w,&h);
     if(w<=0 || h<=0){d.valid=false;return;}
@@ -29,20 +45,20 @@ void displayFrame(bool primary=true){
     const bool temporal=requested && rect.w>=w_x && rect.h>=w_y &&
                         (rect.w>w_x || rect.h>w_y);
     const bool pyramid=d.interpolate && reconstruction::hierarchical(d.interpolation);
-    const bool flow=d.interpolate && reconstruction::usesFlow(d.interpolation);
+    const bool flow=d.interpolate && (reconstruction::usesFlow(d.interpolation) || (hybrid && stats.genQuality==1));
     if(!temporal){
         d.releaseResolved();
-        if(!d.interpolate){d.releaseHistory();presentScene(smoothing);return;}
+        if(!enhanced && !d.interpolate){d.releaseHistory();presentScene(smoothing);return;}
     }
     {
-        reconstruction::State restore(temporal || flow);
-        if(d.previous.width!=w_x || d.previous.height!=w_y){
+        reconstruction::State restore(temporal || flow || enhanced,hybrid);
+        if(d.previous.width!=w_x || d.previous.height!=w_y || bool(d.previous.motion)!=enhanced){
             d.valid=false;
             d.previous.resize(w_x,w_y,RenderTarget::Scene);
         }
         if(d.valid && (w!=d.drawableW || h!=d.drawableH))d.valid=false;
         if(temporal && !d.resolved[d.last].color)d.valid=false;
-        if(d.valid && (temporal || flow || d.interpolation==4)){
+        if(d.valid && (enhanced || temporal || flow || d.interpolation==4)){
             auto discontinuity=[](double a,double b){return std::abs(std::remainder(a-b,360.))>35;};
             if(discontinuity(d.lastYaw,g_camera.yaw) || discontinuity(d.lastPitch,g_camera.pitch) ||
                discontinuity(d.lastRoll,g_camera.roll) || std::abs(d.lastFov-g_camera.fov)>15 ||
@@ -51,6 +67,7 @@ void displayFrame(bool primary=true){
             for(int k=0;k<3;k++)if(std::abs(g_camera.pos[k]-d.lastEye[k])>32)d.valid=false;
         }
         if(!d.valid)++stats.historyResets;
+        if(enhanced)d.pipeline.finish(d.previous,d.valid);
         d.lastEye=g_camera.pos;d.lastYaw=g_camera.yaw;d.lastPitch=g_camera.pitch;
         d.lastRoll=g_camera.roll;d.lastFov=g_camera.fov;d.lastZoom=g_camera.zoom;
         d.drawableW=w;d.drawableH=h;
@@ -62,6 +79,7 @@ void displayFrame(bool primary=true){
             return paceEnabled(primary) && PresentationClock::now()>=slotDeadline(2*slot+1,2*count);
         };
         if(d.valid && ((flow && !late(count-1)) || accumulate)){
+            generation::Sample elapsed(flow?&d.timer:nullptr);
             double temporalOnly=0;
             MeasureStage generation{flow?stats.frameGenMs:temporalOnly};
             field=reconstruction::estimate(d.previous.color,sceneTarget.color,w_x,w_y,
@@ -80,17 +98,21 @@ void displayFrame(bool primary=true){
         if(d.valid && d.interpolate){
             // Gather once per real pair, never for temporal-only frames.
             if(field && d.interpolation==reconstruction::Cascade && !late(count-1)){
+                generation::Sample elapsed(&d.timer);
                 MeasureStage generation{stats.frameGenMs};
                 paths=reconstruction::trajectories(*field);
             }
             for(int slot=1;slot<count;++slot){
                 if(late(slot) || (flow && !field)){++stats.skippedFrames;continue;}
                 {
+                    generation::Sample elapsed(&d.timer);
                     MeasureStage generation{stats.frameGenMs};
                     output();
-                    reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,d.interpolation,
+                    reconstruction::draw(d.previous.color,sceneTarget.color,w_x,w_y,hybrid && !flow?11:d.interpolation,
                                          0,float(slot)/count,d.motion,true,flow?field->image->id:0,
-                                         paths?paths->image->id:0);
+                                         paths?paths->image->id:0,0,false,
+                                         hybrid?d.previous.motion:0,hybrid?sceneTarget.motion:0);
+                    if(enhanced)d.pipeline.composite(rect);
                 }
                 if(paceEnabled(primary)){
                     glFlush();
@@ -126,6 +148,10 @@ void displayFrame(bool primary=true){
     }
     if(temporal)gl.BindFramebuffer(GL_FRAMEBUFFER,0);
     else presentScene(smoothing);
+    if(enhanced){
+        d.pipeline.composite(rect);
+        d.pipeline.hasUI=false;
+    }
     // The next real draw clears its own depth and color. Keep this scene as
     // history without a full-size color copy, even at native resolution.
     std::swap(sceneTarget,d.previous);
@@ -140,8 +166,8 @@ void applyDisplay(Display& d){
     if(d.dynamic){
         x=std::max(1,int(std::round(w*d.scale)));
         y=std::max(1,int(std::round(h*d.scale)));
-    }else if(d.interpolate && !x){x=w;y=h;}
-    if(x!=sceneTarget.width || y!=sceneTarget.height){
+    }else if((d.interpolate || stella::advanced()) && !x){x=w;y=h;}
+    if(x!=sceneTarget.width || y!=sceneTarget.height || bool(sceneTarget.motion)!=stella::advanced() || sceneTarget.hdr!=stella::options.hdr){
         setResolution(x,y);
         d.valid=false;
     }
@@ -158,12 +184,12 @@ void manualResolution(int width,int height){
     d.valid=false;
     d.frames=0;
     d.average=0;
-    if(!width && d.interpolate)applyDisplay(d);
+    if(!width && (d.interpolate || stella::advanced()))applyDisplay(d);
 }
 void adjustDisplay(){
     auto& d=get(current).display;
     if(!d.dynamic){
-        if(d.interpolate)applyDisplay(d);
+        if(d.interpolate || stella::advanced())applyDisplay(d);
         return;
     }
     // Some software drivers time only the queued GPU work, while the
@@ -186,12 +212,41 @@ Display& displaySettings(){
     if(g_frameStage==FrameStage::Drawing)
         throw std::runtime_error("TRE set display options before drawing.");
     auto& d=get(current).display;
-    if(!d.dynamic && !d.interpolate){
+    if(!d.dynamic && !d.interpolate && !stella::advanced()){
         d.originalW=sceneTarget.width;d.originalH=sceneTarget.height;
     }
     return d;
 }
+void checkStella(){
+#if defined(TRE_WEB_EXPERIMENT) || defined(TRE_GLES_BACKEND)
+    throw py::value_error("Stella temporal rendering requires desktop OpenGL");
+#else
+    if(glCaps.drawBuffers<3 || glCaps.colorAttachments<3 || glCaps.textureUnits<6)
+        throw std::runtime_error("Stella needs three draw buffers and six texture units");
+#endif
+}
+void changeStella(Display& d,stella::Options next){
+    if(next.active)checkStella();
+    auto old=std::move(stella::options);
+    stella::options=std::move(next);
+    try{
+        if(stella::advanced())d.pipeline.prepare();
+        applyDisplay(d);
+    }catch(...){stella::options=std::move(old);throw;}
+    d.releaseHistory();
+    if(!stella::advanced())d.pipeline.destroy();
+    d.pressure=d.recovery=0;
+}
 void bindDisplay(py::module_& m){
+    m.def("_stellaEffects",[](bool hdr,bool taa,float ao,float reflection,float exposure,bool adaptive){
+        auto& d=displaySettings();
+        stella::Options s;
+        s.hdr=hdr;s.taa=taa;s.ao=ao;s.reflection=reflection;s.exposure=exposure;s.adaptive=adaptive;
+        bool requested=hdr || taa || ao>0 || reflection>0;
+        s.active=requested || (d.interpolate && d.interpolation==10);
+        changeStella(d,std::move(s));
+        d.explicitEffects=requested;
+    });
     m.def("setUpscaling",[](const std::string& mode,float sharpness,float history,bool cut){
         reconstruction::unit(history,"setUpscaling() history");
         const int old=reconstruction::presentationFilter;
@@ -217,7 +272,8 @@ void bindDisplay(py::module_& m){
     },py::arg("on"),py::arg("targetFPS")=60,py::arg("minScale")=.5,py::arg("maxScale")=1.);
     m.def("setFrameInterpolation",[](bool on,std::array<float,2> motion,bool cut,const std::string& mode,int multiplier){
         if(multiplier<2 || multiplier>4)throw py::value_error("TRE multiplier must be 2, 3 or 4.");
-        const int op=reconstruction::interpolation(mode);
+        const int op=mode=="hybrid"?10:reconstruction::interpolation(mode);
+        if(on && op==10)checkStella();
         if(!std::isfinite(motion[0]) || !std::isfinite(motion[1]))
             throw py::value_error("TRE motion needs finite pixel offsets.");
         auto& d=displaySettings();
@@ -227,11 +283,18 @@ void bindDisplay(py::module_& m){
             if(reconstruction::usesFlow(op))reconstruction::prepareFlow();
             if(op==reconstruction::Cascade)reconstruction::prepareTrajectories();
         }
+        bool extra=d.explicitEffects || (on && op==10);
+        if(extra!=stella::advanced()){
+            stella::Options next;
+            next.active=extra;
+            next.adaptive=stella::options.adaptive;
+            changeStella(d,std::move(next));
+        }
         if(cut || on!=d.interpolate || (on && d.interpolation!=op))d.valid=false;
         if(on!=d.interpolate || multiplier!=d.multiplier || op!=d.interpolation)d.resetRates();
         d.multiplier=multiplier;
         d.interpolation=op;
-        if(!on && reconstruction::presentationFilter!=reconstruction::Temporal)d.releaseHistory();
+        if(!on && !stella::advanced() && reconstruction::presentationFilter!=reconstruction::Temporal)d.releaseHistory();
         d.interpolate=on;d.motion=motion;
         applyDisplay(d);
     },py::arg("on"),py::arg("motion")=std::array<float,2>{0,0},py::arg("cut")=false,py::arg("mode")="blend",

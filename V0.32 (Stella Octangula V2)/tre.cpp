@@ -16,6 +16,11 @@
 #include "src/Gpu.h"
 #include "TreIcon.h"
 #include <functional>
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(__ANDROID__)
+#include <filesystem>
+#include <fstream>
+#include <future>
+#endif
 #include <bitset>
 #include "HanaSource.h"
 #include <limits>
@@ -370,6 +375,8 @@ struct RenderStats {
     int objectLights=0;
     double cpuMs=0,gpuMs=0,upscaleMs=0,intermediateSwapMs=0,lightingMs=0,rayTracingMs=0;
     int culledLights=0,interpolatedFrames=0,historyResets=0,motionPasses=0,temporalFrames=0;
+    double frameGenGpuMs=-1;
+    int motionObjects=0,parallelSorts=0,genQuality=-1;
     double frameGenMs=0,framePacingMs=0,scriptMs=0;
     int skippedFrames=0;
     unsigned textureBreaks=0,stateBreaks=0,capacityBreaks=0;
@@ -381,6 +388,20 @@ struct MeasureStage {
     ~MeasureStage(){ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();}
 };
 #include "src/Metrics.h"
+#include "src/GenerationTimer.h"
+#include "src/ProgramCache.h"
+namespace stella {
+using Clip = std::array<float,16>;
+struct Options {
+    bool active=false,hdr=false,taa=false,adaptive=true;
+    float ao=0,reflection=0,exposure=1;
+    int phase=0;
+    std::unordered_map<std::uint64_t,Clip> before,now;
+} options;
+bool collecting=false;
+int threads=1;
+
+}
 struct LodList;
 bool defaultCast=true,sortMaterials=false,profileOverlay=false,profileActive=false,profileRays=false;
 std::optional<bool> defaultAlpha;
@@ -404,6 +425,8 @@ struct Model_set : phys::Transform {
     int shadowQuality=-1, facingMode=0;
     float cutoff=-1,opacity=1;
     float specular=-1,shininess=-1,emission=0,reflectivity=-1;
+    std::array<float,3> surface{-1,.5f,1},irradiance{};
+    std::uint64_t motionId=0;
     bool overrideDiffuse=false,overrideNormal=false;
     std::uint64_t mapRevision=0;
     std::shared_ptr<Canvas> diffuseOverride,normalOverride;
@@ -433,6 +456,7 @@ bool androidBackground=false,androidResumeFrame=false,androidContextLost=false;
 #endif
 bool offscreenCaptureActive=false,offscreenAlphaCapture=false;
 bool offscreenOnly=false;
+namespace stella { bool advanced(){return options.active && !offscreenCaptureActive;} }
 void requirePresentedWindow(const char* operation){
     if(offscreenOnly)
         throw std::runtime_error(std::string("TRE ")+operation+" is not available in startOffscreen() mode.");
@@ -498,6 +522,14 @@ void clearFrame(){
     metrics::clock.begin();
     effects::begin();
     bindScene();
+    if(stella::advanced() && sceneTarget.motion && effects::frame.stage!=effects::Frame::Capturing){
+        GLenum aux[]={GL_NONE,GL_NONE,GL_COLOR_ATTACHMENT2};
+        gl.DrawBuffers(3,aux);
+        glClearColor(0,0,0,0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        GLenum normal=GL_COLOR_ATTACHMENT0;
+        gl.DrawBuffers(1,&normal);
+    }
     if(offscreenAlphaCapture)glClearColor(0,0,0,0);
     else glClearColor((float)(g_windowColor[0]*mul_color),(float)(g_windowColor[1]*mul_color),(float)(g_windowColor[2]*mul_color),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -776,6 +808,7 @@ bool uploadMesh(Mesh& mesh,const float* vertexData,size_t vertexFloats,const uin
 
 struct Pipeline{
     GLuint program=0;
+    GLint previous=-1,temporal=-1,surface=-1,irradiance=-1,jitter=-1;
     GLint uDepthRange=-1, uMVP=-1, uTex=-1, uUseTex=-1, uShade=-1, uSurfaceAlpha=-1, uAlphaRange=-1;
 
     GLint uLightTiles=-1,uTileScale=-1,uEmission=-1,uLightCount=-1,uLightPositions=-1,uLightPowers=-1,uLightAxes=-1;
@@ -808,6 +841,8 @@ struct Pipeline{
 
     //Compiles and links a vertex shader and a fragment shader into a program (used by the 3D pipeline and by the HUD pipeline)
     static GLuint makeProgram(const char* vertexSource,const char* fragmentSource){
+        binaries::Ticket ticket(vertexSource,fragmentSource);
+        if(auto cached=ticket.load())return cached;
         GLuint vs=compile(GL_VERTEX_SHADER,vertexSource);
         GLuint fs=0;
         try{ fs=compile(GL_FRAGMENT_SHADER,fragmentSource); }
@@ -816,6 +851,7 @@ struct Pipeline{
         GLuint prog=gl.CreateProgram();
         gl.AttachShader(prog,vs);
         gl.AttachShader(prog,fs);
+        ticket.before(prog);
         gl.LinkProgram(prog);
         gl.DeleteShader(vs); //the program keeps them until it is deleted
         gl.DeleteShader(fs);
@@ -827,6 +863,7 @@ struct Pipeline{
             gl.DeleteProgram(prog);
             throw std::runtime_error("Shader link error: "+std::string(log,len));
         }
+        ticket.save(prog);
         return prog;
     }
 
@@ -843,6 +880,11 @@ struct Pipeline{
         uStatic=gl.GetUniformLocation(program,"uStatic");
         uUVBase=gl.GetUniformLocation(program,"uUVBase");
         uUVScale=gl.GetUniformLocation(program,"uUVScale");
+        previous=gl.GetUniformLocation(program,"uPrevious");
+        temporal=gl.GetUniformLocation(program,"uTemporal");
+        surface=gl.GetUniformLocation(program,"uSurface");
+        irradiance=gl.GetUniformLocation(program,"uIrradiance");
+        jitter=gl.GetUniformLocation(program,"uJitter");
         uMVP=gl.GetUniformLocation(program,"uMVP");
         uTex=gl.GetUniformLocation(program,"uTex");
         uUseTex=gl.GetUniformLocation(program,"uUseTex");
@@ -1486,6 +1528,27 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
     auto& m=item.model;
     bool lightPass=pass==1 || pass==3;
     gl.Uniform1i(p.uPass,pass);
+    int motion=0;
+    auto& temporal=stella::options;
+    if(!lightPass && stella::advanced() && sceneTarget.motion && !m.transparent && effects::frame.stage!=effects::Frame::Capturing){
+        motion=1;
+        if(!countInstances && !m.skin && m.motionId){
+            temporal.now[m.motionId]=item.cameraClip;
+            const auto found=temporal.before.find(m.motionId);
+            if(found!=temporal.before.end()){
+                gl.UniformMatrix4fv(p.previous,1,GL_FALSE,found->second.data());
+                ++stats.motionObjects;
+                motion=2;
+            }
+        }
+    }
+    gl.Uniform1i(p.temporal,motion);
+    if(motion && temporal.taa){
+        const float x[4]={-.125f,.375f,-.375f,.125f},y[4]={-.375f,-.125f,.125f,.375f};
+        gl.Uniform2f(p.jitter,2*x[temporal.phase]/w_x,2*y[temporal.phase]/w_y);
+    }else gl.Uniform2f(p.jitter,0,0);
+    gl.Uniform3f(p.surface,m.surface[0],m.surface[1],m.surface[2]);
+    gl.Uniform3f(p.irradiance,m.irradiance[0],m.irradiance[1],m.irradiance[2]);
     gl.Uniform1i(p.uSkinned,m.skin?1:0);
     if (m.skin) {
         gl.ActiveTexture(GL_TEXTURE5);
@@ -1680,14 +1743,31 @@ void flushScene() {
         auto i=scene.begin();
         while(i!=scene.end()){
             auto end=std::find_if_not(i,scene.end(),safe);
-            std::stable_sort(i,end,[](const Submission& a,const Submission& b){
+            auto less=[](const Submission& a,const Submission& b){
                 return std::tie(a.model.mesh,a.model.material,a.sampler)<std::tie(b.model.mesh,b.model.material,b.sampler);
-            });
+            };
+#if !defined(TRE_WEB_EXPERIMENT) && !defined(__ANDROID__)
+            // Concurrent CPU preparation on disjoint opaque ranges only.
+            // No GL context, Python call or unordered blending on the worker.
+            if(stella::threads==2 && end-i>=2048){
+                auto mid=i+(end-i)/2;
+                auto worker=std::async(std::launch::async,[i,mid,less]{std::stable_sort(i,mid,less);});
+                std::stable_sort(mid,end,less);
+                worker.get();
+                std::inplace_merge(i,mid,end,less);
+                ++stats.parallelSorts;
+            }else
+#endif
+            std::stable_sort(i,end,less);
             if(end==scene.end())break;
             i=end+1;
         }
     }
+    bool vectors=stella::advanced() && sceneTarget.motion && effects::frame.stage!=effects::Frame::Capturing;
+    const GLenum mrt[]={GL_COLOR_ATTACHMENT0,GL_NONE,GL_COLOR_ATTACHMENT2};
+    if(vectors)gl.DrawBuffers(3,mrt);
     drawPass(p,0);
+    if(vectors)gl.DrawBuffers(1,mrt);
     gl.BindVertexArray(0);
     gl.ActiveTexture(GL_TEXTURE0);
     scene.clear();
@@ -1888,7 +1968,7 @@ void beginHudDraw(GLuint texture,GLuint sampler) {
     }else glDisable(GL_DEPTH_TEST);
     glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     glEnable(GL_BLEND);
-    if(offscreenAlphaCapture)
+    if(offscreenAlphaCapture || stella::collecting)
         gl.BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     else glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     gl.ActiveTexture(GL_TEXTURE0);
@@ -1959,6 +2039,13 @@ void drawHud(const Hud_set& h,bool forceBatch=false,bool draining=false){
     if (!g_glAlive) return;
     if ((h.texture==0 && h.shape==blue::HudShape::Image) || g_hudQuad.vao==0) {
         clearFrame();
+        return;
+    }
+    if(!draining && stella::advanced() && h.layer!=1){
+        clearFrame();
+        auto& copy=layers[h.layer==3?2:1].emplace_back(h);
+        if(!copy.storage)copy.storage=h.live.lock();
+        if(!copy.maskStorage)copy.maskStorage=h.maskLive.lock();
         return;
     }
     if(h.layer && !draining){
@@ -2100,9 +2187,15 @@ void profileWindow(){
         profileRays=false;
     }
 }
+void captureStellaUI();
 void finishLayers(){
     flushScene();
     flushHud();
+    if(stella::advanced() && (!layers[1].empty() || !layers[2].empty())){
+        effects::finish();
+        captureStellaUI();
+        return;
+    }
     if(!layers[1].empty()){
         effects::finish(true);
         drainLayer(1);
@@ -2429,7 +2522,12 @@ public:
     Model& operator=(const Model&)=delete;
     ~Model(){ unload(); }
 
-    void render(){ refresh(); syncPose(); drawModel(data,binding.get()); }
+    void render(){
+        refresh(); syncPose();
+        data.motionId=stella::advanced()?queryOrder+1:0;
+        drawModel(data,binding.get());
+        data.motionId=0;
+    }
 
     //Textures belong to the model. The final owner releases the shared buffers.
     //After this the model is not drawn anymore
@@ -3915,6 +4013,16 @@ NB_MODULE(tre,m){
             throw py::value_error("CCD needs a solid dynamic box, circle or sphere");
         b.continuous=on;
     };
+    m.def("_surface",[](Model& m,std::array<float,3> values){m.data.surface=values;});
+    m.def("_irradiance",[](Model& m,std::array<float,3> values){m.data.irradiance=values;});
+    m.def("_renderThreads",[](int n){
+        if(n!=1 && n!=2)throw py::value_error("Use 1 or 2 render preparation threads");
+#if defined(TRE_WEB_EXPERIMENT) || defined(__ANDROID__)
+        if(n!=1)throw py::value_error("Parallel sorting requires a desktop build");
+#endif
+        stella::threads=n;
+        if(n==2)sortMaterials=true;
+    });
     m.def("_ccd",[continuous](Model& m,bool on){continuous(m.physics(),on);});
     m.def("_ccd",[continuous](Hud& h,bool on){continuous(h.physics(),on);});
     m.def("_bodyInfo",[](Model& model){
@@ -4143,6 +4251,12 @@ NB_MODULE(tre,m){
         d["upscaleMs"]=s.upscaleMs;
         d["intermediateSwapMs"]=s.intermediateSwapMs;
         d["frameGenMs"]=s.frameGenMs;
+        d["frameGenGpuMs"]=s.frameGenGpuMs;
+        d["frameGenQuality"]=s.genQuality;
+        d["motionObjects"]=s.motionObjects;
+        d["parallelSorts"]=s.parallelSorts;
+        d["shaderCacheHits"]=binaries::hits;
+        d["shaderCacheWrites"]=binaries::writes;
         d["scriptMs"]=s.scriptMs;
         d["framePacingMs"]=s.framePacingMs;
         d["skippedFrames"]=s.skippedFrames;

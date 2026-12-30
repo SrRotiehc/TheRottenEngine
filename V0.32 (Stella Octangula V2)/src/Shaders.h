@@ -12,6 +12,10 @@ layout(location=9) in mat3x4 iModelRows;
 layout(location=12) in mat3 iNormal;
 layout(location=15) in vec4 iShade;
 uniform mat4 uMVP, uModel, uNormal, uLightView;
+uniform mat4 uPrevious;
+uniform vec2 uJitter;
+uniform int uTemporal;
+out vec4 oldClip,newClip;
 uniform bool uInstanced, uSkinned, uStatic;
 uniform vec2 uUVBase,uUVScale;
 #if !defined(TRE_WEB_CPU_SKIN) && !defined(TRE_CPU_SKINNING_ONLY)
@@ -71,6 +75,9 @@ void main(){
     // instead of letting z round to w for vertices near the far boundary.
     gl_Position.z=gl_Position.w-2.0*uDepthRange.x;
 #endif
+    newClip=gl_Position;
+    oldClip=uTemporal==2 ? uPrevious*p : gl_Position;
+    gl_Position.xy+=gl_Position.w*uJitter;
     vUV=uUVBase+uUVScale*vec2(aUV.x,1.0-aUV.y);
     vLight=(uLightView*vec4(vP,1)).xyz;
 }
@@ -98,6 +105,25 @@ uniform vec2 uShadowOffset;
 uniform mat4 uLightView;
 layout(location=0) out vec4 FragColor;
 layout(location=1) out vec2 Facing;
+layout(location=2) out vec4 velocityDepth;
+uniform vec3 uSurface,uIrradiance;
+uniform int uTemporal;
+in vec4 oldClip,newClip;
+
+// Linear Cook-Torrance shading with GGX, Smith masking and Schlick Fresnel.
+vec3 brdf(vec3 base,vec3 n,vec3 v,vec3 l){
+    float metal=uSurface.x, rough=max(.045,uSurface.y);
+    vec3 h=(l+v)*inversesqrt(max(dot(l+v,l+v),1e-12));
+    float nv=max(dot(n,v),.0001),nl=max(dot(n,l),.0001),nh=max(dot(n,h),0.);
+    float a2=rough*rough*rough*rough;
+    float d=nh*nh*(a2-1.)+1.;
+    float D=a2/max(3.14159265*d*d,1e-10);
+    float k=(rough+1.)*(rough+1.)*.125;
+    float G=nv*nl/((nv*(1.-k)+k)*(nl*(1.-k)+k));
+    vec3 f0=mix(vec3(.04),base,metal);
+    vec3 F=f0+(1.-f0)*pow(clamp(1.-dot(h,v),0.,1.),5.);
+    return (1.-F)*(1.-metal)*base/3.14159265 + F*(D*G/(4.*nv*nl));
+}
 
 vec3 safeUnit(vec3 v) { return v*inversesqrt(max(dot(v,v),1e-20)); }
 
@@ -223,6 +249,15 @@ void main(){
     // Fully discarded texels never need a logarithm.
     gl_FragDepth=clamp(-log2(gl_FragCoord.w*uDepthRange.x)*uDepthRange.z,0.0,0.99999988);
 #endif
+    velocityDepth=vec4(0);
+    if(uTemporal!=0){
+        bool known=uTemporal==2 && oldClip.w>.0001;
+        vec2 motion=known?.5*(newClip.xy/newClip.w-oldClip.xy/oldClip.w):vec2(0);
+        // Log eye depth keeps precision over the long-range projection.
+        // A negative roughness marks pixels that need an optical estimate.
+        float rough=uSurface.x>=0.?uSurface.y:.45;
+        velocityDepth=vec4(motion,log2(1.+newClip.w),(known?1.:-1.)*(1.+rough));
+    }
     if (uPass==0) { FragColor=color; return; }
     vec3 n=mat3(uLightView)*normal;
     vec3 albedo=pow(max(color.rgb,vec3(0)),vec3(2.2));
@@ -248,6 +283,13 @@ void main(){
     }
     vec3 ambient=mix(uGround,uSky,normal.y*0.5+0.5);
     vec3 rgb=albedo*(vec3(uEmission)+ambient+uSun*indirect)+(albedo+vec3(spec))*uSun*light*max(n.z,0.0);
+    vec3 viewDir=safeUnit(-vP);
+    if(uSurface.x>=0.){
+        vec3 diffuse=albedo*(1.-uSurface.x);
+        vec3 sunDir=transpose(mat3(uLightView))*vec3(0,0,1);
+        rgb=albedo*uEmission+diffuse*(ambient+uSun*indirect+uIrradiance)*uSurface.z+
+            brdf(albedo,normal,viewDir,sunDir)*uSun*light*max(n.z,0.);
+    }else rgb+=albedo*uIrradiance;
     uint mask=0xffffffffu;
     if(uLightCount>0 && uTileScale.x>0.0){
         ivec2 cell=clamp(ivec2(gl_FragCoord.xy*uTileScale),ivec2(0),ivec2(7));
@@ -275,7 +317,8 @@ void main(){
         float highlight=0.0;
         if(uSpecular>0.0)
             highlight=pow(max(0.0,dot(normal,safeUnit(dir+safeUnit(-vP)))),uGloss)*uSpecular;
-        rgb+=(albedo+vec3(highlight))*uLightPowers[i].rgb*(lambert*falloff);
+        vec3 response=uSurface.x<0.?albedo+vec3(highlight):brdf(albedo,normal,viewDir,dir);
+        rgb+=response*uLightPowers[i].rgb*(lambert*falloff);
     }
     FragColor=vec4(pow(max(vec3(0),rgb*uExposure),vec3(1.0/2.2)),color.a);
 }
