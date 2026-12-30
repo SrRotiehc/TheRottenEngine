@@ -7,7 +7,7 @@ V0.32 retains all 540 public calls from V0.31 and adds 25 functions and 49 metho
 ## Scripts and projects
 
 - [Script groups](docs/STELLA_V2.pt-BR.md) support relative imports, shared state, queued events, scene cleanup and opt-in reload. Modules can define `start`, `update`, `on_event`, `render`, `fixed_update` and `stop`. The fixed hook runs before each automatic 120 Hz simulation step.
-- Use `restartScene()` to re-enter a scene, `restart()` to restart the game and `loadPrefab()` to spawn independent objects with their own state. See [Órbita](tools/examples/orbit/).
+- Use `restartScene()` to re-enter a scene, `restart()` to restart the game and `loadPrefab()` to spawn independent objects with their own state. See the [gameplay guide](docs/STELLA_GAMEPLAY.pt-BR.md).
 - The [desktop packager](tools/PACKAGING.md) accepts `--scripts` to collect local dependencies. The [five-file example](tools/examples/scripts/) also runs from a trusted `.tre` archive.
 
 ## Frame generation and timing
@@ -44,7 +44,7 @@ Published on `main` on 29 December 2026. [Portuguese migration notes](../V0.31%2
 - Added opt-in `temporal` upscaling and `flow` frame interpolation. A shared GPU motion field supports local movement in both directions. Per-window history resets on cuts, size changes and camera jumps.
 - Added motion and temporal counters, pixel regression tests, a `--temporal` benchmark and U/F toggles in the ball example.
 - Added four Python examples, a generated module stub, packaging checks, a layered tile map, editor history and benchmarks.
-- The optional standalone 3D scene editor was subsequently removed from `main`; the tilemap editor and runtime remain available.
+- The optional standalone 3D scene editor and 2D visual tile editor were subsequently removed from `main`; the programmable tilemap runtime remains available.
 
 # TheRottenEngine V0.30 · Hana
 

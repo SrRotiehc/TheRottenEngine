@@ -8,7 +8,7 @@ TRE is a 2D and 3D engine for Python by SrRotiehc. Write your game in Python and
 
 *This project was developed with the assistance of generative AI.*
 
-**Get started** · [Install](#install) · [First game](V0.32%20%28Stella%20Octangula%20V2%29/docs/GETTING_STARTED.md) · [Playable demos](#playable-demos) · [Compile](#compile) · [Report a bug](V0.32%20%28Stella%20Octangula%20V2%29/FEEDBACK.md)
+**Get started** · [Install](#install) · [First game](V0.32%20%28Stella%20Octangula%20V2%29/docs/GETTING_STARTED.md) · [Feature examples](#feature-examples) · [Compile](#compile) · [Report a bug](V0.32%20%28Stella%20Octangula%20V2%29/FEEDBACK.md)
 
 **Em português** · [Primeiros passos](V0.32%20%28Stella%20Octangula%20V2%29/docs/PRIMEIROS_PASSOS.pt-BR.md) · [Guia da engine](V0.32%20%28Stella%20Octangula%20V2%29/docs/GUIA.pt-BR.md) · [Scripts e Frame Gen](V0.32%20%28Stella%20Octangula%20V2%29/docs/STELLA_V2.pt-BR.md) · [Jogabilidade](V0.32%20%28Stella%20Octangula%20V2%29/docs/STELLA_GAMEPLAY.pt-BR.md) · [Mouse 3D, materiais e rede](V0.32%20%28Stella%20Octangula%20V2%29/docs/STELLA_3D_REDE.pt-BR.md)
 
@@ -56,15 +56,15 @@ For a native **ARM64** interpreter use the [ARM64 folder](V0.32%20%28Stella%20Oc
 
 Compare your downloads with [SHA256SUMS](V0.32%20%28Stella%20Octangula%20V2%29/Compilations/SHA256SUMS) using `Get-FileHash tre.pyd` in PowerShell or `sha256sum tre.abi3.so` on Linux. Substitute the filename you downloaded. The [MIT License](V0.32%20%28Stella%20Octangula%20V2%29/LICENSE) permits use, modification and redistribution, including in commercial games, with the copyright and license notice retained. Your game stays yours. Keep the [engine license](V0.32%20%28Stella%20Octangula%20V2%29/Compilations/LICENSE.txt), [third-party notices](V0.32%20%28Stella%20Octangula%20V2%29/Compilations/THIRD_PARTY_NOTICES.txt) and the [SDL2 license](V0.32%20%28Stella%20Octangula%20V2%29/Compilations/SDL2-LICENSE.txt) when distributing the corresponding files.
 
-## Playable demos
+## Feature examples
 
-With a repository checkout, run Órbita from the repository root. For native ARM64 Python, replace `Compilations` with `Compilations/arm64`. Use the same Python path in each terminal when trying other examples.
+Each example demonstrates specific engine features. Playable game demos will be added in a future update. From a repository checkout, run the rolling-ball rendering example as follows. For native ARM64 Python, replace `Compilations` with `Compilations/arm64`. Use the same Python path in each terminal when trying other examples.
 
 **Linux**
 
 ```bash
 cd "V0.32 (Stella Octangula V2)"
-PYTHONPATH=Compilations python3 tools/examples/orbit/main.py
+PYTHONPATH=Compilations python3 tools/examples/bola.py
 ```
 
 **Windows PowerShell**
@@ -72,16 +72,17 @@ PYTHONPATH=Compilations python3 tools/examples/orbit/main.py
 ```powershell
 cd "V0.32 (Stella Octangula V2)"
 $env:PYTHONPATH = "$PWD\Compilations"
-py -3.12 tools/examples/orbit/main.py
+py -3.12 tools/examples/bola.py
 ```
 
-| Demo | What to try |
+| Feature example | What to try |
 | --- | --- |
-| [Órbita](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/orbit/main.py) | Collect eight crystals with WASD. F changes Frame Gen and R restarts the game. |
 | [Multiple scripts](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/scripts/) | Move with WASD and jump with Space. Follow the imports from `main.py` to the player, world, camera and configuration. |
 | [3D picking](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/picking/main.py) | Click and drag a model. Press R to toggle ray tracing. |
 | [Server](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/multiplayer/server.py) and [game](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/multiplayer/game.py) | Run `server.py` first, then launch `game.py` in a second terminal on the same computer. |
 | [Rolling ball](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/bola.py) | Press U for temporal upscaling, F for Frame Gen and R for ray tracing. |
+| [Mesh collision](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/plataforma.py) | Press M to compare mesh and box collision. |
+| [Layered tilemap](V0.32%20%28Stella%20Octangula%20V2%29/tools/examples/arena.py) | Explore atlas rendering and solid tile queries. |
 
 ## Your first scene
 

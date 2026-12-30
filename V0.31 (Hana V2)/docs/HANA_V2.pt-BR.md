@@ -175,7 +175,7 @@ else:
 
 `be.setHudBatching(True)` agrupa comandos compatíveis na ordem enviada. Para preparar sprites do mesmo tamanho use `python tools/pack_atlas.py arte atlas.png` com Pillow instalado só na ferramenta. Ela gera PNG e JSON com a grade, nomes relativos, margem e custo RGBA. Passe `padding=1` a `be.atlas` para a margem padrão. Use `sprite.renderInstances(posicoes)` para cópias do mesmo sprite. Preserve a ordem de sobreposição nas imagens translúcidas.
 
-- [Mapa em camadas](../tools/TILE_EDITOR.md) com `python tools/tilemap.py mapa.json`. Teclas 1–4 escolhem o bloco, Q/E alternam a camada, botão esquerdo pinta, direito apaga, U/I desfazem e refazem, F5 salva. O bloco 4 é sólido. `TileMap.load`, `solid(x,y,layer)` e `render` funcionam sem o editor. A edição invalida apenas o setor da célula.
+- [Mapa em camadas](../tools/TILEMAP.md): use `TileMap.set` para definir células por código, `solid(x,y,layer)` para consultas, `render` para desenhar e `save`/`TileMap.load` para persistência. O exemplo [arena.py](../tools/examples/arena.py) demonstra atlas e tilemaps. Alterações invalidam apenas o setor da célula.
 
 ## Rede e distribuição
 

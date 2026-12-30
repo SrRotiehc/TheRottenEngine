@@ -2,7 +2,7 @@
 
 **Current version on `main`** · [Modules for Linux and Windows](Compilations/) · [Features](FEATURES.md) / [Recursos](docs/FEATURES.pt-BR.md) · [Changes](CHANGES.md) · [MIT License](LICENSE)
 
-**Start here** · [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos](docs/PRIMEIROS_PASSOS.pt-BR.md) · [Playable demos](#playable-demos) · [All examples](tools/examples/)
+**Start here** · [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos](docs/PRIMEIROS_PASSOS.pt-BR.md) · [Feature examples](#feature-examples) · [All examples](tools/examples/)
 
 **Graphics** · [Upscaling](#upscaling-modes) · [Frame Gen](#frame-generation) · [Ray tracing](docs/REALTIME.md) · [Medições](docs/MEDICOES_STELLA.pt-BR.md)
 
@@ -20,7 +20,7 @@ Use `tre.pick3D(models)` for a triangle hit or `tre.mouse3D(models, drag=True)` 
 
 ## Stella gameplay
 
-[Português · Guia e limites](docs/STELLA_GAMEPLAY.pt-BR.md) · [Órbita example](tools/examples/orbit/)
+[Português · Guia e limites](docs/STELLA_GAMEPLAY.pt-BR.md) · [Multiple-script example](tools/examples/scripts/)
 
 Use `loadScripts(folder, "player", watch=True)` to reload a trusted group during development. Keep state in `game.shared`. The optional `fixed_update(game, dt)` hook runs at 120 Hz before automatic simulation ticks. `loadPrefab("enemy.tre")` reads a root `prefab.json`. Each `spawn()` creates independent model, physics and script state. See the [reference](REFERENCE.md) for UI, navigation, animation, audio, localization, streaming, debug drawing and continuous collision detection.
 
@@ -69,17 +69,18 @@ The multiplier counts the real frame. Use 2, 3 or 4 for one, two or three interm
 
 Read `be.renderStats()` after `flip()`. `realFPS` and `presentFPS` measure completed SDL swaps for real frames and all frames, respectively. The rates update at least 250 ms apart. `presentIntervalsMs` contains the last frame's swap intervals. These values cannot tell which frames the display actually showed. `frameGenMs` measures CPU submission work, `framePacingMs` measures intentional interpolation waits, and `skippedFrames` counts late slots. The profiler also reports `scriptMs`. Run `python tools/benchmark_framegen.py --size 1280 720 --fps 60 --multiplier 2` to compare all modes on your hardware. Use `--modes flow pyramid cascade` to narrow the comparison, `--scale 0.75` for reduced internal resolution and `--fps 0` for a separate uncapped run. The report includes `realVsOff` and `presentVsOff` ratios against the same scene without generation.
 
-## Playable demos
+## Feature examples
 
-See the [launch commands for Linux and Windows](../README.md#playable-demos). The links below open the source code.
+Playable game demos will be added in a future update. See the [launch commands for Linux and Windows](../README.md#feature-examples). The links below open feature-specific examples.
 
-| Demo | What to try |
+| Feature example | What to try |
 | --- | --- |
-| [Órbita](tools/examples/orbit/main.py) | Collect eight crystals with WASD. F changes Frame Gen and R restarts the game. |
 | [Multiple scripts](tools/examples/scripts/) | Move with WASD and jump with Space. Follow the imports from `main.py` to the player, world, camera and configuration. |
 | [3D picking](tools/examples/picking/main.py) | Click and drag a model. Press R to toggle ray tracing. |
 | [Server](tools/examples/multiplayer/server.py) and [game](tools/examples/multiplayer/game.py) | Run `server.py` first, then launch `game.py` in a second terminal on the same computer. |
 | [Rolling ball](tools/examples/bola.py) | Press U for temporal upscaling, F for Frame Gen and R for ray tracing. |
+| [Mesh collision](tools/examples/plataforma.py) | Press M to compare mesh and box collision. |
+| [Layered tilemap](tools/examples/arena.py) | Explore atlas rendering and solid tile queries. |
 
 ## Camera markers and aiming
 

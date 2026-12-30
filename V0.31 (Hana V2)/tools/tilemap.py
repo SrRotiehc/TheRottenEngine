@@ -1,6 +1,4 @@
-"""Sparse layered tiles, usable in a game without starting the editor."""
-from pathlib import Path
-import sys
+"""Sparse layered tile maps for game rendering, queries and persistence."""
 
 
 class TileMap:
@@ -94,43 +92,3 @@ class TileMap:
                 if view is not None:
                     positions = [(x-left,y-top) for x,y in positions]
                 sprites[tile].renderInstances(positions)
-
-
-def edit(path):
-    import tre as be
-    board = TileMap.load(path) if path.exists() else TileMap()
-    layer,brush = 0,0
-    be.start(960,600,"Hana V2 | 1-4 tile | Q/E layer | U/I undo/redo | F5 save")
-    try:
-        be.setHudBatching(True)
-        be.setFPS(60)
-        sprites = [be.loadHud("square",size=(board.size-1,)*2,color=c)
-                   for c in [(40,84,99),(84,190,153),(245,194,84),(214,86,62)]]
-        while be.running() and not be.keyPressed("escape"):
-            layer = max(0,min(7,layer+int(be.keyPressed("e"))-int(be.keyPressed("q"))))
-            for i in range(4):
-                if be.keyPressed(str(i+1)):
-                    brush=i
-            x,y = (int(p//board.size) for p in be.mousePosXY())
-            if be.mouseBTDown("left"):
-                board.set(x,y,brush,layer,brush==3)
-            elif be.mouseBTDown("right"):
-                board.set(x,y,None,layer)
-            if be.keyPressed("u"):
-                board.undo()
-            if be.keyPressed("i"):
-                board.redo()
-            if be.keyPressed("f5"):
-                board.save(path)
-            board.render(sprites)
-            sprites[brush].render(pos=(x*board.size,y*board.size))
-            for i in range(layer+1):
-                sprites[brush].render(pos=(4+10*i,4),size=(8,8))
-            be.flip()
-    finally:
-        be.quit()
-
-
-if __name__=="__main__":
-    sys.path.append(str(Path(__file__).resolve().parents[1]/"Compilations"))
-    edit(Path(sys.argv[1] if len(sys.argv)>1 else "map.json"))

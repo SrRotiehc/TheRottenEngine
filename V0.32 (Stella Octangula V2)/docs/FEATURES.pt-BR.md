@@ -8,7 +8,7 @@ Visão geral dos recursos da versão atual, agrupados por área. Recursos experi
 
 ## Novidades da Stella
 
-[Guia de uso e limitações](STELLA_GAMEPLAY.pt-BR.md) · [Exemplo Órbita](../tools/examples/orbit/)
+[Guia de uso e limitações](STELLA_GAMEPLAY.pt-BR.md) · [Exemplo de vários scripts](../tools/examples/scripts/)
 
 - Scripts com passo fixo, recarga durante o jogo, reinício, prefabs, estados, interface e traduções.
 - Colisão contínua para primitivos, juntas, IK, ragdoll por posições, desenho de diagnóstico, busca A* e malhas de navegação.
