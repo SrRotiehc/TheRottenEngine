@@ -6,16 +6,24 @@ Visão geral dos recursos da versão atual, agrupados por área. Recursos experi
 
 [Gráficos e renderização](#gráficos-e-renderização) · [Câmeras, janelas e composição](#câmeras-janelas-e-composição) · [2D, modelos e animação](#2d-modelos-e-animação) · [Física e consultas espaciais](#física-e-consultas-espaciais) · [Entrada e execução do jogo](#entrada-e-execução-do-jogo) · [Áudio, vídeo e captura](#áudio-vídeo-e-captura) · [Multiplayer e rede](#multiplayer-e-rede) · [Projetos, salvamento e ferramentas](#projetos-salvamento-e-ferramentas) · [Plataformas e distribuição](#plataformas-e-distribuição)
 
+## Novidades da Stella
+
+[Guia de uso e limitações](STELLA_GAMEPLAY.pt-BR.md) · [Exemplo Órbita](../tools/examples/orbit/)
+
+- Scripts com passo fixo, recarga durante o jogo, reinício, prefabs, estados, interface e traduções.
+- Colisão contínua para primitivos, juntas, IK, ragdoll por posições, desenho de diagnóstico, busca A* e malhas de navegação.
+- Streaming por regiões, texturas em páginas, mixer por canais, cache opcional de shaders e ordenação paralela.
+
 ## Gráficos e renderização
 
 - **Renderização 2D e 3D:** sprites, HUD, formas primitivas e modelos importados; renderizador nativo em C++ com OpenGL 3.3 no desktop.
 - **Iluminação e sombras:** sol direcional, luz ambiente, luzes pontuais e spots ligados a modelos, mapas de sombra configuráveis e iluminação indireta aproximada no raster.
 - **Ray tracing em tempo real:** ativação global ou cenas independentes, reflexos e sombras, renderização GPU OpenGL e ray queries Vulkan opcionais em dispositivos compatíveis (incluindo NVIDIA RTX), além de exportação de imagens por ray tracing na CPU. O modo híbrido global aceita determinadas texturas difusas e recortes de alfa no OpenGL; lotes incompatíveis voltam ao raster.
 - **Upscaling:** reconstrução bilinear, nearest, fast, adaptive e temporal; nitidez e histórico temporal ajustáveis. Há também resolução interna dinâmica.
-- **[Frame Gen](STELLA_V2.pt-BR.md#frame-gen)** usa os modos blend, guarded, flow, pyramid e cascade. Escolha 2×, 3× ou 4×. A janela ativa distribui as apresentações com limite de FPS positivo. A simulação conserva seu próprio ritmo.
+- **[Frame Gen](STELLA_V2.pt-BR.md#frame-gen)** usa os modos blend, guarded, flow, pyramid, cascade e hybrid (desktop). Escolha 2×, 3× ou 4×. A janela ativa distribui as apresentações com limite de FPS positivo. A simulação conserva seu próprio ritmo.
 - **[Múltiplos scripts](STELLA_V2.pt-BR.md)** com módulos Python isolados por grupo, imports relativos, estado compartilhado, [eventos entre arquivos](STELLA_V2.pt-BR.md#eventos-entre-arquivos), callbacks por cena e empacotamento de dependências locais.
 - **Efeitos visuais:** reflexos planares, nuvens volumétricas procedurais por ray marching, superfícies líquidas por ondas e deformação de malhas; são implementações específicas, não simuladores gerais de fluidos ou clima.
-- **Materiais e texturas:** mapas de normais, transparência e recortes de alfa no raster, troca de texturas/materiais em tempo de execução, filtragem configurável e formatos/compressão GPU compatíveis. Não é um pipeline PBR/HDR completo.
+- **Materiais e texturas:** mapas de normais, transparência e recortes de alfa no raster, troca de texturas/materiais em tempo de execução, filtragem configurável e formatos/compressão GPU compatíveis. PBR com GGX e probes de iluminação difusa. HDR com saída SDR, TAA, SSAO e SSR em testes no desktop.
 
 [Mais detalhes: Ray tracing e renderização](../docs/REALTIME.md)
 

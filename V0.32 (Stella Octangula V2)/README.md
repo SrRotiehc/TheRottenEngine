@@ -2,6 +2,12 @@
 
 **Development build** · [Guia da V0.32 em português](docs/STELLA_V2.pt-BR.md) · [Medições](docs/MEDICOES_STELLA.pt-BR.md) · [Linux and Windows modules](Compilations/) · [Full API](REFERENCE.md)
 
+## Stella gameplay
+
+[Português · Guia e limites](docs/STELLA_GAMEPLAY.pt-BR.md) · [Órbita example](tools/examples/orbit/)
+
+Use `loadScripts(folder, "player", watch=True)` to reload a trusted group during development. Keep state in `game.shared`. The optional `fixed_update(game, dt)` hook runs at 120 Hz before automatic simulation ticks. `loadPrefab("enemy.tre")` reads a root `prefab.json`. Each `spawn()` creates independent model, physics and script state. See the [reference](REFERENCE.md) for UI, navigation, animation, audio, localization, streaming, debug drawing and continuous collision detection.
+
 ## Multiple scripts
 
 The [five-file example](tools/examples/scripts/) separates the world, player, camera and configuration from the game loop. Run `python tools/examples/scripts/main.py` with the V0.32 module on your Python path. Use WASD and space to play. F cycles through frame generation modes.
@@ -42,6 +48,7 @@ The multiplier counts the real frame. Use 2, 3 or 4 for one, two or three interm
 - `flow` estimates bidirectional motion per six-pixel block. Start here for independently moving objects.
 - `pyramid` searches at strides of four, two and one source pixel. It refines both directions, checks endpoint agreement and looks for motion across empty gaps. This costs extra GPU time. Repeated textures and occlusions can still cause errors. Use `cut=True` for teleports.
 - `cascade` builds on `pyramid`. A fourth pass collects two candidate trajectories per 6 × 6 tile from 16 neighboring tiles, including diagonals. It scores proximity and round-trip agreement once per real pair. Each intermediate image verifies motion and colors at both endpoints for its own time fraction. This can reduce per-pixel searches on static backgrounds. Competing paths or tight GPU budgets may favor other modes.
+- `hybrid` is experimental on desktop. It combines rigid motion and log depth with a fallback flow pass. It composites the HUD separately and can shed the optical pass under sustained pressure. Check `motionObjects`, `frameGenGpuMs`, `frameGenQuality` and `skippedFrames`. Use `setPostEffects` to opt into temporal AA, HDR tone mapping, SSAO and SSR. Test each cost separately. The image-only API `interpolateFrames` has no geometry and retains the previous five modes.
 - All generated images share the motion field of the last two real frames. Temporal upscaling reuses that field. The renderer alternates scene buffers to avoid copying each full frame into history. This retains a second depth attachment.
 
 Read `be.renderStats()` after `flip()`. `realFPS` and `presentFPS` measure completed SDL swaps for real frames and all frames, respectively. The rates update at least 250 ms apart. `presentIntervalsMs` contains the last frame's swap intervals. These values cannot tell which frames the display actually showed. `frameGenMs` measures CPU submission work, `framePacingMs` measures intentional interpolation waits, and `skippedFrames` counts late slots. The profiler also reports `scriptMs`. Run `python tools/benchmark_framegen.py --size 1280 720 --fps 60 --multiplier 2` to compare all modes on your hardware. Use `--modes flow pyramid cascade` to narrow the comparison, `--scale 0.75` for reduced internal resolution and `--fps 0` for a separate uncapped run. The report includes `realVsOff` and `presentVsOff` ratios against the same scene without generation.
@@ -68,7 +75,7 @@ A model attached with `rotation="copy"` or `rotation="face"` stores `lookAt(targ
 
 ## Input and timing
 
-Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 547 public calls](REFERENCE.md) for parameter defaults and return types.
+Read [the input guide](docs/INPUT.md) for the keyboard catalog, alternative bindings, controller dead zones, mouse capture, touch coordinates and sensors. Use [the frame guide](API.md#frame-and-coordinate-guide) to choose simulation time, raw time or per-event deltas. See [all 600 public calls](REFERENCE.md) for parameter defaults and return types.
 
 ### Gradual addition
 
@@ -1675,7 +1682,7 @@ The [TRE multiplayer guide](tools/networking/README.md) covers self-hosting,
 matchmaking by mode, region and skill, per-room controls, mutual TLS, compressed
 snapshots and automatic 2D and 3D physics synchronization. Run the
 [host and client demo](tools/networking/physics_demo.py) in two processes.
-Network code stays separate from the 547 native and embedded Python entry points.
+Network code stays separate from the 600 native and embedded Python entry points.
 
 [Application storage and diagnostics](tools/SYSTEM_HELPERS.md) are desktop
 APIs for app-scoped safe relative file operations and non-identifying CPU,

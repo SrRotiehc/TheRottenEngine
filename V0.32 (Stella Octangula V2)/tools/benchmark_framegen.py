@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import time
 
-MODES = ("off", "blend", "guarded", "flow", "pyramid", "cascade")
+MODES = ("off", "blend", "guarded", "flow", "pyramid", "cascade", "hybrid")
 
 
 def distribution(values):
@@ -21,7 +21,8 @@ def measure(be, mode, multiplier, cap, frames, objects):
     on = mode != "off"
     be.setFrameInterpolation(on, mode=mode if on else "blend", multiplier=multiplier, cut=True)
     intervals, costs, sim, pacing, swaps = [], [], [], [], []
-    added = skipped = 0
+    added = skipped = fast = 0
+    gpu,tracked = [],[]
     for i in range(-6, frames):
         if i == 0:
             be.setFPS(cap)
@@ -35,6 +36,10 @@ def measure(be, mode, multiplier, cap, frames, objects):
             continue
         sim.append((time.perf_counter()-begin)*1000)
         stats = be.renderStats()
+        if stats.get("frameGenGpuMs",-1)>=0:
+            gpu.append(stats["frameGenGpuMs"])
+        tracked.append(stats.get("motionObjects",0))
+        fast += stats.get("frameGenQuality",-1)==0
         added += stats["interpolatedFrames"]
         skipped += stats["skippedFrames"]
         intervals.extend(stats["presentIntervalsMs"])
@@ -45,6 +50,7 @@ def measure(be, mode, multiplier, cap, frames, objects):
     if on and added + skipped != frames * (multiplier - 1):
         raise RuntimeError("Unexpected history reset or missing frame generation slots")
     return dict(realFPS=round(frames/elapsed,2), presentFPS=round((frames+added)/elapsed,2),
+                frameGenGpuMs=distribution(gpu), nativeObjects=distribution(tracked), nativeOnlyFrames=fast,
                 realFrames=frames, generated=added, skipped=skipped, simulationIntervalMs=distribution(sim),
                 swapIntervalMs=distribution(intervals), frameGenSubmitMs=distribution(costs),
                 intentionalWaitMs=distribution(pacing), intermediateSwapMs=distribution(swaps))

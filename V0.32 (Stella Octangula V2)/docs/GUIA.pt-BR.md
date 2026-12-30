@@ -255,7 +255,7 @@ Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recu
 
 ## Upscaling e Frame Gen
 
-A V0.32 adiciona os modos `pyramid` e `cascade` e os multiplicadores 2×, 3× e 4×. Para começar, use `be.setFPS(60)` e `be.setFrameInterpolation(True, mode="flow", multiplier=2)`. Veja [como medir o ganho e escolher o modo](STELLA_V2.pt-BR.md#frame-gen).
+A V0.32 adiciona os modos `pyramid`, `cascade` e [`hybrid` no desktop](STELLA_GAMEPLAY.pt-BR.md) e os multiplicadores 2×, 3× e 4×. Para começar, use `be.setFPS(60)` e `be.setFrameInterpolation(True, mode="flow", multiplier=2)`. Veja [como medir o ganho e escolher o modo](STELLA_V2.pt-BR.md#frame-gen).
 
 O upscaling reduz a quantidade de pixels renderizados e reconstrói a imagem na resolução de saída. Por exemplo, para uma janela de 1920 × 1080 no desktop, adicione após `be.start(...)`:
 
@@ -383,4 +383,4 @@ Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.p
 | Colisão não ocorre | Confira `hasPhysics()`, as camadas e as máscaras dos dois corpos. Um modelo visual sem corpo não entra no raycast. |
 | O jogo abre localmente e falha ao distribuir | Na pasta da V0.32, execute `python tools/tre_doctor.py --project CAMINHO --target linux --strict`. Troque o alvo por `windows` ou `android` quando necessário. Confira manualmente caminhos construídos em tempo de execução. |
 
-[Referência das 547 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)
+[Referência das 600 chamadas](../REFERENCE.md) · [Mouse e controles](INPUT.md#mouse) · [Guia de compatibilidade](../tools/COMPATIBILITY.md) · [Relatar um problema](../FEEDBACK.md)

@@ -6,16 +6,18 @@ An overview of the current engine's capabilities, grouped by area. Experimental 
 
 [Graphics and rendering](#graphics-and-rendering) · [Cameras, windows and compositing](#cameras-windows-and-compositing) · [2D, models and animation](#2d-models-and-animation) · [Physics and spatial queries](#physics-and-spatial-queries) · [Input and game runtime](#input-and-game-runtime) · [Audio, video and capture](#audio-video-and-capture) · [Multiplayer and networking](#multiplayer-and-networking) · [Projects, saves and developer tools](#projects-saves-and-developer-tools) · [Platforms and distribution](#platforms-and-distribution)
 
+[Stella gameplay](docs/STELLA_GAMEPLAY.pt-BR.md) adds fixed script ticks, live reload, prefabs, UI, continuous collision detection, joints, navigation, IK, positional ragdolls, scene streaming, a mixer and translations.
+
 ## Graphics and rendering
 
 - **2D and 3D rendering:** sprites, HUD, primitive geometry and imported models; native C++ renderer with OpenGL 3.3 on desktop.
 - **Lighting and shadows:** directional sun, ambient lighting, model-attached point lights and spotlights, configurable shadow maps and approximate diffuse bounce in raster mode.
 - **Real-time ray tracing:** global switch or independent ray scenes, reflections and shadows, OpenGL GPU rendering and optional Vulkan ray queries on compatible devices (including NVIDIA RTX), plus CPU ray-traced image export. Global hybrid mode supports selected diffuse textures and cutouts on OpenGL; unsupported batches fall back to raster.
 - **Upscaling:** bilinear, nearest, fast, adaptive and temporal reconstruction; adjustable sharpness and temporal history. Dynamic internal resolution is also available.
-- **[Frame generation](README.md#frame-generation)** supports blend, guarded, flow, pyramid and cascade interpolation at 2×, 3× or 4×. The active window spaces swaps under a positive cap. Physics advances once per real frame.
+- **[Frame generation](README.md#frame-generation)** supports blend, guarded, flow, pyramid, cascade and desktop hybrid interpolation at 2×, 3× or 4×. The active window spaces swaps under a positive cap. The simulation clock advances independently of synthetic frames.
 - **[Multiple scripts](README.md#multiple-scripts)** with private packages, relative imports, shared state, group events, scene callbacks and local dependency packaging.
 - **Visual effects:** planar reflections, procedural ray-marched volumetric clouds, wave-based liquid surfaces and mesh deformation; these are targeted implementations, not general fluid or weather simulation.
-- **Materials and textures:** normal maps, transparency and alpha cutouts in raster mode, live texture/material changes, configurable sampling and supported GPU texture formats/compression. Not a full PBR/HDR pipeline.
+- **Materials and textures:** normal maps, transparency and alpha cutouts in raster mode, live texture/material changes, configurable sampling and supported GPU texture formats/compression. Optional GGX shading, diffuse probes and desktop HDR-to-SDR, TAA, SSAO and screen-space reflections are experimental.
 
 [More: Ray tracing and rendering](docs/REALTIME.md)
 

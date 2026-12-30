@@ -2,6 +2,8 @@
 
 Versão em desenvolvimento na branch `dev/v0.32`. [Módulos de desktop](../Compilations/) · [Exemplo com cinco arquivos](../tools/examples/scripts/) · [API](../REFERENCE.md) · [Benchmark](../tools/benchmark_framegen.py)
 
+[Prefabs, passo fixo, recarga de scripts, efeitos de câmera e exemplos](STELLA_GAMEPLAY.pt-BR.md)
+
 ## Vários scripts no mesmo jogo
 
 O `main.py` abre a janela e controla o loop. A cada `flip()`, a TRE chama os scripts ativos na ordem em que foram registrados. Todos os `update` terminam antes de começar o primeiro `render`. A física automática, os temporizadores e a leitura de entrada seguem o ritmo dos quadros reais.
@@ -88,7 +90,7 @@ No [exemplo jogável](../tools/examples/scripts/), o jogador envia `"player_spaw
 - `jogo.add("atores.inimigo")` e `jogo.add("atores/inimigo.py")` identificam o mesmo módulo. A primeira chamada já importa o arquivo. Seu `start` roda no próximo quadro real. Adicioná-lo duas vezes gera `ValueError`.
 - `jogo.get("jogador")` devolve o módulo para chamadas diretas, como `jogo.get("jogador").receber_dano(10)` se você definiu essa função.
 - `jogo.enable("jogador", False)` suspende os callbacks desse script. Use `True` para retomar. Recursos e corpos físicos já criados continuam ativos.
-- `jogo.remove("jogador")` interrompe os callbacks. Importações ficam em cache até `jogo.close()`. Para reiniciar o estado dos módulos, feche o grupo e chame `loadScripts` novamente.
+- `jogo.remove("jogador")` interrompe os callbacks. Importações ficam em cache até `jogo.close()`. Para recarregar os arquivos mantendo o estado compartilhado use `jogo.reload()`. Para reiniciar o estado dos módulos, feche o grupo e chame `loadScripts` novamente.
 - Ao trocar de cena com `changeScene` ou `restartScene`, os grupos da cena são fechados. Para criar um grupo que dure até `quit()`, passe `persistent=True`. Registre os grupos da cena dentro da fábrica da cena.
 - A exceção original de um callback é propagada com uma nota indicando arquivo e função. Use `try/finally` no loop para liberar os recursos.
 
@@ -122,6 +124,7 @@ Com 60 quadros reais por segundo, 2× tem como alvo 120 apresentações. Em uma 
 | `flow` | Estima movimento de ida e volta em blocos de 6 × 6 pixels. | Primeiro teste com objetos independentes. |
 | `pyramid` | Busca em três escalas, refina os vetores e verifica a concordância entre os dois sentidos. | Movimento rápido e objetos que percorrem mais de um bloco. Gasta mais tempo de GPU e ainda pode errar com transparência, padrões repetidos e oclusões. |
 | `cascade` | Usa as três escalas de `pyramid` e faz uma quarta passagem para selecionar duas trajetórias por bloco de 6 × 6, incluindo diagonais. | Objetos rápidos com fundo parado e vários quadros extras. Compare com `flow` e `pyramid` na sua cena. |
+| `hybrid` | Usa vetores de movimento, profundidade e fluxo óptico. Compõe o HUD separadamente. | Raster desktop com objetos em movimento. Confirme `motionObjects` e `frameGenGpuMs`. Disponível apenas na apresentação da janela. |
 
 Para experimentar o modo com quatro passagens em uma tela de 144 Hz, use esta configuração se a cena mantiver 72 FPS reais com folga.
 
@@ -153,12 +156,15 @@ Use a impressão ocasionalmente para não sobrecarregar o terminal. As taxas com
 | `interpolatedFrames` e `skippedFrames` | Quadros extras enviados e horários descartados por atraso. |
 | `motionPasses` | Uma etapa em `flow`, três em `pyramid` e quatro em `cascade` quando há geração. A contagem também inclui o fluxo do upscaling temporal. |
 | `frameGenMs` | Tempo de CPU ao enviar o cálculo do movimento e a interpolação, sem incluir as trocas nem a espera deliberada. |
+| `frameGenGpuMs` | Duração na GPU em ms, obtida de forma assíncrona. Retorna -1 sem amostra. |
+| `motionObjects` | Desenhos com movimento nativo disponível. |
+| `frameGenQuality` | Híbrido com fluxo (1), somente vetores (0) ou outro modo (-1). |
 | `intermediateSwapMs` e `framePacingMs` | Tempo nas trocas intermediárias e tempo de espera deliberada com a interpolação ligada. |
 | `scriptMs` | Tempo nos callbacks do grupo, incluindo os desenhos que eles solicitam. |
 
 Os tempos de CPU podem se sobrepor. `frameGenMs` não isola o tempo da GPU. Os contadores de trabalho somam as janelas atendidas pelo mesmo `flip()`.
 
-Rode o benchmark da pasta da V0.32. Ele compara o modo desligado e os cinco modos ligados, no mesmo cenário com dois cubos em movimento.
+Rode o benchmark da pasta da V0.32. Ele compara o modo desligado e os seis modos ligados, no mesmo cenário com dois cubos em movimento.
 
 ```sh
 python tools/benchmark_framegen.py --gpu discrete --size 1280 720 --fps 60 --multiplier 2 --output framegen.json
@@ -169,8 +175,8 @@ Compare `realFPS` e `presentFPS` com o modo `off`. Para 120 apresentações/s, o
 Para avaliar a margem em uma tela de 144 Hz, faça uma rodada com limite de 72 FPS reais e outra sem limite. Para 200 Hz, experimente 100 reais se houver folga. Use a mesma resolução interna em cada comparação.
 
 ```sh
-python tools/benchmark_framegen.py --gpu discrete --size 1920 1080 --fps 72 --modes flow pyramid cascade --output teste-72.json
-python tools/benchmark_framegen.py --gpu discrete --size 1920 1080 --fps 0 --modes flow pyramid cascade --output teste-livre.json
+python tools/benchmark_framegen.py --gpu discrete --size 1920 1080 --fps 72 --modes flow pyramid cascade hybrid --output teste-72.json
+python tools/benchmark_framegen.py --gpu discrete --size 1920 1080 --fps 0 --modes flow pyramid cascade hybrid --output teste-livre.json
 ```
 
 O modo `off` entra automaticamente. `presentVsOff` divide as apresentações por segundo do modo atual pelas de `off`. Um valor de 1,6 indica 60% mais apresentações. `realVsOff` faz a mesma conta para a simulação. Se cair para 0,8, o jogo perdeu 20% dos quadros reais por segundo. Para testar com saída em 1080p e renderização em 810p, acrescente `--scale 0.75`. O relatório inclui `size` e `internalSize`. Use `--engine build` para selecionar uma compilação local.

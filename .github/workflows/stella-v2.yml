@@ -55,6 +55,8 @@ jobs:
           xvfb-run -a python -B tests/upscaling.py
           xvfb-run -a python -B tests/stella.py
           xvfb-run -a python -B tests/stella_gameplay.py
+          xvfb-run -a python -B tests/stella_timing.py
+          xvfb-run -a python -B tools/examples/orbit/main.py --smoke
           SDL_VIDEODRIVER=offscreen EGL_PLATFORM=surfaceless python -B tests/documentation.py --engine build
           xvfb-run -a python -B tools/examples/scripts/main.py --smoke
           xvfb-run -a python -B tools/benchmark_framegen.py --quick --output framegen.json
