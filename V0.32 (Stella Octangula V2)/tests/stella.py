@@ -215,9 +215,11 @@ def combined():
     be.setUpscaling("temporal")
     be.setRayTracing(True,backend="gpu",reflectivity=.25)
     root = Path(__file__).resolve().parents[1]/"tools/examples/scripts"
+    print("TRE_STELLA_RENDERER", be.gpuName(), flush=True)
     group = be.loadScripts(root,"world","actors.player","follow")
     real = 0
     for mode, multiplier in (("blend",2),("guarded",3),("flow",4),("pyramid",2),("cascade",4)):
+        print("TRE_STELLA_COMBINED", mode, multiplier, flush=True)
         be.setFrameInterpolation(True,mode=mode,multiplier=multiplier,cut=True)
         for i in range(4):
             be.flip()
