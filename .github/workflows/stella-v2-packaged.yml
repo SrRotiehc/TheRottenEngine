@@ -22,7 +22,9 @@ jobs:
     timeout-minutes: 15
     env:
       SDL_AUDIODRIVER: dummy
-      LP_NUM_THREADS: '4'
+      # Keep software rasterization on the caller on Windows. Parallel
+      # llvmpipe workers have stalled in different cold-start tests.
+      LP_NUM_THREADS: ${{ matrix.os == 'windows-2022' && '0' || '4' }}
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6
@@ -59,13 +61,14 @@ jobs:
           if ((Get-FileHash $archive).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'Unexpected Mesa checksum' }
           7z x $archive "-o$env:RUNNER_TEMP/mesa" "x64/*" -y
           $mesa = "$env:RUNNER_TEMP/mesa/x64/opengl32.dll"
+          Write-Host "Mesa workers: $env:LP_NUM_THREADS"
           $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"
           $env:MESA_SHADER_CACHE_DIR = "$env:RUNNER_TEMP/stella-cold-cache"
           New-Item -ItemType Directory -Path $env:MESA_SHADER_CACHE_DIR -Force | Out-Null
           python -B tests/hana_tools.py --engine Compilations --mesa $mesa
           if ($LASTEXITCODE) { throw 'Windows packaged game test failed' }
       - name: Check Windows rendering and mesh collisions
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         run: |
           $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"
@@ -73,7 +76,7 @@ jobs:
           python -uB tests/windows_gl.py "$env:RUNNER_TEMP/mesa/x64" tests/hana_v2.py
           if ($LASTEXITCODE) { throw 'Windows rendering test failed' }
       - name: Check Windows script events, interpolation and frame pacing
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         run: |
           $env:PYTHONPATH = "$PWD/Compilations;$PWD/tools"

@@ -58,6 +58,9 @@ def packaged(tmp,engine,mesa=None):
     src.mkdir()
     source=(ROOT/"tools/examples/bola.py").read_text(encoding="utf-8")
     if mesa:
+        # The smoke runner is a child process. Capture its blocked call
+        # before the parent times out, including window and driver startup.
+        source="import faulthandler\nfaulthandler.dump_traceback_later(120, exit=True)\n"+source
         source=source.replace("import tre as be",f'import tre as be\nbe.setGPU("mesa",path={str(mesa.resolve())!r})')
     (src/"main.py").write_text(source,encoding="utf-8")
     archive=tmp/"game.tre"
