@@ -56,6 +56,16 @@ jobs:
           xvfb-run -a python -B tests/stella.py
           xvfb-run -a python -B tests/stella_gameplay.py
           xvfb-run -a python -B tests/stella_timing.py
+          python -B tests/stella_online.py
+          xvfb-run -a python -B tests/stella_interaction.py
+          xvfb-run -a python -B tools/examples/picking/main.py --smoke
+          (cd tools/examples/multiplayer && xvfb-run -a python -B - <<'PY'
+          from server import serve
+          from game import play
+          with serve(port=0) as server:
+              play(port=server.port,smoke=True)
+          PY
+          )
           xvfb-run -a python -B tools/examples/orbit/main.py --smoke
           SDL_VIDEODRIVER=offscreen EGL_PLATFORM=surfaceless python -B tests/documentation.py --engine build
           xvfb-run -a python -B tools/examples/scripts/main.py --smoke
