@@ -8,6 +8,19 @@
 #include <cmath>
 using namespace blue::physics;
 int main(){
+    for(bool planar:{true,false})for(bool ball:{true,false})for(bool blocked:{true,false}){
+        World w;
+        Transform t,wall; t.pos={-2,0,0};
+        Body shot(t,{{},{.04,.04,.04}},Type::Dynamic,ball,1,false,0,0,false);
+        Body fixed(wall,{{},{.01,8,8}},Type::Static,false,1,false,0,0,false);
+        shot.planar=fixed.planar=planar;
+        shot.continuous=true;
+        shot.mask=blocked?1:2;
+        shot.setVelocity({10000,0,0});
+        w.attach(shot);w.attach(fixed);
+        w.step(1./120);
+        assert(blocked ? std::abs(t.pos[0]+.025)<.001 : t.pos[0]>10);
+    }
     std::mt19937_64 rng(30);
     std::uniform_real_distribution<double> offset(-1.,1.);
     int checks=0,hits=0;

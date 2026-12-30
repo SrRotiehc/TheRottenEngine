@@ -3647,6 +3647,7 @@ def _profileOverlay():
 # Each group is a private Python package. Relative imports use normal Python
 # semantics without adding a project's paths or names to the global search path.
 _script_groups = []
+_package_serial = 0
 _script_dispatch = False
 
 
@@ -3665,7 +3666,10 @@ class ScriptGroup:
         self._entries = {}
         self._closed = self._closing = False
         self._events = []
-        self._prefix = f"_tre_scripts_{id(self):x}"
+        global _package_serial
+        _package_serial += 1
+        self._period = 0
+        self._prefix = f"_tre_scripts_{id(self):x}_{_package_serial}"
         pkg = types.ModuleType(self._prefix)
         pkg.__package__ = self._prefix
         pkg.__path__ = [str(self._root)]
@@ -3703,16 +3707,104 @@ class ScriptGroup:
             raise ValueError(f"TRE script already registered: {key}")
         module = importlib.import_module("." + key, self._prefix)
         hooks = {}
-        for stage in ("start", "update", "on_event", "render", "stop"):
+        for stage in ("start", "fixed_update", "update", "on_event", "render", "stop"):
             fn = getattr(module, stage, None)
             if fn is not None:
                 if not callable(fn):
                     raise TypeError(f"TRE expected callable {key}.{stage}")
                 hooks[stage] = fn
         if not hooks:
-            raise ValueError(f"TRE {key} has no start, update, on_event, render or stop hook")
+            raise ValueError(f"TRE {key} has no start, fixed_update, update, on_event, render or stop hook")
         self._entries[key] = _Script(module, hooks)
+        if self in _script_groups:
+            _syncFixed()
         return module
+
+    def _stamp(self):
+        import sys
+        signatures = {}
+        for key, mod in tuple(sys.modules.items()):
+            if key.startswith(self._prefix + ".") and getattr(mod, "__file__", None):
+                path = mod.__file__
+                try:
+                    import os
+                    stat = os.stat(path)
+                    signatures[path] = (stat.st_mtime_ns, stat.st_size)
+                except OSError:
+                    signatures[path] = None
+        return signatures
+
+    def watch(self, enabled=True, *, interval=.25):
+        """Watch this group's modules and reload changed source before the next start phase."""
+        import time
+        self._check()
+        interval = _finite_number(interval)
+        if interval < .05:
+            raise ValueError("interval must be at least 0.05 s")
+        self._period = interval if enabled else 0
+        self._deadline = time.monotonic()+interval
+        self._files = self._stamp() if enabled else {}
+
+    def _poll(self):
+        import time, warnings
+        if self._period and time.monotonic() >= self._deadline:
+            self._deadline = time.monotonic()+self._period
+            stamp = self._stamp()
+            if stamp != self._files:
+                self._files = stamp
+                try:
+                    self.reload()
+                except Exception as error:
+                    warnings.warn(f"TRE reload failed in {self._root}: {error}", RuntimeWarning)
+
+    def reload(self):
+        """Reimport the group, including relative imports, preserving shared state and enabled flags."""
+        import sys, importlib
+        from importlib.machinery import PathFinder, SourceFileLoader
+        self._check()
+        if _script_dispatch:
+            raise RuntimeError("Call reload() outside a script callback or use watch()")
+        # Always read fresh source, even for identical file sizes in the same second.
+        class Fresh(SourceFileLoader):
+            def get_code(loader, fullname):
+                return loader.source_to_code(loader.get_data(loader.path), loader.path)
+
+        class Finder:
+            def find_spec(finder, fullname, path=None, target=None):
+                if fullname.startswith(candidate._prefix + "."):
+                    spec = PathFinder.find_spec(fullname, path)
+                    if spec and isinstance(spec.loader, SourceFileLoader):
+                        spec.loader = Fresh(fullname, spec.origin)
+                    return spec
+
+        candidate = ScriptGroup(self._project or self._root, self.shared)
+        finder = Finder()
+        sys.meta_path.insert(0, finder)
+        try:
+            importlib.invalidate_caches()
+            for key, old in self._entries.items():
+                candidate.add(key)
+                candidate._entries[key].enabled = old.enabled
+        except BaseException:
+            candidate.close()
+            raise
+        finally:
+            sys.meta_path.remove(finder)
+        self._closing = True
+        try:
+            for key, old in reversed(self._entries.items()):
+                if old.started:
+                    old.call(key, "stop", self)
+                    old.started = False
+            self._prefix, candidate._prefix = candidate._prefix, self._prefix
+            self._entries, candidate._entries = candidate._entries, self._entries
+            self._events.clear()
+            self._files = self._stamp()
+        finally:
+            self._closing = False
+            candidate.close()
+            _syncFixed()
+
 
     def emit(self, name, data=None):
         """Queue a group-local event for the next dispatch before rendering."""
@@ -3736,6 +3828,7 @@ class ScriptGroup:
         self._check()
         key = self._key(name)
         item = self._entries.pop(key)
+        _syncFixed()
         if item.started:
             item.call(key, "stop", self)
 
@@ -3747,6 +3840,7 @@ class ScriptGroup:
         if self in _script_groups:
             _script_groups.remove(self)
             _scriptsActive(bool(_script_groups))
+            _syncFixed()
         for scope in (_owned, _persistent):
             scope[:] = [pair for pair in scope if pair[0] is not self]
         try:
@@ -3786,7 +3880,7 @@ class _Script:
                 raise
 
 
-def loadScripts(root, *names, shared=None, persistent=False):
+def loadScripts(root, *names, shared=None, persistent=False, watch=False):
     """Load trusted modules under a directory or an open Project, in order."""
     if shared is not None and not isinstance(shared, dict):
         raise TypeError("TRE shared must be a dictionary")
@@ -3797,6 +3891,9 @@ def loadScripts(root, *names, shared=None, persistent=False):
         own(group, persistent=persistent)
         _script_groups.append(group)
         _scriptsActive(True)
+        _syncFixed()
+        if watch:
+            group.watch()
         return group
     except BaseException:
         group.close()
@@ -3824,6 +3921,9 @@ def _runScripts():
     global _script_dispatch
     if _script_dispatch:
         raise RuntimeError("TRE only the main loop can call flip()")
+    for group in tuple(_script_groups):
+        if group._period and not group._closed:
+            group._poll()
     _script_dispatch = True
     try:
         # Snapshot registration, not enabled state. A removed/replaced item
@@ -3852,3 +3952,918 @@ def _runScripts():
                             item.call(key, stage, group)
     finally:
         _script_dispatch = False
+
+# Stella gameplay services. A project only pays for the fixed callback while
+# one or more active components actually request it.
+_constraints = []
+
+
+def _syncFixed():
+    _fixedActive(bool(_constraints) or any("fixed_update" in item.hooks
+                 for group in _script_groups for item in group._entries.values()))
+
+
+def _fixedTick(dt):
+    global _script_dispatch
+    _script_dispatch = True
+    try:
+        for group in tuple(_script_groups):
+            for key, item in tuple(group._entries.items()):
+                if isPaused():
+                    return
+                if item.enabled and item.started and group._entries.get(key) is item:
+                    item.call(key, "fixed_update", group, dt)
+        for constraint in tuple(_constraints):
+            if not constraint.closed and not isPaused():
+                constraint.step(dt)
+    finally:
+        _script_dispatch = False
+
+
+def restart():
+    """Restart a standalone desktop Python game with its original arguments or restart the Android activity."""
+    import os, sys
+    if "_androidRequest" in globals():
+        _androidRequest("restart", b"")
+        stop()
+        return
+    argv = getattr(sys, "orig_argv", ())
+    if (sys.platform in ("emscripten", "wasi") or not sys.executable or
+            not argv or not sys.argv or sys.argv[0] in ("", "-", "-c") or
+            not os.path.isfile(sys.argv[0]) or not os.path.isfile(sys.executable)):
+        raise RuntimeError("TRE restart needs a standalone game script. Use restartScene() in an embedded host.")
+    if running():
+        quit()
+    os.execv(sys.executable, [sys.executable, *argv[1:]])
+
+
+def setCCD(body, enabled=True):
+    """Sweep a dynamic sphere, circle or box against static boxes and balls during each physics step."""
+    _ccd(body, bool(enabled))
+
+
+def _forget(obj):
+    for pool in (_owned, _persistent):
+        pool[:] = [pair for pair in pool if pair[0] is not obj]
+
+
+def _xyz(v):
+    x, y, z = v
+    return tuple(_finite_number(n) for n in (x,y,z))
+
+
+def _add(a,b):
+    return tuple(x+y for x,y in zip(a,b,strict=True))
+
+
+def _sub(a,b):
+    return tuple(x-y for x,y in zip(a,b,strict=True))
+
+
+def _mul(v,k):
+    return tuple(x*k for x in v)
+
+
+def _unit(v):
+    n = _math.hypot(*v)
+    if n < 1e-12:
+        raise ValueError("Zero length vector")
+    return _mul(v,1/n)
+
+
+def _dot(a,b):
+    return sum(x*y for x,y in zip(a,b,strict=True))
+
+
+def _localVector(axes, vector):
+    a,b,c = axes
+    dual = (vectorCross(b,c), vectorCross(c,a), vectorCross(a,b))
+    det = _dot(a,dual[0])
+    if abs(det)<1e-12:
+        raise ValueError("Singular transform")
+    return tuple(_dot(n,vector)/det for n in dual)
+
+
+def _aimNodes(model, names, points):
+    # Apply parent corrections first. Convert each displacement through the
+    # current full basis, including any scale inherited from the parent.
+    for name in names:
+        model.resetNode(name)
+    for name, point in zip(names,points,strict=True):
+        offset = _sub(point, model.nodePosition(name))
+        model.setNode(name, pos=_localVector(_nodeBasis(model,name),offset))
+
+
+def solveIK(model, chain, target, *, iterations=12, tolerance=.001):
+    """Solve a parent-to-child chain in model space with FABRIK and apply node translations."""
+    chain = tuple(chain)
+    if not 2 <= len(chain) <= 256 or not 1 <= iterations <= 128 or not 0 < tolerance <= 1:
+        raise ValueError("Expected 2..256 joints, 1..128 iterations and a positive tolerance <= 1")
+    target = _xyz(target)
+    for a,b in zip(chain,chain[1:]):
+        if model.nodeParent(b)!=a:
+            raise ValueError("IK chain must follow direct parents")
+    for name in chain:
+        model.resetNode(name)
+    points = [tuple(model.nodePosition(n)) for n in chain]
+    root = points[0]
+    lengths = [_math.dist(a,b) for a,b in zip(points,points[1:])]
+    if min(lengths)<1e-8:
+        raise ValueError("IK requires distinct joint origins")
+    def place(origin, old, length):
+        v = _sub(old,origin)
+        return _add(origin,_mul(_unit(v) if _math.hypot(*v)>1e-10 else (1.,0.,0.),length))
+    if _math.dist(root,target)>=sum(lengths):
+        for i,L in enumerate(lengths):
+            points[i+1] = place(points[i],target,L)
+    else:
+        # Break symmetry for a straight limb folding back on itself.
+        if len(points)>2 and _math.dist(points[-1],target)>tolerance:
+            direction = _unit(_sub(points[1],root))
+            if _math.hypot(*vectorCross(direction,_sub(target,root)))<1e-7:
+                axis = (0,1,0) if abs(direction[1])<.9 else (1,0,0)
+                points[1] = _add(points[1],_mul(axis,.25*lengths[0]))
+        for _ in range(iterations):
+            points[-1] = target
+            for i in reversed(range(len(lengths))):
+                points[i] = place(points[i+1],points[i],lengths[i])
+            points[0] = root
+            for i,L in enumerate(lengths):
+                points[i+1] = place(points[i],points[i+1],L)
+            if _math.dist(points[-1],target)<=tolerance:
+                break
+    _aimNodes(model, chain, points)
+    return _math.dist(model.nodePosition(chain[-1]),target)
+
+
+class Joint:
+    """A 3D position constraint between body origins with inverse-mass weighting."""
+    def __init__(self,a,b,kind,length,stiffness,damping,axis):
+        self.closed = False
+        self.a, self.b, self.kind = a,b,kind
+        self.axis = _unit(_xyz(axis))
+        self.stiffness,self.damping = map(_finite_number,(stiffness,damping))
+        self.length = _math.dist(a.pos(), b.pos()) if length is None else _finite_number(length)
+        self.plane = _dot(_sub(b.pos(),a.pos()),self.axis)
+        if a is b or kind not in ("distance","rope","spring","hinge") or min(self.length,self.stiffness,self.damping)<0:
+            raise ValueError("Use distinct bodies, nonnegative settings and distance, rope, spring or hinge")
+        if not (_bodyInfo(a)[3]+_bodyInfo(b)[3]):
+            raise ValueError("At least one joint endpoint must be dynamic")
+
+    def step(self,dt):
+        """Apply the constraint once. Automatic at 120 Hz unless auto=False."""
+        if self.closed or not 0 < dt <= 1:
+            raise ValueError("Closed joint or invalid dt")
+        a,b = self.a,self.b
+        if not a.hasPhysics() or not b.hasPhysics():
+            self.close()
+            return
+        wa,wb = _bodyInfo(a)[3],_bodyInfo(b)[3]
+        if not wa+wb:
+            return
+        def correct(n,err,spring=False):
+            rel = _dot(_sub(b.velocity(),a.velocity()),n)
+            if spring:
+                impulse = (self.stiffness*err+self.damping*rel)*dt/(1+dt*(self.damping+dt*self.stiffness)*(wa+wb))
+            else:
+                impulse = (rel+.25*err/dt)/(wa+wb)
+            if self.kind=="rope":
+                impulse = max(0.,impulse)
+            if wa:
+                a.applyImpulse(_mul(n,impulse))
+            if wb:
+                b.applyImpulse(_mul(n,-impulse))
+        p = _sub(b.pos(),a.pos())
+        if self.kind=="hinge":
+            correct(self.axis,_dot(p,self.axis)-self.plane)
+        d = _math.hypot(*p)
+        if self.kind=="rope" and d<self.length:
+            return
+        if d>1e-10:
+            correct(_mul(p,1/d),d-self.length,self.kind=="spring")
+
+    def close(self):
+        """Unregister the joint without removing either body."""
+        if not self.closed:
+            self.closed = True
+            if self in _constraints:
+                _constraints.remove(self)
+            _forget(self)
+            _syncFixed()
+
+
+def createJoint(a,b,kind="distance",*,length=None,stiffness=80.,damping=8.,axis=(0,1,0),auto=True):
+    """Make a distance, rope, damped spring or planar hinge constraint between two models."""
+    joint = Joint(a,b,kind,length,stiffness,damping,axis)
+    if auto:
+        _constraints.append(joint)
+        _syncFixed()
+        own(joint)
+    return joint
+
+
+class Ragdoll:
+    """Physics proxies for selected named nodes. The animated model remains the visible mesh."""
+    def __init__(self,model,nodes,radius,mass):
+        names = tuple(model.bones() if nodes is None else nodes)
+        if not names or len(set(names))!=len(names) or not 0 < radius or not 0 < mass:
+            raise ValueError("Expected distinct bones, a positive radius and a positive mass")
+        self.model,self.bodies,self.joints = model,{},[]
+        self._playing = model.isAnimationPlaying()
+        self.closed = False
+        def depth(n):
+            d = 0
+            while n:
+                n = model.nodeParent(n)
+                d += 1
+            return d
+        self._names = sorted(names,key=depth)
+        model.pauseAnimation()
+        try:
+            axes,scale = model.axes(),model.scale()
+            for name in self._names:
+                pos = model.pos()
+                for n,x,s in zip(axes,model.nodePosition(name),scale):
+                    pos = _add(pos,_mul(n,x*s))
+                ball = loadSphere(pos=pos,radius=radius,segments=8,rings=6)
+                self.bodies[name] = ball
+                ball.addPhysics("dynamic","sphere",mass=mass)
+                parent = model.nodeParent(name)
+                while parent and parent not in self.bodies:
+                    parent = model.nodeParent(parent)
+                if parent:
+                    self.joints.append(createJoint(self.bodies[parent],ball))
+        except BaseException:
+            self.close()
+            raise
+
+    def render(self):
+        """Copy simulated bone positions to the paused skeleton and draw it."""
+        if self.closed:
+            raise RuntimeError("Ragdoll closed")
+        points = [_localVector(self.model.axes(),_sub(ball.pos(),self.model.pos())) for ball in self.bodies.values()]
+        _aimNodes(self.model,self._names,[tuple(x/s for x,s in zip(p,self.model.scale())) for p in points])
+        self.model.render()
+
+    def close(self):
+        """Free proxies and resume the original animation if it was running."""
+        if self.closed:
+            return
+        self.closed = True
+        for joint in self.joints:
+            joint.close()
+        for n,ball in self.bodies.items():
+            ball.unload()
+            self.model.resetNode(n)
+        if self._playing:
+            self.model.resumeAnimation()
+        _forget(self)
+
+
+def createRagdoll(model,nodes=None,*,radius=.08,mass=1.):
+    """Create a scene-owned positional ragdoll from the chosen skeletal nodes."""
+    return own(Ragdoll(model,nodes,radius,mass))
+
+
+class StateMachine:
+    """Named gameplay states with optional blended animation transitions."""
+    def __init__(self,model,fade):
+        self.model,self.fade = model,_finite_number(fade)
+        self._states = {}
+        self.current = None
+        self.elapsed = 0.
+        self._switching = False
+
+    def add(self,name,update=None,*,enter=None,exit=None,animation=None,loop=True):
+        """Register callbacks enter(), update(dt), exit() and an optional animation clip."""
+        if not isinstance(name,str) or not name or name in self._states:
+            raise ValueError("Expected a unique, nonempty state name")
+        if any(f is not None and not callable(f) for f in (enter,update,exit)):
+            raise TypeError("State callbacks must be callable")
+        if animation is not None and (not self.model or animation not in self.model.animations()):
+            raise ValueError("State requires a model and a valid animation name")
+        self._states[name] = enter,update,exit,animation,loop
+        return self
+
+    def change(self,name,*,fade=None):
+        """Enter a different state and blend its animation over fade seconds."""
+        if self._switching:
+            raise RuntimeError("Nested state transition")
+        enter,_,_,clip,loop = self._states[name]
+        duration = self.fade if fade is None else _finite_number(fade)
+        if duration<0:
+            raise ValueError("Negative animation fade")
+        if self.current == name:
+            return
+        self._switching = True
+        try:
+            if self.current is not None:
+                leave = self._states[self.current][2]
+                if leave:
+                    leave()
+            if clip:
+                self.model.playAnimation(clip,loop=loop,fade=duration,restart=True)
+            self.current,self.elapsed = name,0.
+            if enter:
+                enter()
+        finally:
+            self._switching = False
+
+    def update(self,dt):
+        """Advance the active state. A returned state name requests a transition."""
+        dt = _finite_number(dt)
+        if dt<0:
+            raise ValueError("Negative time step")
+        self.elapsed += dt
+        callback = self._states[self.current][1]
+        if callback:
+            next_state = callback(dt)
+            if next_state is not None:
+                self.change(next_state)
+
+
+def stateMachine(model=None,*,fade=.15):
+    """Create an independent gameplay or animation state machine."""
+    return StateMachine(model,fade)
+
+
+class Mixer:
+    """Independent named volume buses for active and future playback."""
+    def __init__(self):
+        self._voices,self._levels = {},{}
+
+    def volume(self,bus,value=None):
+        """Get or change a channel gain between zero and one, including paused sounds."""
+        if value is None:
+            return self._levels.get(bus,1.)
+        gain = _finite_number(value)
+        if not 0<=gain<=1:
+            raise ValueError("Expected volume from 0 to 1")
+        self._levels[bus] = gain
+        for voice,base in self._active(bus):
+            setSoundVolume(voice,base*gain)
+        return gain
+
+    def _active(self,bus):
+        voices = self._voices.setdefault(bus,[])
+        voices[:] = [(v,b) for v,b in voices if isSoundPlaying(v) or isSoundPaused(v)]
+        return voices
+
+    def play(self,bus,sound,volume=1.,loop=False,**options):
+        """Play a sound on a bus. Spatial options are forwarded to playSound()."""
+        volume = _finite_number(volume)
+        active = self._active(bus)
+        voice = playSound(sound,volume*self.volume(bus),loop,**options)
+        active.append((voice,volume))
+        return voice
+
+    def stop(self,bus):
+        """Stop all active voices on one bus."""
+        for voice,_ in self._voices.pop(bus,[]):
+            stopSound(voice)
+
+    def close(self):
+        """Stop all channels of this mixer."""
+        for bus in tuple(self._voices):
+            self.stop(bus)
+        _forget(self)
+
+
+def audioMixer(*,persistent=False):
+    """Create a mixer scoped to this scene or the whole game."""
+    return own(Mixer(),persistent=persistent)
+
+
+class Translations:
+    """Local language catalogs with fallback and named placeholders."""
+    def __init__(self,catalog,language,fallback):
+        self._catalog = loadGame(catalog) if not isinstance(catalog,dict) else catalog
+        if not self._catalog or not all(isinstance(rows,dict) and all(isinstance(v,str) for v in rows.values()) for rows in self._catalog.values()):
+            raise ValueError("Use {language: {key: text}}")
+        self.fallback = fallback or next(iter(self._catalog))
+        self.select(self.fallback)
+        self.select(language or self.fallback)
+
+    def select(self,language):
+        """Select a catalog for subsequent lookups."""
+        if language not in self._catalog:
+            raise KeyError(language)
+        self.language = language
+
+    def __call__(self,key,**values):
+        text = self._catalog[self.language].get(key,self._catalog[self.fallback].get(key,key))
+        return text.format_map(values) if values else text
+
+
+def translations(catalog,language=None,*,fallback=None):
+    """Load a language dictionary or JSON file. Call the result with a key."""
+    return Translations(catalog,language,fallback)
+
+
+class PrefabInstance:
+    """A live model with owned behavior, physics, game data and sound sources."""
+    def __init__(self,prefab,pos,data):
+        import copy
+        self._parent = prefab
+        self.closed = False
+        self.scripts = self.model = None
+        self.sounds = {}
+        spec = prefab._spec
+        self.data = copy.deepcopy(spec.get("data",{}))
+        self.data.update(data)
+        try:
+            settings = dict(spec.get("model",{}))
+            for key in ("obj","texture","normalMap"):
+                if key in settings and isinstance(settings[key],str) and settings[key] and not (
+                    key=="obj" and settings[key] in ("cube","sphere","square","plane","circle","cylinder","cone","capsule")):
+                    settings[key] = prefab._asset(settings[key])
+            settings.setdefault("obj","cube")
+            if pos is not None:
+                settings["pos"] = _xyz(pos)
+            self.model = loadModel(**settings)
+            if "physics" in spec:
+                self.model.addPhysics(**spec["physics"])
+            if spec.get("ccd"):
+                setCCD(self.model)
+            for name,path in spec.get("sounds",{}).items():
+                self.sounds[name] = loadSound(prefab._asset(path))
+            if spec.get("scripts"):
+                self.scripts = loadScripts(prefab._project or prefab._root,*spec["scripts"],
+                                           shared=dict(instance=self,model=self.model,data=self.data,sounds=self.sounds))
+            prefab._instances.add(self)
+        except BaseException:
+            self.close()
+            raise
+
+    def render(self):
+        """Draw the root model. A render hook may do this instead."""
+        if self.closed:
+            raise RuntimeError("Instance closed")
+        self.model.render()
+
+    def close(self):
+        """Remove only this instance, its body, scripts and sound resources."""
+        if self.closed:
+            return
+        self.closed = True
+        self._parent._instances.discard(self)
+        try:
+            if self.scripts:
+                self.scripts.close()
+        finally:
+            for sound in self.sounds.values():
+                sound.unload()
+            if self.model:
+                self.model.unload()
+
+
+class Prefab:
+    """Reusable scene template. Only a trusted explicit scripts list can execute code."""
+    def __init__(self,source):
+        import copy
+        from pathlib import Path
+        self._instances = set()
+        self._project = None
+        self.closed = False
+        try:
+            if isinstance(source,dict):
+                self._root,self._spec = Path.cwd(),copy.deepcopy(source)
+            else:
+                src = Path(source).resolve(strict=True)
+                if src.suffix==".tre":
+                    self._project = openProject(str(src))
+                    self._root = Path(self._project.root)
+                    src = Path(self._project.asset("prefab.json"))
+                self._root,self._spec = src.parent,loadGame(str(src))
+            if not isinstance(self._spec,dict) or self._spec.keys()-{"model","physics","scripts","data","sounds","ccd"}:
+                raise ValueError("Expected a prefab description with model, physics, scripts, data, sounds or ccd")
+            if not isinstance(self._spec.get("scripts",[]),list):
+                raise TypeError("scripts must be a list")
+        except BaseException:
+            self.close()
+            raise
+
+    def _asset(self,name):
+        if self._project:
+            return self._project.asset(name)
+        path = (self._root / name).resolve(strict=True)
+        if not path.is_relative_to(self._root):
+            raise ValueError("Expected a local prefab asset")
+        return str(path)
+
+    def spawn(self,pos=None,**data):
+        """Instantiate with independent models, script scope and deeply copied default data."""
+        if self.closed:
+            raise RuntimeError("Prefab closed")
+        return PrefabInstance(self,pos,data)
+
+    def close(self):
+        """Stop all instances before releasing any extracted assets."""
+        if not self.closed:
+            self.closed = True
+            try:
+                _close_owned([(i,i.close) for i in tuple(self._instances)])
+            finally:
+                if self._project:
+                    self._project.close()
+                _forget(self)
+
+
+def loadPrefab(source):
+    """Load a trusted dictionary, JSON file or project archive containing prefab.json."""
+    return own(Prefab(source))
+
+
+def _route(start,end,neighbors,position,limit):
+    import heapq
+    queue = [(0.,0.,start)]
+    best,parent = {start:0.},{}
+    while queue:
+        _,cost,node = heapq.heappop(queue)
+        if cost!=best[node]:
+            continue
+        if node==end:
+            path = [node]
+            while path[-1]!=start:
+                path.append(parent[path[-1]])
+            return path[::-1]
+        if len(best)>limit:
+            raise RuntimeError("TRE path search budget exceeded")
+        for nxt in neighbors(node):
+            distance = cost+_math.dist(position(node),position(nxt))
+            if distance < best.get(nxt,_math.inf):
+                parent[nxt],best[nxt] = node,distance
+                heuristic = _math.dist(position(nxt),position(end))
+                heapq.heappush(queue,(distance+heuristic,distance,nxt))
+    return []
+
+
+def findPath(grid,start,end,*,diagonal=False,limit=100000):
+    """A* on rectangular rows. Coordinates are (x,y), truthy cells block passage."""
+    import operator
+    h,w = len(grid),len(grid[0]) if len(grid) else 0
+    if not w or any(len(row)!=w for row in grid) or limit<1:
+        raise ValueError("Expected nonempty rectangular grid and positive search limit")
+    def free(x,y):
+        return 0<=x<w and 0<=y<h and not grid[y][x]
+    def neighbors(p):
+        x,y = p
+        for a,b in ((1,0),(0,1),(-1,0),(0,-1)):
+            if free(x+a,y+b):
+                yield x+a,y+b
+        if diagonal:
+            for a,b in ((1,1),(1,-1),(-1,1),(-1,-1)):
+                if free(x+a,y) and free(x,y+b) and free(x+a,y+b):
+                    yield x+a,y+b
+    a,b = (tuple(map(operator.index,p)) for p in (start,end))
+    if not free(*a) or not free(*b):
+        return []
+    return _route(a,b,neighbors,lambda p:p,limit)
+
+
+class NavMesh:
+    """Static triangulated walkable surfaces connected by shared edges."""
+    def __init__(self,vertices,faces,slope):
+        if not 0<=slope<90:
+            raise ValueError("Expected slope between 0 and 90 degrees, exclusive of 90")
+        v = list(map(_xyz,vertices))
+        self._faces,self._links,self._centers,self._disabled = [],[],[],set()
+        edges = {}
+        for indices in faces:
+            if any(i<0 or i>=len(v) for i in indices):
+                raise IndexError("Invalid navmesh face")
+            a,b,c = (v[i] for i in indices)
+            n = vectorCross(_sub(b,a),_sub(c,a))
+            size = _math.hypot(*n)
+            if size<1e-10 or abs(n[1])<size*_math.cos(_math.radians(slope)):
+                continue
+            idx = len(self._faces)
+            self._faces.append((a,b,c))
+            self._centers.append(_mul(_add(_add(a,b),c),1/3))
+            self._links.append({})
+            for p,q in ((a,b),(b,c),(c,a)):
+                edge = tuple(sorted((p,q)))
+                for other in edges.setdefault(edge,[]):
+                    self._links[idx][other] = self._links[other][idx] = _mul(_add(p,q),.5)
+                edges[edge].append(idx)
+        if not self._faces:
+            raise ValueError("No walkable triangles")
+
+    def locate(self,point):
+        """Return the nearest face index under or above an XZ position, or None outside."""
+        x,y,z = _xyz(point)
+        best,face = _math.inf,None
+        for index,(a,b,c) in enumerate(self._faces):
+            d,e = _sub(b,a),_sub(c,a)
+            det = d[0]*e[2]-d[2]*e[0]
+            u = ((x-a[0])*e[2]-(z-a[2])*e[0])/det
+            v = ((z-a[2])*d[0]-(x-a[0])*d[2])/det
+            if min(u,v,1-u-v)>=-1.e-8:
+                distance = abs(y-(a[1]+u*d[1]+v*e[1]))
+                if distance<best:
+                    best,face = distance,index
+        return face
+
+    def block(self,face,blocked=True):
+        """Close or reopen a numbered walkable triangle for future routes."""
+        if not 0<=face<len(self._faces):
+            raise IndexError("Unknown walkable face")
+        (self._disabled.add if blocked else self._disabled.discard)(face)
+
+    def path(self,start,end):
+        """Find connected face portals in 3D. Empty means off mesh, closed or unreachable."""
+        start,end = _xyz(start),_xyz(end)
+        a,b = self.locate(start),self.locate(end)
+        if a is None or b is None or a in self._disabled or b in self._disabled:
+            return []
+        path = _route(a,b,lambda i:(n for n in self._links[i] if n not in self._disabled),
+                      self._centers.__getitem__,len(self._faces))
+        if not path:
+            return []
+        return [start]+[self._links[i][j] for i,j in zip(path,path[1:])]+[end]
+
+
+def createNavMesh(vertices,triangles=None,*,maxSlope=50.):
+    """Build a walkable graph from world-space triangles or a frozen snapshot of a model."""
+    if isinstance(vertices,Model):
+        model = vertices
+        axes,scale,origin = model.axes(),model.scale(),model.pos()
+        def world(p):
+            result = origin
+            for n,x,s in zip(axes,p,scale,strict=True):
+                result = _add(result,_mul(n,x*s))
+            return result
+        vertices = map(world,model.vertices())
+        triangles = model.triangles()
+    return NavMesh(vertices,triangles,maxSlope)
+
+
+class WorldStream:
+    """Load near cells first, with hysteresis for camera motion near boundaries."""
+    def __init__(self,loader,size,radius,budget,unload):
+        self.size = _finite_number(size)
+        if self.size<=0 or not isinstance(radius,int) or not 0<=radius<=64 or not isinstance(budget,int) or budget<1:
+            raise ValueError("Expected positive chunk size and budget, radius 0..64")
+        self._loader,self._unload,self._radius,self._budget = loader,unload,radius,budget
+        self.cells = {}
+        self.closed = False
+
+    def _drop(self,key):
+        cell = self.cells.pop(key)
+        if self._unload:
+            self._unload(cell)
+        else:
+            method = getattr(cell,"close",None) or getattr(cell,"unload",None)
+            if method:
+                method()
+
+    def update(self,position):
+        """Load up to budget chunks and evict distant cells. Return the resident dictionary."""
+        if self.closed:
+            raise RuntimeError("Stream closed")
+        x,_,z = _xyz(position)
+        x,z = _math.floor(x/self.size),_math.floor(z/self.size)
+        r = self._radius
+        for a,b in tuple(self.cells):
+            if max(abs(a-x),abs(b-z))>r+1:
+                self._drop((a,b))
+        pending = [(i*i+j*j,x+i,z+j) for i in range(-r,r+1) for j in range(-r,r+1)
+                   if (x+i,z+j) not in self.cells]
+        for _,a,b in sorted(pending)[:self._budget]:
+            self.cells[a,b] = self._loader(a,b)
+        return self.cells
+
+    def close(self):
+        """Release all remaining cells."""
+        self.closed = True
+        _forget(self)
+        _close_owned([(k,lambda key=k:self._drop(key)) for k in self.cells])
+
+
+def streamWorld(loader,*,size=64,radius=2,budget=2,unload=None):
+    """Create an XZ chunk stream from a loader(x,z) returning a disposable object."""
+    return own(WorldStream(loader,size,radius,budget,unload))
+
+
+class VirtualTexture:
+    """Software-managed mip tiles for tiled surfaces. The caller chooses visible pages."""
+    def __init__(self,loader,capacity):
+        import collections
+        if type(capacity) is not int or not 1<=capacity<=65536:
+            raise ValueError("Expected page count in 1..65536")
+        self._pages = collections.OrderedDict()
+        self._capacity,self._loader = capacity,loader
+        self.closed = False
+
+    def page(self,x,y,mip=0):
+        """Get a resident page, or decode and upload it on the graphics thread."""
+        key = mip,x,y
+        if self.closed or not all(type(i) is int and i>=0 for i in key):
+            raise ValueError("Closed cache or invalid page")
+        if key not in self._pages:
+            source = self._loader(x,y,mip)
+            tile = loadTexture(str(source)) if not isinstance(source,TextureSource) else source
+            if len(self._pages)>=self._capacity:
+                self._pages.popitem(last=False)
+            self._pages[key] = tile
+        self._pages.move_to_end(key)
+        return self._pages[key]
+
+    def render(self,rect,*,size=256,mip=0):
+        """Draw visible tiles of a virtual 2D surface, given its HUD bounds and pixel tile size."""
+        left,top,width,height = rect
+        if min(size,width,height)<=0:
+            raise ValueError("Positive area and tile size required")
+        w,h = resolution()
+        span = size*2**mip
+        for y in range(max(0,int(-top//span)),_math.ceil(min(height,h-top)/span)):
+            for x in range(max(0,int(-left//span)),_math.ceil(min(width,w-left)/span)):
+                tile = self.page(x,y,mip)
+                loadHud(tile,pos=(left+x*span,top+y*span),size=(span,span)).render()
+
+    def close(self):
+        """Drop cached references. Visible models keep their own references."""
+        self.closed = True
+        self._pages.clear()
+        _forget(self)
+
+
+def virtualTexture(loader,*,pages=64):
+    """Cache the most recently requested tiles from loader(x,y,mip), a path or texture provider."""
+    return own(VirtualTexture(loader,pages))
+
+
+class Interface:
+    """Immediate HUD controls in design pixels with optional letterbox scaling."""
+    def __init__(self,font,size):
+        self.font,self.size = font,size
+        self._box = loadHud("square")
+        self._labels = {}
+        self._last,self._items = [],[]
+        self.focus = self._drag = None
+        self._editing = self._touch = False
+        self.closed = False
+        self._scale = 1.
+        self._origin = (0,0)
+
+    def begin(self,*,pointer=None,pressed=None,down=None,text=None):
+        """Read input once before declaring this frame's controls. Optional overrides support replays."""
+        if self.closed:
+            raise RuntimeError("Interface closed")
+        w,h = resolution()
+        if self.size:
+            sw,sh = self.size
+            self._scale = min(w/sw,h/sh)
+            self._origin = (w-sw*self._scale)/2,(h-sh*self._scale)/2
+        self._last,self._items = self._items,[]
+        for key in self._labels.keys()-set(self._last):
+            del self._labels[key]
+        points = touchPoints()
+        self._pointer = pointer if pointer is not None else mousePosXY()
+        if points and pointer is None:
+            self._pointer = points[0][2]*w,points[0][3]*h
+        self._pressed = (mouseBTPressed(1) or bool(points and not self._touch)) if pressed is None else pressed
+        self._down = (mouseBTDown(1) or bool(points)) if down is None else down
+        self._touch = bool(points)
+        self._text = _textInput() if text is None else text
+        pads = controllers()
+        self._accept = keyPressed("return") or any(controllerPressed(i,"a") for i,_ in pads)
+        if self._pressed or self.focus not in self._last:
+            self.focus = None
+            self._edit(False)
+        if not self._down:
+            self._drag = None
+        if self._last and (keyPressed("tab") or any(controllerPressed(i,"y") for i,_ in pads)):
+            index = self._last.index(self.focus)+1 if self.focus in self._last else 0
+            self.focus = self._last[index%len(self._last)]
+            self._edit(False)
+
+    def _edit(self,on):
+        if self._editing != on:
+            _editText(on)
+            self._editing = on
+
+    def _rect(self,key,rect):
+        if key in self._items:
+            raise ValueError("Use a unique control ID")
+        self._items.append(key)
+        x,y,w,h = (_finite_number(n)*self._scale for n in rect)
+        if min(w,h)<=0:
+            raise ValueError("Control dimensions must be positive")
+        x,y = x+self._origin[0],y+self._origin[1]
+        px,py = self._pointer
+        hover = x<=px<x+w and y<=py<y+h
+        click = self._pressed and hover
+        if click:
+            self.focus = key
+            self._pressed = False
+        color = (59,102,162) if self.focus==key else (56,72,99) if hover else (30,41,61)
+        self._box.render(pos=(x,y),size=(w,h),color=color)
+        return click,x,y,w,h
+
+    def _label(self,key,label,x,y,w,h):
+        if self.font is None or not label:
+            return
+        if key not in self._labels:
+            text = loadText(label,self.font)
+            self._labels[key] = text,loadHud(text)
+        text,hud = self._labels[key]
+        if text.text()!=label:
+            text.text(label)
+        tw,th = text.size()
+        scale = min(self._scale,.92*w/max(1,tw),.85*h/max(1,th))
+        hud.render(pos=(x+(w-tw*scale)/2,y+(h-th*scale)/2),size=(tw*scale,th*scale))
+
+    def button(self,label,rect,*,id=None):
+        """Draw a button and return True on activation."""
+        key = id if id is not None else label
+        click,*bounds = self._rect(key,rect)
+        self._label(key,label,*bounds)
+        return click or (self.focus==key and self._accept)
+
+    def _fill(self,x,y,w,h,value):
+        if value>0:
+            self._box.render(pos=(x,y),size=(w*value,h),color=(56,193,182))
+
+    def progress(self,key,rect,value):
+        """Draw progress clamped to 0..1."""
+        _,*bounds = self._rect(key,rect)
+        self._fill(*bounds,max(0.,min(1.,_finite_number(value))))
+
+    def slider(self,key,rect,value):
+        """Return a normalized gain after dragging, tapping or pressing arrow keys."""
+        click,x,y,w,h = self._rect(key,rect)
+        if click:
+            self._drag = key
+        if self._drag==key:
+            value = (self._pointer[0]-x)/w
+        elif self.focus==key:
+            value += .05*(keyPressed("right")-keyPressed("left"))
+        value = max(0.,min(1.,_finite_number(value)))
+        self._fill(x,y,w,h,value)
+        return value
+
+    def textBox(self,key,rect,value,*,limit=128):
+        """Edit a single line using SDL text input and Backspace."""
+        _,*bounds = self._rect(key,rect)
+        if self.focus==key:
+            self._edit(True)
+            if keyPressed("backspace"):
+                value = value[:-1]
+            value = (value+"".join(c for c in self._text if c.isprintable()))[:limit]
+            if self._accept:
+                self.focus = None
+                self._edit(False)
+        self._label(key,value+("|" if self.focus==key else ""),*bounds)
+        return value
+
+    def close(self):
+        """End text input and release UI resources."""
+        if not self.closed:
+            self.closed = True
+            self._edit(False)
+            self._labels.clear()
+            self._box = None
+            _forget(self)
+
+
+def createUI(font=None,*,size=None):
+    """Create immediate controls. Pass a loaded font for labels and an optional design resolution."""
+    if size is not None and (len(size)!=2 or min(map(_finite_number,size))<=0):
+        raise ValueError("Expected a positive design resolution")
+    return own(Interface(font,size))
+
+
+def debugDraw(*models,rays=(),vectors=(),contacts=(),bounds=()):
+    """Draw projected 3D collider bounds, ray segments, vectors, contact points and world AABBs."""
+    pen = loadHud("line",points=[(0,0),(1,1)],thickness=2)
+    def line(a,b,color):
+        p,q = camera.worldToScreen(a),camera.worldToScreen(b)
+        if p and q and _math.dist(p[:2],q[:2])>.01:
+            pen.render(points=[p[:2],q[:2]],color=color)
+    def box(center,axes,half,color):
+        points = []
+        for i in range(8):
+            p = center
+            for axis,n in enumerate(axes):
+                p = _add(p,_mul(n,half[axis] if i&(1<<axis) else -half[axis]))
+            points.append(p)
+        for i,p in enumerate(points):
+            for bit in (1,2,4):
+                if not i&bit:
+                    line(p,points[i|bit],color)
+    for model in models:
+        center,axes,half,_,sphere,extent = _bodyInfo(model)
+        if sphere:
+            half = extent
+        box(center,axes,half,(76,230,154))
+    for lo,hi in bounds:
+        box(_mul(_add(lo,hi),.5),((1,0,0),(0,1,0),(0,0,1)),_mul(_sub(hi,lo),.5),(90,130,255))
+    for a,b in rays:
+        line(a,b,(255,210,70))
+    for a,v in vectors:
+        line(a,_add(a,v),(236,104,255))
+    for point in contacts:
+        p = camera.worldToScreen(point)
+        if p:
+            loadHud("circle",pos=(p[0]-3,p[1]-3),size=(6,6),color=(255,75,75)).render()

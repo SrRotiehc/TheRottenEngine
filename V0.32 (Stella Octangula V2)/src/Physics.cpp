@@ -708,6 +708,7 @@ void World::tick(double dt) {
     int parts=static_cast<int>(std::clamp(std::ceil(speed*dt/std::max(width,eps)),1.,16.));
     for (int i=0;i<parts;++i) solve(dt/parts,linked);
 }
+#include "Sweep.inl"
 void World::solve(double dt,bool linked) {
     Shape* dynamic=nullptr;
     std::size_t dynamicCount=0;
@@ -728,6 +729,8 @@ void World::solve(double dt,bool linked) {
             motion=(b.velocity+delta*.5)*dt;
             b.velocity=checked(b.velocity+delta);
         }
+        if(b.continuous && b.collision && !b.sensor && !b.mesh && !b.capsule)
+            motion=continuousTravel(shape,shapes,motion);
         b.transform.pos=checked(b.transform.pos+motion);
         shape.center=shape.center+motion;
         if (b.spin!=Vec{}) integrateSpin(shape,dt);

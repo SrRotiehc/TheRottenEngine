@@ -42,7 +42,7 @@ struct Body {
     bool capsule=false;
     std::uint32_t layer=1,mask=~0u;
     double slopeCos=.5;
-    bool controller=false,frozen=false;
+    bool controller=false,frozen=false,continuous=false;
     double accel=0,brake=0,rise=0,standing=0;
     Vec wish{};
 

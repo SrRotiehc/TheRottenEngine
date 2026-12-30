@@ -487,13 +487,67 @@ Set display and lighting controls before submitting a frame. Display settings be
 
 | Call | Behavior |
 | --- | --- |
-| <a name="tre-loadscripts"></a>`tre.loadScripts(root, *names, shared=None, persistent=False)` | Import trusted scripts from a directory or open Project. Run start, update and render phases in registration order on real flips. Scene-owned unless persistent. |
+| <a name="tre-loadscripts"></a>`tre.loadScripts(root, *names, shared=None, persistent=False, watch=False)` | Import trusted scripts from a directory or open Project. Run start, update and render phases in registration order on real flips. Scene-owned unless persistent. |
 | <a name="scriptgroup-add"></a>`ScriptGroup.add(name)` | Register a module by dotted name or relative .py path and return it. Start on the next real flip. |
 | <a name="scriptgroup-close"></a>`ScriptGroup.close()` | Stop started modules in reverse order and remove the private package. Idempotent. |
 | <a name="scriptgroup-emit"></a>`ScriptGroup.emit(name, data=None)` | Queue a named event for active scripts of this group. Deliver on_event(game, name, data) in FIFO order after updates, before rendering, including while paused. Events from handlers wait for the next flip. |
 | <a name="scriptgroup-enable"></a>`ScriptGroup.enable(name, on=True)` | Disable or resume callbacks without resetting module state. |
 | <a name="scriptgroup-get"></a>`ScriptGroup.get(name)` | Return the registered module for direct calls. |
 | <a name="scriptgroup-remove"></a>`ScriptGroup.remove(name)` | Unregister callbacks immediately and stop the module if started. Its imports remain cached until close. |
+
+## Stella gameplay
+
+[Guia e limites](docs/STELLA_GAMEPLAY.pt-BR.md)
+
+| Call | Behavior |
+| --- | --- |
+| <a name="interface-begin"></a>`interface.begin(*, pointer=None, pressed=None, down=None, text=None)` | Read input once before declaring this frame's controls. Optional overrides support replays. |
+| <a name="interface-button"></a>`interface.button(label, rect, *, id=None)` | Draw a button and return True on activation. |
+| <a name="interface-close"></a>`interface.close()` | End text input and release UI resources. |
+| <a name="interface-progress"></a>`interface.progress(key, rect, value)` | Draw progress clamped to 0..1. |
+| <a name="interface-slider"></a>`interface.slider(key, rect, value)` | Return a normalized gain after dragging, tapping or pressing arrow keys. |
+| <a name="interface-textbox"></a>`interface.textBox(key, rect, value, *, limit=128)` | Edit a single line using SDL text input and Backspace. |
+| <a name="joint-close"></a>`joint.close()` | Unregister the joint without removing either body. |
+| <a name="joint-step"></a>`joint.step(dt)` | Apply the constraint once. Automatic at 120 Hz unless auto=False. |
+| <a name="mixer-close"></a>`mixer.close()` | Stop all channels of this mixer. |
+| <a name="mixer-play"></a>`mixer.play(bus, sound, volume=1.0, loop=False, **options)` | Play a sound on a bus. Spatial options are forwarded to playSound(). |
+| <a name="mixer-stop"></a>`mixer.stop(bus)` | Stop all active voices on one bus. |
+| <a name="mixer-volume"></a>`mixer.volume(bus, value=None)` | Get or change a channel gain between zero and one, including paused sounds. |
+| <a name="navmesh-block"></a>`navMesh.block(face, blocked=True)` | Close or reopen a numbered walkable triangle for future routes. |
+| <a name="navmesh-locate"></a>`navMesh.locate(point)` | Return the nearest face index under or above an XZ position, or None outside. |
+| <a name="navmesh-path"></a>`navMesh.path(start, end)` | Find connected face portals in 3D. Empty means off mesh, closed or unreachable. |
+| <a name="prefab-close"></a>`prefab.close()` | Stop all instances before releasing any extracted assets. |
+| <a name="prefab-spawn"></a>`prefab.spawn(pos=None, **data)` | Instantiate with independent models, script scope and deeply copied default data. |
+| <a name="prefabinstance-close"></a>`prefabInstance.close()` | Remove only this instance, its body, scripts and sound resources. |
+| <a name="prefabinstance-render"></a>`prefabInstance.render()` | Draw the root model. A render hook may do this instead. |
+| <a name="ragdoll-close"></a>`ragdoll.close()` | Free proxies and resume the original animation if it was running. |
+| <a name="ragdoll-render"></a>`ragdoll.render()` | Copy simulated bone positions to the paused skeleton and draw it. |
+| <a name="scriptgroup-reload"></a>`scriptGroup.reload()` | Reimport the group, including relative imports, preserving shared state and enabled flags. |
+| <a name="scriptgroup-watch"></a>`scriptGroup.watch(enabled=True, *, interval=0.25)` | Watch this group's modules and reload changed source before the next start phase. |
+| <a name="statemachine-add"></a>`stateMachine.add(name, update=None, *, enter=None, exit=None, animation=None, loop=True)` | Register callbacks enter(), update(dt), exit() and an optional animation clip. |
+| <a name="statemachine-change"></a>`stateMachine.change(name, *, fade=None)` | Enter a different state and blend its animation over fade seconds. |
+| <a name="statemachine-update"></a>`stateMachine.update(dt)` | Advance the active state. A returned state name requests a transition. |
+| <a name="translations-select"></a>`translations.select(language)` | Select a catalog for subsequent lookups. |
+| <a name="tre-audiomixer"></a>`tre.audioMixer(*, persistent=False)` | Create a mixer scoped to this scene or the whole game. |
+| <a name="tre-createjoint"></a>`tre.createJoint(a, b, kind='distance', *, length=None, stiffness=80.0, damping=8.0, axis=(0, 1, 0), auto=True)` | Make a distance, rope, damped spring or planar hinge constraint between two models. |
+| <a name="tre-createnavmesh"></a>`tre.createNavMesh(vertices, triangles=None, *, maxSlope=50.0)` | Build a walkable graph from world-space triangles or a frozen snapshot of a model. |
+| <a name="tre-createragdoll"></a>`tre.createRagdoll(model, nodes=None, *, radius=0.08, mass=1.0)` | Create a scene-owned positional ragdoll from the chosen skeletal nodes. |
+| <a name="tre-createui"></a>`tre.createUI(font=None, *, size=None)` | Create immediate controls. Pass a loaded font for labels and an optional design resolution. |
+| <a name="tre-debugdraw"></a>`tre.debugDraw(*models, rays=(), vectors=(), contacts=(), bounds=())` | Draw projected 3D collider bounds, ray segments, vectors, contact points and world AABBs. |
+| <a name="tre-findpath"></a>`tre.findPath(grid, start, end, *, diagonal=False, limit=100000)` | A* on rectangular rows. Coordinates are (x,y), truthy cells block passage. |
+| <a name="tre-loadprefab"></a>`tre.loadPrefab(source)` | Load a trusted dictionary, JSON file or project archive containing prefab.json. |
+| <a name="tre-restart"></a>`tre.restart()` | Restart a standalone desktop Python game with its original arguments or restart the Android activity. |
+| <a name="tre-setccd"></a>`tre.setCCD(body, enabled=True)` | Sweep a dynamic sphere, circle or box against static boxes and balls during each physics step. |
+| <a name="tre-solveik"></a>`tre.solveIK(model, chain, target, *, iterations=12, tolerance=0.001)` | Solve a parent-to-child chain in model space with FABRIK and apply node translations. |
+| <a name="tre-statemachine"></a>`tre.stateMachine(model=None, *, fade=0.15)` | Create an independent gameplay or animation state machine. |
+| <a name="tre-streamworld"></a>`tre.streamWorld(loader, *, size=64, radius=2, budget=2, unload=None)` | Create an XZ chunk stream from a loader(x,z) returning a disposable object. |
+| <a name="tre-translations"></a>`tre.translations(catalog, language=None, *, fallback=None)` | Load a language dictionary or JSON file. Call the result with a key. |
+| <a name="tre-virtualtexture"></a>`tre.virtualTexture(loader, *, pages=64)` | Cache the most recently requested tiles from loader(x,y,mip), a path or texture provider. |
+| <a name="virtualtexture-close"></a>`virtualTexture.close()` | Drop cached references. Visible models keep their own references. |
+| <a name="virtualtexture-page"></a>`virtualTexture.page(x, y, mip=0)` | Get a resident page, or decode and upload it on the graphics thread. |
+| <a name="virtualtexture-render"></a>`virtualTexture.render(rect, *, size=256, mip=0)` | Draw visible tiles of a virtual 2D surface, given its HUD bounds and pixel tile size. |
+| <a name="worldstream-close"></a>`worldStream.close()` | Release all remaining cells. |
+| <a name="worldstream-update"></a>`worldStream.update(position)` | Load up to budget chunks and evict distant cells. Return the resident dictionary. |
 
 ## Alphabetical index
 

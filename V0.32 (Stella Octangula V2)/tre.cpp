@@ -2714,7 +2714,8 @@ void applyProjection(){
 //Functions exposed to Python
 
 //Frame rate: -1 = the default (vsync: the monitor refresh rate), 0 = no limit, above 0 = limit in frames per second
-bool scriptGroupsActive=false;
+bool scriptGroupsActive=false,fixedHooks=false,inFixedTick=false;
+double fixedRemainder=0;
 double g_targetFps=-1.0;
 std::chrono::steady_clock::time_point g_nextFrame=std::chrono::steady_clock::now();
 
@@ -2826,6 +2827,7 @@ void setWindowIcon(blue::Image image) {
 
 //Creates the window and the OpenGL context (3.3 core: there is no fixed pipeline, everything goes through the shaders)
 struct FrameInput {
+    std::string text;
     std::bitset<SDL_NUM_SCANCODES> keys;
     std::bitset<6> buttons;
     std::int64_t x = 0, y = 0, scrollX = 0, scrollY = 0;
@@ -3164,6 +3166,7 @@ void pollEvents(FrameInput* input, py::list* raw) {
         if (blue::inputDevices::event(event)) continue;
         Uint32 native=0;
         switch (event.type) {
+            case SDL_TEXTINPUT: native=event.text.windowID; break;
             case SDL_WINDOWEVENT: native=event.window.windowID; break;
             case SDL_KEYDOWN: case SDL_KEYUP: native=event.key.windowID; break;
             case SDL_MOUSEMOTION: native=event.motion.windowID; break;
@@ -3176,6 +3179,9 @@ void pollEvents(FrameInput* input, py::list* raw) {
         bool active=id==windows::current;
         auto* dest=input && !active ? &state.input : input;
         switch (event.type) {
+            case SDL_TEXTINPUT:
+                if(dest && dest->text.size()<4096)dest->text+=event.text.text;
+                break;
             case SDL_QUIT:
                 if (input) frame.stopped = true;
                 emit("quit", 0, 0);
@@ -3877,6 +3883,7 @@ NB_MODULE(tre,m){
         auto finish=[](){
             cameraShake={};
             frame.stopped=true;
+            fixedHooks=false;fixedRemainder=0;
             engineQuit();
         };
         try { module.attr("_shutdown")(); }
@@ -3897,8 +3904,36 @@ NB_MODULE(tre,m){
         timeScale=factor;
         if(!paused)frame.delta=rawDelta*factor;
     },py::arg("factor"));
+    m.def("_textInput",[](){return frame.input.text;});
+    m.def("_editText",[](bool enable){requireGL();if(enable)SDL_StartTextInput();else SDL_StopTextInput();});
+    m.def("_fixedActive",[](bool enable){
+        if(!enable)fixedRemainder=0;
+        fixedHooks=enable;
+    });
+    auto continuous=[](phys::Body& b,bool on){
+        if(on && (b.type!=phys::Type::Dynamic || b.sensor || b.capsule || b.mesh))
+            throw py::value_error("CCD needs a solid dynamic box, circle or sphere");
+        b.continuous=on;
+    };
+    m.def("_ccd",[continuous](Model& m,bool on){continuous(m.physics(),on);});
+    m.def("_ccd",[continuous](Hud& h,bool on){continuous(h.physics(),on);});
+    m.def("_bodyInfo",[](Model& model){
+        model.follow();
+        auto& b=model.physics();
+        phys::Shape shape(b);
+        return py::make_tuple(shape.center,shape.axis,shape.half,b.solverMassInv(),b.sphere,shape.extent);
+    });
+    m.def("_nodeBasis",[](Model& m,const std::string& name){
+        auto& player=m.animation();
+        auto index=player.skeleton().find(name);
+        const auto& mat=player.transforms()[index];
+        std::array<anim::Vec,3> axes{};
+        for(int i=0;i<3;++i)for(int j=0;j<3;++j)axes[i][j]=mat.m[j][i];
+        return axes;
+    });
     m.def("_scriptsActive", [](bool active){scriptGroupsActive=active;});
     m.def("flip", []() {
+        if(inFixedTick)throw std::runtime_error("Recursive flip during fixed_update");
         if(scriptGroupsActive){
             requireWindowView("flip()");
             requireGL();
@@ -3917,11 +3952,29 @@ NB_MODULE(tre,m){
             auto started=std::chrono::steady_clock::now();
             advanceSprites(frame.delta);
             if(frame.delta)tickGroups(frame.delta);
-            if (physicsAuto && !physicsStepped && !physicsWorld.empty()) stepModels(frame.delta);
-            if(frame.delta && !physicsStepped && !listeners.empty())sampleContacts();
+            auto advance=[](double seconds){
+                if(physicsAuto && !physicsStepped && !physicsWorld.empty())stepModels(seconds);
+                if(seconds && !physicsStepped && !listeners.empty())sampleContacts();
+                if(hudPhysics::automatic && !hudPhysics::stepped && !hudPhysics::world.empty())
+                    hudPhysics::step(seconds);
+            };
+            if(fixedHooks && frame.delta>0){
+                constexpr double dt=1./120;
+                fixedRemainder+=frame.delta;
+                auto tick=py::module_::import_("tre").attr("_fixedTick");
+                // Same bounded clock as physics. No callbacks on synthetic frames.
+                while(fixedRemainder+1.e-12>=dt && !paused){
+                    fixedRemainder=std::max(0.,fixedRemainder-dt);
+                    struct TickGuard {
+                        TickGuard(){inFixedTick=true;}
+                        ~TickGuard(){inFixedTick=false;}
+                    } guard;
+                    tick(dt);
+                    if(!g_glAlive || frame.stopped)return;
+                    if(!paused)advance(dt);
+                }
+            }else advance(frame.delta);
             physicsStepped=false;
-            if (hudPhysics::automatic && !hudPhysics::stepped && !hudPhysics::world.empty())
-                hudPhysics::step(frame.delta);
             hudPhysics::stepped=false;
             physicsMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
             for (auto i=playingClips.begin();i!=playingClips.end();) {
