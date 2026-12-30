@@ -43,9 +43,50 @@ bool compatible(const Model_set& a,const Model_set& b,bool light) {
     const auto& y=b.material->batches.front();
     return x.texture==y.texture && x.normalMap==y.normalMap && x.color[3]==y.color[3];
 }
+// Animated skins use texture unit 5 for the current palette. Rigid
+// instance runs reuse it for the previous clip matrix of each draw, so
+// locations 0..15 and the ordinary instance stream stay unchanged.
+struct InstanceHistory {
+    std::vector<ClipMatrix> clips;
+    GLuint texture=0,buffer=0;
+    void append(const Submission& item){
+        auto& history=stella::options;
+        auto key=item.model.motionId;
+        auto& clip=clips.emplace_back(ClipMatrix{});
+        if(!key)return;
+        history.now[key]=item.cameraClip;
+        auto previous=history.before.find(key);
+        if(previous!=history.before.end()){
+            clip=previous->second;
+            ++stats.motionObjects;
+        }
+    }
+    void bind(){
+#if !defined(TRE_GLES_BACKEND) && !defined(TRE_WEB_EXPERIMENT)
+        if(!buffer){
+            gl.GenBuffers(1,&buffer);
+            glGenTextures(1,&texture);
+        }
+        gl.BindBuffer(GL_TEXTURE_BUFFER,buffer);
+        gl.BufferData(GL_TEXTURE_BUFFER,GLsizeiptr(clips.size()*sizeof(ClipMatrix)),clips.data(),GL_STREAM_DRAW);
+        gl.BindBuffer(GL_TEXTURE_BUFFER,0);
+        gl.ActiveTexture(GL_TEXTURE5);
+        glBindTexture(GL_TEXTURE_BUFFER,texture);
+        gl.TexBuffer(GL_TEXTURE_BUFFER,GL_RGBA32F,buffer);
+        gl.ActiveTexture(GL_TEXTURE0);
+#endif
+    }
+    void destroy(){
+        if(texture)releaseTextures(1,&texture);
+        if(buffer)gl.DeleteBuffers(1,&buffer);
+        *this={};
+    }
+} previousInstances;
 void queueInstance(const Submission& item,bool light) {
     const auto& m=item.model;
     const auto& batch=m.material->batches.front();
+    if(!light && stella::advanced() && !m.skin && !m.transparent && sceneTarget.motion &&
+       effects::frame.stage!=effects::Frame::Capturing)previousInstances.append(item);
     auto& dst=instanceData.emplace_back();
     dst.rgb[3]=m.opacity;
     dst.clip=light?item.lightClip:item.cameraClip;

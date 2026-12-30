@@ -77,6 +77,14 @@ void main(){
 #endif
     newClip=gl_Position;
     oldClip=uTemporal==2 ? uPrevious*p : gl_Position;
+#if !defined(TRE_WEB_CPU_SKIN) && !defined(TRE_CPU_SKINNING_ONLY)
+    if(uTemporal==3){
+        int index=4*gl_InstanceID;
+        mat4 prev=mat4(texelFetch(uPalette,index),texelFetch(uPalette,index+1),
+                       texelFetch(uPalette,index+2),texelFetch(uPalette,index+3));
+        oldClip=prev*p;
+    }
+#endif
     gl_Position.xy+=gl_Position.w*uJitter;
     vUV=uUVBase+uUVScale*vec2(aUV.x,1.0-aUV.y);
     vLight=(uLightView*vec4(vP,1)).xyz;
@@ -251,7 +259,7 @@ void main(){
 #endif
     velocityDepth=vec4(0);
     if(uTemporal!=0){
-        bool known=uTemporal==2 && oldClip.w>.0001;
+        bool known=uTemporal>=2 && oldClip.w>.0001;
         vec2 motion=known?.5*(newClip.xy/newClip.w-oldClip.xy/oldClip.w):vec2(0);
         // Log eye depth keeps precision over the long-range projection.
         // A negative roughness marks pixels that need an optical estimate.

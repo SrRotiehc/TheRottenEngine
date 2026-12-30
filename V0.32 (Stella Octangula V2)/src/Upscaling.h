@@ -133,7 +133,17 @@ bool bridge(vec2 pos,vec2 dir,vec4 newer,out vec4 value){
 // through to image-space flow, or the current sample in low-cost mode.
 bool surfaceWarp(vec2 pos,out vec4 result){
     vec4 v=texture(currentMotion,(pos+.5)/sourceSize);
-    if(v.w<=0.)return false;
+    if(v.w<=0.){
+        // The trailing edge may already be uncovered at the current
+        // coordinate. Predict its current endpoint using the last velocity,
+        // then refine using the actual vector at that endpoint.
+        vec4 old=texture(previousMotion,(pos+.5)/sourceSize);
+        if(old.w<=0.)return false;
+        vec2 predicted=pos+old.xy*sourceSize*(1.-timeFraction);
+        if(!inside(predicted))return false;
+        v=texture(currentMotion,(predicted+.5)/sourceSize);
+        if(v.w<=0.)return false;
+    }
     vec2 shift=v.xy*sourceSize;
     vec2 p=pos-shift*timeFraction, q=p+shift;
     if(!inside(p) || !inside(q))return false;
@@ -141,7 +151,11 @@ bool surfaceWarp(vec2 pos,out vec4 result){
     vec4 next=texture(currentMotion,(q+.5)/sourceSize);
     if(next.w<=0. || prev.z<=0. || abs(prev.z-next.z)>.065 ||
        length((next.xy-v.xy)*sourceSize)>2.0){
-        result=bilinear(bImage,pos);
+        // At a leading silhouette the destination pixel still belongs
+        // to the old background until the object actually covers it.
+        float prior=texture(previousMotion,(pos+.5)/sourceSize).z;
+        result=(prior<=0. || prior>v.z+.065) && next.w>0. ?
+               bilinear(aImage,pos):bilinear(bImage,pos);
         return true;
     }
     result=mix(bilinear(aImage,p),bilinear(bImage,q),timeFraction);

@@ -9,7 +9,9 @@ struct Display {
     StellaPass pipeline;
     generation::Timer timer;
     int pressure=0,recovery=0;
-    bool explicitEffects=false;
+    bool explicitEffects=false,readNext=false;
+    int testWidth=0,testHeight=0;
+    std::vector<char> testPixels;
     void shutdown(){releaseHistory();pipeline.destroy();timer.shutdown();}
     RenderTarget previous,resolved[2];
     int last=0,multiplier=2;

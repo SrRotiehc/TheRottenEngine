@@ -126,6 +126,7 @@ def exercise(be,call,root):
     call(mixer.close)
     be.flip()
     check_renderer(be,call)
+    check_batch(be)
     print("STELLA_GAMEPLAY_OK")
 
 
@@ -161,6 +162,36 @@ def check_renderer(be,call):
     be.setMaterialSorting(False)
     box.render()
     be.flip()
+
+
+def check_batch(be):
+    # A higher swap count is insufficient: inspect the actual synthetic image.
+    be.windowColor((0,0,0))
+    be.setPostEffects(adaptive=False)
+    be.setFrameInterpolation(True,mode="hybrid",multiplier=2,cut=True)
+    a,b = [be.loadModel("cube",lit=False,color=c) for c in [(255,0,0),(0,0,255)]]
+    ui = be.loadHud("square",pos=(1,1),size=(12,12),color=(80,210,127))
+    for i,x in enumerate((-.36,-.12,.12)):
+        a.pos(x,.68,-4)
+        b.pos(-x,-.68,-4)
+        if i==2:
+            be._readNextGenerated()
+        a.render()
+        b.render()
+        ui.render()
+        be.flip()
+    row = be.renderStats()
+    assert row["motionObjects"]==2 and row["instancedDraws"]>0,row
+    w,h,pixels = be._generatedRGBA()
+    assert len(pixels)==4*w*h and w>0
+    assert bytes((80,210,127,255)) in pixels
+    centers = []
+    for channel in (0,2):
+        xs = [(k//4)%w+.5 for k in range(channel,len(pixels),4) if pixels[k]>220]
+        assert len(xs)>100
+        centers.append(sum(xs)/len(xs))
+        assert abs(centers[-1]-w*.5)<w*.011,(centers,w,h)
+    print("BATCH_INTERMEDIATE_OK",w,h,centers)
 
 
 if __name__=="__main__":

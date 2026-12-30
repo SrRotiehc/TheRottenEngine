@@ -34,7 +34,9 @@ void displayFrame(bool primary=true){
         else if(lastStats.skippedFrames || d.timer.measured>budget*.7){
             d.pressure=std::min(4,d.pressure+1);d.recovery=0;
         }else if(d.pressure>0 && ++d.recovery>=45)d.pressure=d.recovery=0;
-        stats.genQuality=d.pressure<3?1:0;
+        // Never select a vector-only pass without tracked geometry.
+        // Otherwise all untracked pixels could copy the current frame.
+        stats.genQuality=d.pressure<3 || stella::options.now.empty() || stella::options.before.empty()?1:0;
     }
     const bool requested=reconstruction::presentationFilter==reconstruction::Temporal;
     if(!enhanced && !requested && !d.interpolate){presentScene(smoothing);return;}
@@ -113,6 +115,16 @@ void displayFrame(bool primary=true){
                                          paths?paths->image->id:0,0,false,
                                          hybrid?d.previous.motion:0,hybrid?sceneTarget.motion:0);
                     if(enhanced)d.pipeline.composite(rect);
+                }
+                if(d.readNext){
+                    // Explicit testing only, outside both submission and GPU timers.
+                    d.readNext=false;
+                    d.testWidth=rect.w;d.testHeight=rect.h;
+                    d.testPixels.resize(size_t(rect.w)*rect.h*4);
+                    GLint source=0;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&source);
+                    gl.BindFramebuffer(GL_READ_FRAMEBUFFER,0);
+                    glReadPixels(rect.x,rect.y,rect.w,rect.h,GL_RGBA,GL_UNSIGNED_BYTE,d.testPixels.data());
+                    gl.BindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(source));
                 }
                 if(paceEnabled(primary)){
                     glFlush();
@@ -238,6 +250,16 @@ void changeStella(Display& d,stella::Options next){
     d.pressure=d.recovery=0;
 }
 void bindDisplay(py::module_& m){
+    m.def("_readNextGenerated",[](){
+        auto& d=displaySettings();
+        d.readNext=true;
+        d.testWidth=d.testHeight=0;
+        d.testPixels.clear();
+    });
+    m.def("_generatedRGBA",[](){
+        auto& d=get(current).display;
+        return py::make_tuple(d.testWidth,d.testHeight,py::bytes(d.testPixels.data(),d.testPixels.size()));
+    });
     m.def("_stellaEffects",[](bool hdr,bool taa,float ao,float reflection,float exposure,bool adaptive){
         auto& d=displaySettings();
         stella::Options s;

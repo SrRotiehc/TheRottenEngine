@@ -1532,7 +1532,10 @@ void drawSubmission(const Submission& item,int pass,Pipeline& p,GLsizei countIns
     auto& temporal=stella::options;
     if(!lightPass && stella::advanced() && sceneTarget.motion && !m.transparent && effects::frame.stage!=effects::Frame::Capturing){
         motion=1;
-        if(!countInstances && !m.skin && m.motionId){
+        if(countInstances && !item.stream && !m.skin && previousInstances.clips.size()==size_t(countInstances)){
+            previousInstances.bind();
+            motion=3;
+        }else if(!countInstances && !m.skin && m.motionId){
             temporal.now[m.motionId]=item.cameraClip;
             const auto found=temporal.before.find(m.motionId);
             if(found!=temporal.before.end()){
@@ -1630,6 +1633,7 @@ void drawPass(Pipeline& p,int lightPass,const blue::ShadowRegion* region=nullptr
         bool canBatch=instancing && !first.stream && !m.occlusion && m.material->batches.size()==1 &&
                       (light || !m.transparent || m.additive || m.blend || first.cutout());
         instanceData.clear();
+        previousInstances.clips.clear();
         if (canBatch) {
             while (i<scene.size() && instanceData.size()<batchLimit) {
                 const auto& next=scene[i];
@@ -3171,6 +3175,7 @@ void engineQuit(){
     hudTexture=hudSampler=0;
     smoothing=true;
     imageSamplers.destroy();
+    previousInstances.destroy();
     if (modelStream) gl.DeleteBuffers(1,&modelStream);
     if (hudStream) gl.DeleteBuffers(1,&hudStream);
     modelStream=hudStream=0;
