@@ -1,6 +1,16 @@
 # TheRottenEngine (TRE) V0.32 · Stella Octangula V2
 
-**Development build** · [Guia da V0.32 em português](docs/STELLA_V2.pt-BR.md) · [Medições](docs/MEDICOES_STELLA.pt-BR.md) · [Linux and Windows modules](Compilations/) · [Full API](REFERENCE.md)
+**Current version on `main`** · [Modules for Linux and Windows](Compilations/) · [Features](FEATURES.md) / [Recursos](docs/FEATURES.pt-BR.md) · [Changes](CHANGES.md) · [MIT License](LICENSE)
+
+**Start here** · [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos](docs/PRIMEIROS_PASSOS.pt-BR.md) · [Playable demos](#playable-demos) · [All examples](tools/examples/)
+
+**Graphics** · [Upscaling](#upscaling-modes) · [Frame Gen](#frame-generation) · [Ray tracing](docs/REALTIME.md) · [Medições](docs/MEDICOES_STELLA.pt-BR.md)
+
+**Em português** · [Guia](docs/GUIA.pt-BR.md) · [Scripts e Frame Gen](docs/STELLA_V2.pt-BR.md) · [Upscaling](docs/GUIA.pt-BR.md#upscaling-e-frame-gen) · [Migração da V0.31](docs/HANA_V2.pt-BR.md)
+
+**API** · [614 functions and methods](REFERENCE.md) · [By topic](API.md) · [Base API](../API.md) · [Keyboard and input](docs/INPUT.md) · [Python types](tre.pyi)
+
+**Development** · [Build](#build) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Amain) · [CI](../.github/workflows/stella-v2.yml) · [Version history](VERSIONS.md) · [Feedback / bugs](FEEDBACK.md)
 
 ## Desktop interaction and multiplayer
 
@@ -59,19 +69,17 @@ The multiplier counts the real frame. Use 2, 3 or 4 for one, two or three interm
 
 Read `be.renderStats()` after `flip()`. `realFPS` and `presentFPS` measure completed SDL swaps for real frames and all frames, respectively. The rates update at least 250 ms apart. `presentIntervalsMs` contains the last frame's swap intervals. These values cannot tell which frames the display actually showed. `frameGenMs` measures CPU submission work, `framePacingMs` measures intentional interpolation waits, and `skippedFrames` counts late slots. The profiler also reports `scriptMs`. Run `python tools/benchmark_framegen.py --size 1280 720 --fps 60 --multiplier 2` to compare all modes on your hardware. Use `--modes flow pyramid cascade` to narrow the comparison, `--scale 0.75` for reduced internal resolution and `--fps 0` for a separate uncapped run. The report includes `realVsOff` and `presentVsOff` ratios against the same scene without generation.
 
-**[Features](FEATURES.md)** / [Recursos](docs/FEATURES.pt-BR.md) · [Download modules](Compilations/) · [Guia prático em português](docs/STELLA_V2.pt-BR.md) · [Medições e limitações](docs/MEDICOES_STELLA.pt-BR.md) · [Examples](tools/examples/) · [Python types](tre.pyi) · [Desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Adev%2Fv0.32)
-
-**New to TRE?** [Getting started](docs/GETTING_STARTED.md) · [Primeiros passos em português](docs/PRIMEIROS_PASSOS.pt-BR.md)
-
-**Graphics:** [Upscaling and Frame Gen](#hana-v2-display-modes) · [Upscaling e Frame Gen em português](docs/GUIA.pt-BR.md#upscaling-e-frame-gen) · [Ray tracing](docs/REALTIME.md)
-
-[Modules](Compilations/) · [Complete reference](REFERENCE.md) · [Keyboard and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Hana by topic](API.md) · [Base API](../API.md) · [Changes](CHANGES.md) · [Development snapshots](VERSIONS.md) · [MIT License](LICENSE) · [Build](#build) · [CI](../.github/workflows/stella-v2.yml) · [Feedback / bugs](FEEDBACK.md)
-
-Stella Octangula V2 builds on [V0.31 · Hana V2](../V0.31%20%28Hana%20V2%29/README.md). The original Hana engine code and documentation are MIT-licensed: personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses; games made with the engine are not required to use MIT. The original 2D and 3D APIs remain available. The sections below describe the shared features. Older examples explicitly import their matching release.
-
 ## Playable demos
 
-**Coming soon:** Playable 2D and 3D demo games will be added in a future update.
+See the [launch commands for Linux and Windows](../README.md#playable-demos). The links below open the source code.
+
+| Demo | What to try |
+| --- | --- |
+| [Órbita](tools/examples/orbit/main.py) | Collect eight crystals with WASD. F changes Frame Gen and R restarts the game. |
+| [Multiple scripts](tools/examples/scripts/) | Move with WASD and jump with Space. Follow the imports from `main.py` to the player, world, camera and configuration. |
+| [3D picking](tools/examples/picking/main.py) | Click and drag a model. Press R to toggle ray tracing. |
+| [Server](tools/examples/multiplayer/server.py) and [game](tools/examples/multiplayer/game.py) | Run `server.py` first, then launch `game.py` in a second terminal on the same computer. |
+| [Rolling ball](tools/examples/bola.py) | Press U for temporal upscaling, F for Frame Gen and R for ray tracing. |
 
 ## Camera markers and aiming
 
@@ -94,7 +102,7 @@ Use a persistent batch for objects with fixed transforms, such as grass. Create 
 ```python
 import tre as be
 
-be.start(960, 540, "Hana")
+be.start(960, 540, "Stella Octangula V2")
 leaf = be.loadModel("cube", scale=(.08, .6, .08), color=(58, 145, 85))
 leaf.renderDistance(40)
 leaf.shadowDistance(16)
@@ -138,11 +146,13 @@ be.setDynamicResolution(True, targetFPS=144, minScale=.65)
 
 Light selection considers the visible volume, intensity, range and distance. Each screen tile skips lights whose projected bounds miss it. Setting sharpness to zero skips extra neighborhood taps. Dynamic resolution changes the coordinate space of the HUD. Read `be.resolution()` when laying out your UI. A manual `be.setResolution(...)` takes priority over compatibility presets and disables automatic scaling for the current window until you re-enable it. FPS targets guide the internal resolution and cannot guarantee a specific frame rate.
 
-`be.setFrameInterpolation(True)` enables an additional presentation between frames. It uses global motion or a crossfade. Independently moving objects can leave trails. A synchronized swap can reduce simulation throughput. Use `be.setFrameInterpolation(True, cut=True)` at a camera cut. Disable it to minimize input latency. The manual `interpolateFrames` function still works independently.
+By default, `be.setFrameInterpolation(True)` enables an additional presentation between frames. It uses global motion or a crossfade. Independently moving objects can leave trails. A synchronized swap can reduce simulation throughput. Use `be.setFrameInterpolation(True, cut=True)` at a camera cut. Disable it to minimize input latency. The manual `interpolateFrames` function still works independently.
 
-### Hana V2 display modes
+<a name="hana-v2-display-modes"></a>
 
-**Upscaling and frame generation (Frame Gen).** Upscaling reconstructs a smaller internal image at the drawable resolution; frame generation inserts an intermediate presentation between real frames. Neither requires an AI model or vendor SDK. The increased presentation count is not a higher physics or input-update rate.
+### Upscaling modes
+
+**Upscaling and frame generation (Frame Gen).** Upscaling reconstructs a smaller internal image at the drawable resolution. [Frame generation](#frame-generation) can add one to three intermediate presentations between real frames. Neither requires an AI model or vendor SDK. The increased presentation count is not a higher physics or input-update rate.
 
 Use `be.setUpscaling("fast")` for a four-sample spatial pass or `be.setUpscaling("nearest")` for pixel art. Try `be.setFrameInterpolation(True, mode="guarded")` to reject large color changes. Supply `cut=True` once on a teleport. Both legacy interpolation modes use a single displacement for the whole frame, including its HUD. Measure real frame time alongside presentation count with [benchmark_display.py](tools/benchmark_display.py).
 
@@ -249,7 +259,7 @@ Create an ordinary 3D model from the outline of a scalable font, with real geome
 
 ```python
 font = be.loadFont("game.ttf", 48)
-title = be.loadText3D("Hana", font, pos=(0, 0, -4), depth=.15,
+title = be.loadText3D("Stella", font, pos=(0, 0, -4), depth=.15,
                       scale=2, color=(220, 180, 255))
 # In the main loop:
 title.rotate(y=30 * be.deltaTime())
@@ -1448,7 +1458,7 @@ Each case warms up for 10 iterations and reports the median and 95th percentile 
 
 ## API checks and diagnostics
 
-[REFERENCE.md](REFERENCE.md) combines the two API tables with signatures from the compiled Python module. Edit the behavior in [the base API](../API.md) or [the Hana API](API.md). Update return shapes for Python helpers in [tools/reference.py](tools/reference.py). From this directory run `python -ISB tools/reference.py` to regenerate the file. Use `python -ISB tools/reference.py --check` to compare without rewriting it.
+[REFERENCE.md](REFERENCE.md) combines the two API tables with signatures from the compiled Python module. Edit the behavior in [the base API](../API.md) or [the V0.32 API](API.md). Update return shapes for Python helpers in [tools/reference.py](tools/reference.py). From this directory run `python -ISB tools/reference.py` to regenerate the file. Use `python -ISB tools/reference.py --check` to compare without rewriting it.
 
 Run `python -ISB tests/documentation.py` with a display and a recent SDL2 to check the [input catalog](docs/INPUT.md) and execute the runnable examples in both guides. The test simulates short key presses and mouse clicks. Device support still depends on the driver and hardware.
 
@@ -1699,13 +1709,14 @@ Android/Web storage paths are explicitly capability-limited.
 ## Opt-in ray tracing
 
 [Render live ray-traced textures](docs/REALTIME.md) with an animated camera,
-static opaque and translucent models, shadow transmission and reflections.
+static and animated models, transparency, shadow transmission and reflections.
+For submaterial textures, normal maps and GGX/ORM, use the [hybrid OpenGL path](docs/REALTIME.md#global-ray-tracing).
 Use OpenGL 3.3, Vulkan KHR ray queries or a required RTX device. The [CPU renderer](tools/graphics-feasibility/CPU_RAYTRACE.md)
 remains the default for image export. Ordinary raster scenes are unchanged.
 
-## Optional future-version proofs
+## Local documentation preview
 
-The [documentation site draft](tools/site/README.md) remains experimental.
+Follow the [local preview instructions](tools/site/README.md) to browse the V0.32 landing page from a checkout.
 
 ## Optional portable Mesa driver (Windows)
 
@@ -1774,7 +1785,7 @@ You can also pass two interpreter paths to `bash Build.sh /path/to/python3.11 /p
 
 The audio test opens a small window and captures SDL output to a temporary file. It checks spatial direction, distance, independent emitters, pause continuity, channel reuse and cleanup. Use a display or Xvfb on Linux. CI also generates five short tone fixtures with FFmpeg for the decoder tests. Standalone sounds use the embedded decoders. Streamed video also requires FFmpeg and ffprobe at runtime.
 
-Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [Linux workflow](../.github/workflows/stella-v2.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
+Local builds normally link the system Assimp, WebP and TurboJPEG shared libraries. Install their matching runtimes when distributing those builds. The [portable Linux workflow](../.github/workflows/stella-v2-portable.yml) builds position-independent archives of Assimp 6.0.6, the libwebp 1.6.0 decoder and libjpeg-turbo 3.2.2 into both modules. It checks that the resulting binaries can run without these shared libraries. The BC decoder is the unmodified [bcdec 0.985](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c) header.
 
 This software is based in part on the work of the Independent JPEG Group. See [third-party notices](Compilations/THIRD_PARTY_NOTICES.txt).
 
@@ -1797,4 +1808,8 @@ large = be.upscaleTexture(current, 1920, 1080, "temporal", previous=previous)
 mid = be.interpolateFrames(previous, current, t=.5, mode="flow")
 ```
 
-`upscaleTexture` accepts a previous real frame at input resolution. Omit it after a cut for a spatial result. `interpolateFrames` returns an intermediate texture, leaving presentation to the caller. Set `cut=True` to copy the current image across a discontinuity. In `flow` mode, optional `motion=(dx,dy)` seeds the local search. Positive Y points down for textures and up for window framebuffers. The search uses 6 × 6 blocks with a radius of 15 source pixels per axis around the initial displacement, then refines to quarter pixels. In `blend` and `guarded`, the motion parameter sets a single displacement for the whole image.
+`upscaleTexture` accepts a previous real frame at input resolution. Omit it after a cut for a spatial result. `interpolateFrames` returns an intermediate texture, leaving presentation to the caller. It supports `blend`, `guarded`, `flow`, `pyramid` and `cascade`. The `hybrid` mode needs desktop window data. Set `cut=True` to copy the current image across a discontinuity. In `flow` mode, optional `motion=(dx,dy)` seeds the local search. Positive Y points down for textures and up for window framebuffers. The search uses 6 × 6 blocks with a radius of 15 source pixels per axis around the initial displacement, then refines to quarter pixels. In `blend` and `guarded`, the motion parameter sets a single displacement for the whole image.
+
+## License and history
+
+Stella Octangula V2 builds on [V0.31 · Hana V2](../V0.31%20%28Hana%20V2%29/README.md). The engine code and documentation use the MIT License. This means personal, educational and commercial use, modification and redistribution are permitted. Include the copyright and license notice with copies or substantial portions of the engine, and preserve applicable third-party notices. Third-party dependencies and assets retain their own licenses. Games made with the engine are not required to use MIT.

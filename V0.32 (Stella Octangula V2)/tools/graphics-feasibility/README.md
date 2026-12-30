@@ -1,8 +1,8 @@
 # Advanced rendering experiments
 
-The original feasibility notes below record an earlier environment. For the
-current implementation, read [live ray tracing](../../docs/REALTIME.md). The
-optional Vulkan compute pass uses KHR ray queries. Presentation remains OpenGL.
+For V0.32 see [live ray tracing](../../docs/REALTIME.md), [upscaling](../../README.md#upscaling-modes) and [frame generation](../../README.md#frame-generation). The optional Vulkan compute pass uses KHR ray queries. Presentation remains OpenGL.
+
+The feasibility notes and proposed work below describe an earlier renderer. V0.32 includes temporal reconstruction and an experimental desktop Frame Gen mode that uses object motion and depth.
 
 ## Reproduce the hardware capability check
 
@@ -95,7 +95,7 @@ be.setSmoothing(True)  # linear final scale; False uses nearest sampling
 # be.setResolution() restores automatic drawable-sized rendering.
 ```
 
-In current Hana, this also changes HUD coordinates and input mapping to the
+In the original Hana experiment, this also changes HUD coordinates and input mapping to the
 internal pixel grid. A production temporal upscaler should reconstruct
 world color at the display resolution first, then draw native-resolution
 HUD/text, instead of upscaling the entire UI with the scene. This probe does
@@ -103,7 +103,7 @@ not measure frame pacing, latency, or support for named vendor technology.
 
 ## Feasibility and order of implementation
 
-### Current renderer
+### Renderer at the time of the experiment
 
 Hana uses an SDL/OpenGL rendering context and GLSL 330 shaders. Its
 `RenderTarget::Scene` contains RGBA8 color and 24-bit depth; the presentation

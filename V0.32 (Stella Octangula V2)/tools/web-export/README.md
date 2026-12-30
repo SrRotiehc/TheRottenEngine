@@ -11,8 +11,8 @@ called at browser requestAnimationFrame cadence; return False to stop.
 
 ## Example
 
-From the Hana version directory, after building the experimental wheel and
-obtaining the pinned official Pyodide runtime:
+Run the commands from `V0.32 (Stella Octangula V2)` after building the experimental wheel and
+obtaining the pinned official Pyodide runtime.
 
 ```sh
 python3 tools/web-export/export_web.py tools/web-export/demo ./demo_web \

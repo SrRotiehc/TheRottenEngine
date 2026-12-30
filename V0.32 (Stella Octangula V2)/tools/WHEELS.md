@@ -1,6 +1,6 @@
-# Local binary wheels and PyPI feasibility (Hana)
+# Local binary wheels and PyPI feasibility (V0.32)
 
-The Hana portable workflow builds separate Linux x86_64 and AArch64 wheels
+The [V0.32 portable workflow](../../.github/workflows/stella-v2-portable.yml) builds separate Linux x86_64 and AArch64 wheels
 in manylinux_2_28 containers. It uses auditwheel to include SDL2 and runs
 rendering tests from isolated installations with system GL dispatch. Use
 artifacts from a successful run. Local builds with the commands below
@@ -16,23 +16,25 @@ The suggested distribution name's availability/ownership is not established.
 
 ## Build a local wheel from trusted Compilations
 
-From the Hana directory, create an output directory and pass the actual
+The wheel version `0.32.dev1` matches [manylinux.sh](manylinux.sh). The imported module reports `tre.__version__ == "0.32"`.
+
+From `V0.32 (Stella Octangula V2)`, create an output directory and pass the actual
 revision of the compiled artifacts (not merely the checkout containing the
 packaging script). The script performs no downloads, builds or publishing.
 
 ```sh
 mkdir -p dist
 python tools/build_wheel.py --compilations Compilations --output dist \
-  --platform linux --python-version 3.12 --version 0.30.dev3 \
+  --platform linux --python-version 3.12 --version 0.32.dev1 \
   --revision ACTUAL_40_CHARACTER_BUILD_COMMIT
 python -m venv .venv
 .venv/bin/python -m pip install --no-index --no-deps \
-  dist/therottenengine-0.30.dev3-cp312-abi3-linux_x86_64.whl
+  dist/therottenengine-0.32.dev1-cp312-abi3-linux_x86_64.whl
 .venv/bin/python -c 'import tre as be; print(be.__version__)'
 ```
 
 Use `--platform windows` on the Windows artifact directory. In PowerShell, use
-`\.venv\Scripts\python.exe` to install the local Windows wheel. Build a distinct
+`.\.venv\Scripts\python.exe` to install the local Windows wheel. Build a distinct
 3.11 wheel for each platform by passing `--python-version 3.11`. The 3.12
 parameter selects the already-built **CPython stable ABI** binary; it does not
 compile an extension or magically convert Python versions.
@@ -96,12 +98,12 @@ This package does not include or download GPU drivers or proprietary
 Microsoft redistributable installers. A compatible OS, installed graphics
 driver, audio backend and matching VC runtime are still needed.
 
-Run the reproducible verification (from Hana), in a graphics-capable
+Run the reproducible verification (from the V0.32 directory), in a graphics-capable
 environment, with the trusted artifacts' matching revision:
 
 ```sh
 python tests/wheel_package.py --compilations Compilations --platform linux \
-  --version 0.30.dev3 --revision ACTUAL_40_CHARACTER_BUILD_COMMIT
+  --version 0.32.dev1 --revision ACTUAL_40_CHARACTER_BUILD_COMMIT
 ```
 
 On Windows select `--platform windows` and optionally `--mesa C:\trusted\mesa\opengl32.dll`

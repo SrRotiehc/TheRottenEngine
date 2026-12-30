@@ -1,4 +1,6 @@
-# Local multiplayer experiment (future V0.35 candidate)
+# Local multiplayer experiment (historical)
+
+For V0.32, use the [integrated game and server scripts](../examples/multiplayer/) or the [standalone room host](../networking/HOSTING.md). The design proposals and limits below describe the original loopback experiment.
 
 This is a **standalone proof of concept**, not a built-in TRE networking API or a
 production multiplayer system. It uses only the Python standard library and

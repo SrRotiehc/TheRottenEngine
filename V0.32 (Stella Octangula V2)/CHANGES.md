@@ -1,16 +1,40 @@
 # TheRottenEngine V0.32 · Stella Octangula V2
 
-In development on `dev/v0.32`. [Guia em português](docs/STELLA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_STELLA.pt-BR.md)
+Published on [main](https://github.com/SrRotiehc/TheRottenEngine/pull/10) on 30 December 2026. [Downloads](Compilations/) · [Migration from Hana V2](docs/HANA_V2.pt-BR.md) · [Full reference](REFERENCE.md) · [Measurements](docs/MEDICOES_STELLA.pt-BR.md)
 
-- Added `loadScripts` and `ScriptGroup` for relative imports, deterministic start/update/render/stop callbacks, scene cleanup and shared state.
-- Added opt-in `--scripts` to the desktop packager and a five-file example that also runs inside a trusted `.tre`.
-- Added 2×, 3× and 4× frame presentation with a single motion estimate per real pair, deadline pacing and skipped late slots on the active capped window.
-- Added bidirectional three-scale `pyramid` motion estimation to automatic presentation and `interpolateFrames`. Existing modes remain available.
-- Added separate real and total presentation rates, script and frame generation timings, tests for larger displacements and a mode comparison tool.
+V0.32 retains all 540 public calls from V0.31 and adds 25 functions and 49 methods, bringing the total to 614. Existing games can keep their single-file loops. Install the matching V0.32 module and update [tre.pyi](tre.pyi) for editor completion.
+
+## Scripts and projects
+
+- [Script groups](docs/STELLA_V2.pt-BR.md) support relative imports, shared state, queued events, scene cleanup and opt-in reload. Modules can define `start`, `update`, `on_event`, `render`, `fixed_update` and `stop`. The fixed hook runs before each automatic 120 Hz simulation step.
+- Use `restartScene()` to re-enter a scene, `restart()` to restart the game and `loadPrefab()` to spawn independent objects with their own state. See [Órbita](tools/examples/orbit/).
+- The [desktop packager](tools/PACKAGING.md) accepts `--scripts` to collect local dependencies. The [five-file example](tools/examples/scripts/) also runs from a trusted `.tre` archive.
+
+## Frame generation and timing
+
+- `setFrameInterpolation` accepts a keyword-only `multiplier` of 2, 3 or 4, including the real frame. With a positive FPS cap, the active window spaces presentations and skips late intermediate frames. Generated frames never run extra Python or physics updates.
+- The [six display modes](README.md#frame-generation) include the existing `blend`, `guarded` and `flow`, three-scale bidirectional `pyramid`, `cascade` with a shared trajectory pass and experimental desktop `hybrid` with object motion, depth, optical flow and separate HUD composition.
+- `renderStats()` reports real and total presentation rates, timing and skipped frames. Compare modes with the [benchmark](tools/benchmark_framegen.py). More intermediate frames require additional GPU time and can reduce the real frame rate.
+
+## Interaction, lighting and materials
+
+- [Mouse picking](tools/examples/picking/main.py) adds triangle queries and press, capture, drag and release handling for 3D models.
+- Global [ray tracing](docs/REALTIME.md) follows animated poses. Hybrid OpenGL supports submaterial textures, cutouts, normal maps, emission, highlights and GGX/ORM. Check `rayTracingInfo()` for the active backend and raster fallback.
+- The [desktop raster pipeline](docs/STELLA_3D_REDE.pt-BR.md) adds PBR and an RGBA16F HDR target with exposure and tone mapping to SDR. The ray tracing pass still outputs RGBA8. Optional effects include TAA, SSAO and SSR.
+
+## Gameplay and assets
+
+- [Gameplay tools](docs/STELLA_GAMEPLAY.pt-BR.md) add UI, translations, mixing, debug drawing, continuous collision detection, joints, navigation on triangle meshes, inverse kinematics and positional ragdolls. The guide lists the supported physics shapes and solver limits.
+- Scene streaming, texture paging, light probes and shader caching help organize larger projects. Use the [API by topic](API.md#stella-gameplay) to check each system's scope.
+
+## Multiplayer
+
+- Desktop games can import `tre` in a [server script](tools/examples/multiplayer/server.py) and a [game script](tools/examples/multiplayer/game.py). `startServer()` and `connect()` expose state, inputs and server callbacks.
+- Remote connections require [mutual TLS](docs/STELLA_3D_REDE.pt-BR.md). Optional `nat=True` requests a temporary NAT-PMP port mapping on compatible gateways. It does not provide a relay or guarantee a route through carrier-grade NAT.
 
 # TheRottenEngine V0.31 · Hana V2
 
-Published on `main` on 29 December 2026. [Portuguese migration notes](docs/HANA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_V2.pt-BR.md)
+Published on `main` on 29 December 2026. [Portuguese migration notes](../V0.31%20%28Hana%20V2%29/docs/HANA_V2.pt-BR.md) · [Measurements](docs/MEDICOES_V2.pt-BR.md)
 
 - Added opt-in `collider="mesh"` for 3D physics and scene queries. A local triangle BVH preserves holes and concave surfaces, tracks mesh edits and supports shared static geometry. Try `tools/examples/plataforma.py`.
 - Updated spatial queries, per-window performance reporting and an atlas tool with edge padding.

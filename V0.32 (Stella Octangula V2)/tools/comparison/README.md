@@ -10,7 +10,7 @@ construction overhead. Godot uses its default configured 3D physics backend;
 TRE uses its native solver. Other engine features and query acceleration
 structures differ. Do not extrapolate these results to full-game performance.
 
-From this directory (with the compatible Hana module in Compilations):
+Run the following commands from this directory with a compatible TRE module in `Compilations`. The figures below refer to their original builds.
 
 ```sh
 python3 tre_raycast.py

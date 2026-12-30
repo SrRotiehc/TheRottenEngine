@@ -102,7 +102,7 @@ python -I tools/project_tool.py gui my_game.tre
 ```
 
 Pass `--engine /path/to/Compilations` before the subcommand when using a
-separate trusted host build. Use an updated Hana compilation for persistent
+separate trusted host build. Use an updated TRE compilation for persistent
 extraction. The inspector never launches the entry or invokes external file
 handlers, and never accesses the network. `inspect` shows the verified tree,
 entry, byte sizes and full SHA-256 hashes. `preview` exposes at most 64 KiB
@@ -130,7 +130,7 @@ never execute them automatically.
 
 Opening or inspecting a project never executes its contents. To **deliberately
 run** the declared Python entry of a trusted archive, select the current,
-trusted Hana compilation matching your host interpreter:
+trusted TRE compilation matching your host interpreter.
 
 ```sh
 python -I tools/run_project.py --engine Compilations --verify-only my_game.tre

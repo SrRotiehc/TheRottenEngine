@@ -1,6 +1,6 @@
-# Deploying a Hana project
+# Deploying a TRE V0.32 project
 
-Run the commands from the Hana directory. Standard 64-bit CPython with the GIL is required on desktops. Android embeds its own CPython. Do not copy desktop modules to a phone.
+Run the commands from `V0.32 (Stella Octangula V2)`. Standard 64-bit CPython with the GIL is required on desktops. Android embeds its own CPython. Do not copy desktop modules to a phone.
 
 ## Startup and rendering
 

@@ -1,6 +1,14 @@
 # V0.32 · Stella Octangula V2
 
-The current development branch is [dev/v0.32](https://github.com/SrRotiehc/TheRottenEngine/tree/dev/v0.32). See [changes](CHANGES.md), [builds](Compilations/) and [V0.31](../V0.31%20%28Hana%20V2%29/). The snapshots below are historical.
+V0.32 was merged into [main on 30 December 2026](https://github.com/SrRotiehc/TheRottenEngine/pull/10). [Changes](CHANGES.md) · [Desktop modules](Compilations/) · [Checksums](Compilations/SHA256SUMS) · [ARM64 checksums](Compilations/arm64/SHA256SUMS)
+
+| Checkpoint | What it identifies |
+| --- | --- |
+| [610f6cb](https://github.com/SrRotiehc/TheRottenEngine/commit/610f6cb363b5c3c9b4eb2bdc1c8942969d1e99b7) | Source used for the checked-in [portable desktop builds](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52701947533). |
+| [6d1aed0](https://github.com/SrRotiehc/TheRottenEngine/commit/6d1aed0f69af1cf21920c5b3c5ffaf8ad5e42fff) | Integration of V0.32 on the main branch. |
+| [V0.31 · Hana V2](../V0.31%20%28Hana%20V2%29/) | Previous version, including its own manual and binaries. |
+
+For reproducible reports, include the commit or module checksum alongside `tre.__version__` and `tre.__file__`. The V0.30 snapshots below are historical.
 
 # Hana development snapshots (V0.30)
 

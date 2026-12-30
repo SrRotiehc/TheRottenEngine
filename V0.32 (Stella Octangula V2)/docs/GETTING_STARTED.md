@@ -7,7 +7,7 @@ New to TRE? Start here. You only need basic Python. You do not have to learn C++
 ## 1. Set up your game folder
 
 1. Install standard 64-bit Python 3.12, 3.13, 3.14 or 3.15. Python 3.11 also works with a version-specific module.
-2. Use [Compilations](../Compilations/) from this branch or download your platform artifact from the [V0.32 builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Adev%2Fv0.32). The Linux archive includes modules in `raw`.
+2. Use [Compilations](../Compilations/) from V0.32 on `main` or download your platform artifact from the [V0.32 builds](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Amain). The Linux archive includes modules in `raw`.
 3. Create a folder named `MyGame`. Copy only the files appropriate for your system:
 
 | System (x64) | Python 3.12–3.15 | Python 3.11 |
@@ -107,14 +107,14 @@ be.setFrameInterpolation(True, mode="flow", multiplier=2)  # optional
 
 Upscaling renders below the 800 × 450 window resolution and reconstructs the image. Frame generation adds intermediate frames to smooth motion without another physics update. Either feature can be used independently. To restore the defaults, call `be.setFrameInterpolation(False)`, `be.setUpscaling()` and `be.setResolution()` before drawing.
 
-See [upscaling modes and frame generation](../README.md#hana-v2-display-modes) to choose a setting.
+See [upscaling modes and frame generation](../README.md#upscaling-modes) to choose a setting.
 
 ## 5. What to learn next
 
 When both examples work, try creating a tiny game: a moving character, a target and a score.
 
 - [Keyboard, mouse and touch](INPUT.md)
-- [Hana guide and examples](../README.md)
+- [Stella Octangula V2 guide and examples](../README.md)
 - [Stella Octangula V2 examples](../tools/examples/)
 - [Complete function reference](../REFERENCE.md)
 

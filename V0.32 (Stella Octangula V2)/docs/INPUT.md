@@ -1,6 +1,6 @@
 # Keyboard, mouse, controllers and touch
 
-[Hana reference](../REFERENCE.md) · [Examples in Portuguese](GUIA.pt-BR.md) · [Key names](#key-names) · [Mouse](#mouse) · [Controllers](#controllers) · [Touch and sensors](#touch-and-sensors)
+[V0.32 reference](../REFERENCE.md) · [3D mouse interaction](STELLA_3D_REDE.pt-BR.md) · [Examples in Portuguese](GUIA.pt-BR.md) · [Key names](#key-names) · [Mouse](#mouse) · [Controllers](#controllers) · [Touch and sensors](#touch-and-sensors)
 
 Use `tre.keyDown("W")` to walk and `tre.keyPressed("Space")` to jump once. Start a window before reading input. Each `flip()` presents all views and polls devices. The next loop iteration sees that poll. Calling a query twice in the same frame does not consume it.
 

@@ -2,7 +2,7 @@
 
 [Mouse 3D, PBR, RT e multiplayer](STELLA_3D_REDE.pt-BR.md) · [API completa](../REFERENCE.md) · [Órbita](../tools/examples/orbit/) · [Vários scripts e Frame Gen](STELLA_V2.pt-BR.md)
 
-Use o módulo da branch `dev/v0.32` que já inclui `loadPrefab` e `setPostEffects`. As builds anteriores também dizem 0.32. Na pasta da versão, no Linux, rode `PYTHONPATH=Compilations python3 tools/examples/orbit/main.py`. No PowerShell use `$env:PYTHONPATH="Compilations"` e depois `python tools/examples/orbit/main.py`. Use WASD, F para comparar modos, R para jogar novamente e Esc para sair.
+Use o [módulo da V0.32 na main](../Compilations/). Algumas compilações de desenvolvimento também exibem `0.32`. Confira o caminho em `tre.__file__` e use `hasattr(tre, "startServer")` para confirmar que o módulo inclui a API integrada de rede. Na pasta da versão, no Linux, rode `PYTHONPATH=Compilations python3 tools/examples/orbit/main.py`. No PowerShell use `$env:PYTHONPATH="Compilations"` e depois `python tools/examples/orbit/main.py`. Use WASD, F para comparar modos, R para jogar novamente e Esc para sair.
 
 ## Um projeto com vários arquivos
 

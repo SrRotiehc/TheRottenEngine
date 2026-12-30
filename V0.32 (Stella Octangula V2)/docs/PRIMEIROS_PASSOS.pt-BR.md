@@ -7,7 +7,7 @@ Nunca usou a TRE? Comece por aqui. Você só precisa saber o básico de Python. 
 ## 1. Prepare uma pasta para o jogo
 
 1. Instale o Python 3.12, 3.13, 3.14 ou 3.15 de 64 bits. O Python 3.11 também funciona com um módulo específico.
-2. Use a pasta [Compilations](../Compilations/) desta versão ou baixe o arquivo da sua plataforma no [fluxo de compilação da V0.32](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Adev%2Fv0.32). No Linux, procure os módulos na subpasta `raw` do pacote.
+2. Use a pasta [Compilations](../Compilations/) da V0.32 na `main` ou baixe o arquivo da sua plataforma no [fluxo de compilação da V0.32](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Amain). No Linux, procure os módulos na subpasta `raw` do pacote.
 3. Crie uma pasta chamada `MeuJogo`. Copie para ela somente os arquivos da sua plataforma:
 
 | Sistema (x64) | Python 3.12–3.15 | Python 3.11 |

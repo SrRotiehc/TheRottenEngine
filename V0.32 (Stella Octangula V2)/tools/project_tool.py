@@ -431,7 +431,7 @@ def main():
         if hasattr(stream,"reconfigure"):
             stream.reconfigure(errors="backslashreplace")
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine",type=Path,default=ROOT/"Compilations",help="Trusted host Hana compilation")
+    parser.add_argument("--engine",type=Path,default=ROOT/"Compilations",help="Trusted host TRE compilation")
     commands=parser.add_subparsers(dest="command",required=True)
     inspect=commands.add_parser("inspect",help="Verify then show file tree, sizes and hashes")
     inspect.add_argument("archive",type=Path)
@@ -455,7 +455,7 @@ def main():
                 print_manifest(manifest)
         elif args.command=="extract":
             if not callable(getattr(engine,"extractProject",None)):
-                raise RuntimeError("This Hana module lacks persistent extraction; use an updated compilation.")
+                raise RuntimeError("This TRE module lacks persistent extraction. Select an updated build.")
             print(safe_text(engine.extractProject(args.archive,args.destination)))
         elif args.command=="preview":
             with engine.openProject(args.archive) as project:
@@ -463,7 +463,7 @@ def main():
                 print(description)
         else:
             if not callable(getattr(engine,"extractProject",None)):
-                raise RuntimeError("This Hana module lacks persistent extraction; use an updated compilation.")
+                raise RuntimeError("This TRE module lacks persistent extraction. Select an updated build.")
             gui(engine,args.archive)
     except ImportError as error:
         parser.exit(2,"TRE project inspector: "+safe_text(error)+

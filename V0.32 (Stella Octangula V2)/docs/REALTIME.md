@@ -1,4 +1,4 @@
-# Live ray tracing in Hana V2
+# Live ray tracing in V0.32 · Stella Octangula V2
 
 [API](../API.md#performance-controls) · [Runnable scene](../tools/graphics-feasibility/realtime.py) · [Português](GUIA.pt-BR.md#ray-tracing-e-multiplayer)
 
@@ -56,7 +56,7 @@ Run `python tools/graphics-feasibility/bench_global.py --width 1920 --frames 30 
 
 ## Try the demo
 
-From the Hana directory on Linux, run the following commands. On Windows PowerShell set `$env:PYTHONPATH = "$PWD\Compilations"` and use `python` instead of `python3`. On ARM64 use `Compilations/arm64`.
+From `V0.32 (Stella Octangula V2)` on Linux, run the following commands. On Windows PowerShell set `$env:PYTHONPATH = "$PWD\Compilations"` and use `python` instead of `python3`. On ARM64 use `Compilations/arm64`.
 
 ```sh
 export PYTHONPATH="$PWD/Compilations"
@@ -161,4 +161,4 @@ The restrictions below describe explicit snapshots and strict global mode. For t
 
 The desktop CMake build fetches pinned Vulkan headers and embeds `src/RayQuery.spv`. Vulkan is loaded at runtime only on request. To build without Vulkan, configure CMake with `-DTRE_VULKAN_RAYS=OFF`. Shader maintainers can regenerate the binary using `python3 tools/ray_shader.py` on Linux with `libshaderc.so.1`. Both variants use `src/RayShader.h`.
 
-The [Vulkan workflow](../../.github/workflows/hana-ray.yml) validates SPIR-V and runs pixel tests on Lavapipe with validation layers. A software run verifies the query path and output, while physical RTX throughput and driver behavior require a hardware run. Use `--backend rtx` and check the reported adapter on that machine.
+The [Vulkan checks in the V0.32 workflow](../../.github/workflows/stella-v2.yml) validate SPIR-V and run pixel tests on Lavapipe with validation layers. A software run verifies the query path and output, while physical RTX throughput and driver behavior require a hardware run. Use `--backend rtx` and check the reported adapter on that machine.

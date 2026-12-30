@@ -9,7 +9,7 @@ From the repository root, run:
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8000/V0.30%20(Hana)/tools/site/`. Stop the local server
+Open `http://127.0.0.1:8000/V0.32%20%28Stella%20Octangula%20V2%29/tools/site/`. Stop the local server
 with Ctrl+C. Relative links target the existing engine files; keep the
 repository directory layout. See [SYSTEM_HELPERS.md](../SYSTEM_HELPERS.md)
 for hosting and future distribution decisions.

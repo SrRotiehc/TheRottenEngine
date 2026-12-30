@@ -6,7 +6,7 @@ Python standard library.
 
 ## File, device and system APIs: what is useful
 
-| Need | Hana already offers | Recommendation |
+| Need | TRE already offers | Recommendation |
 |---|---|---|
 | Game progress and portable project files | Atomic `saveGame`/`loadGame`, verified `packProject`/`projectInfo`/`openProject`, context-managed asset paths | Use these. General file existence, directory creation, copying and JSON belong in Python's `pathlib`, `shutil`, `json`. No duplicate aliases needed. |
 | Render/format capability | `gpuName`, `gpuCapabilities`, `ver`, render statistics and local `bugReport` | Keep one capability report with real hardware/driver limits; document unavailable state instead of guessing. Avoid collecting serial numbers, MAC addresses, unrelated logs or paths. |
@@ -124,7 +124,7 @@ Preview from the repository root (or any local server serving the repository):
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
-Open `http://127.0.0.1:8000/V0.30%20(Hana)/tools/site/` on the same machine.
+Open `http://127.0.0.1:8000/V0.32%20%28Stella%20Octangula%20V2%29/tools/site/` on the same machine.
 The page links to repository files with relative paths; those files must
 remain available alongside it. Opening the HTML locally also works for
 reading, although directory navigation depends on the browser. External

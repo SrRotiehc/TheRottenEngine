@@ -1,4 +1,4 @@
-# Android runtime and local export (Hana)
+# Android runtime and local export (V0.32 · Stella Octangula V2)
 
 The Android port uses the real TRE C++ engine, the official CPython 3.14
 Android embedding distribution, SDL2 and GLES. It is an experimental
@@ -67,7 +67,7 @@ Example with an already compiled ARM64 GLES3.2 engine and a trusted project:
 TRE_ANDROID_ABI=arm64-v8a TRE_ANDROID_TRUST_PROJECT=1 \
 TRE_ANDROID_PACKAGE_ID=org.example.mygame \
 TRE_ANDROID_LABEL="My Game" \
-TRE_ANDROID_VERSION_CODE=1 TRE_ANDROID_VERSION_NAME=0.31 \
+TRE_ANDROID_VERSION_CODE=1 TRE_ANDROID_VERSION_NAME=0.32 \
 TRE_ANDROID_TARGET_SDK=35 TRE_ANDROID_SIGNING=unsigned \
 bash tools/android/build_activity_probe.sh \
   /path/ndk-r28c /path/cpython-aarch64/prefix /path/SDL2 \

@@ -2,6 +2,8 @@
 
 [Transport reference](README.md) · [Two-process example](physics_demo.py) · [Português](../../docs/GUIA.pt-BR.md#ray-tracing-e-multiplayer)
 
+For a single game and server pair in V0.32, start with the [integrated example](../examples/multiplayer/) and the [mutual TLS and NAT-PMP guide](../../docs/STELLA_3D_REDE.pt-BR.md). The steps below cover the standalone room host, matchmaking and physics replication.
+
 Copy `tre_net.py`, `tre_host.py` and `tre_physics.py` together. The server and matchmaking code use only Python 3.11+ standard library modules. The physics demo and automatic timer integration need the native engine. Nothing starts listening on import.
 
 ## Run a server
@@ -66,7 +68,7 @@ Use the client above with `player.send_input({"ready": True})`. Read `player.pol
 
 ## Synchronize a ball
 
-Run `physics_demo.py --host`, then `physics_demo.py` in a second terminal with the Hana module on `PYTHONPATH`. The host simulates a bouncing ball, Space adds an impulse and R resets it. Escape exits. The replica follows the authoritative movement. Both processes use one TCP endpoint.
+Run `physics_demo.py --host`, then `physics_demo.py` in a second terminal with the TRE module on `PYTHONPATH`. The host simulates a bouncing ball, Space adds an impulse and R resets it. Escape exits. The replica follows the authoritative movement. Both processes use one TCP endpoint.
 
 ```python
 from tre_physics import PhysicsSync
@@ -88,7 +90,9 @@ Register once, then render and call `tre.flip()` normally. A timer captures the 
 - One publisher per game, up to 48 named bodies per snapshot. Names use 1–64 UTF-8 bytes. The shared 12 KiB state limit includes `__tre_physics`, a reserved field. Values must be finite and within ±1 billion. If the combined frame exceeds the limit the host emits `physics_rejected` and sends game state without the physics field. Reduce the number of tracked bodies or the size of the game state.
 - Native objects stay on the game thread. Network workers only exchange data. No client can upload a body transform through this binding. Validate game-specific commands before applying impulses or changes on the host.
 
-## Adaptive physics playback in Hana V2
+<a id="adaptive-physics-playback-in-hana-v2"></a>
+
+## Adaptive physics playback
 
 Keep the host authoritative. For remote bodies, `PhysicsSync(client, adaptive=True, tick_rate=60)` uses the last twelve arrival stamps and server ticks. Pass the actual host tick rate. The default still interpolates the most recent pair. `sync.track("ball", model, reconcile=.35)` moves the local position 35% toward the target on each update, except for errors at or above `snap`. This setting is per update. Use `sync.stats()` to inspect the playback cursor, estimated jitter, delay, position error and snap count. A scene can own the sync binding with `tre.own(sync)` so its timer stops when leaving the scene.
 

@@ -7,7 +7,7 @@ Build Tools (`aapt2`, `apksigner`; tested with 35.0.0) on the Linux build host.
 A PNG icon must be supplied explicitly (TRE includes `src/tre-icon.png`); it
 must be at most 1024x1024 and 4 MiB. Use an icon you are authorized to distribute.
 
-From the Hana directory (after building and signing an APK):
+After building and signing the APK, run the following commands from `V0.32 (Stella Octangula V2)`.
 
 ```sh
 python3 tools/android/xapk.py pack build/tre-android-probe.apk game.xapk \

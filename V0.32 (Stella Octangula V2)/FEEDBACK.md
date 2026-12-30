@@ -1,4 +1,4 @@
-# Hana feedback and bug reports
+# Stella Octangula V2 feedback and bug reports
 
 Report reproducible engine problems or feature requests in the [GitHub issue tracker](https://github.com/SrRotiehc/TheRottenEngine/issues). Search existing issues first. Include the tested engine version, commit or module build, and platform.
 
@@ -7,9 +7,11 @@ Report reproducible engine problems or feature requests in the [GitHub issue tra
 Copy and fill in this template when opening an issue:
 
 ```text
-Hana commit/build:
+TRE version, commit or module checksum (V0.32 / Stella Octangula V2):
+Module path (tre.__file__, remove personal details):
 Operating system and Python version:
 Renderer (tre.gpuName()):
+For display issues, include resolution, FPS cap, upscaling, Frame Gen mode, multiplier, realFPS and presentFPS.
 Expected behavior:
 Actual behavior:
 Steps to reproduce:

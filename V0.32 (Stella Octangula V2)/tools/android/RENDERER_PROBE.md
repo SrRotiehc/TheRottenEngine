@@ -114,7 +114,7 @@ Android SDK platform and build-tools. Actual proof pinned:
 
 ## Build and export
 
-From Hana directory supply local verified extracted dependencies.
+To reproduce the probe, supply the verified local dependencies from the version directory.
 Use a distinct output directory per ABI/profile.
 
     TRE_ANDROID_ABI=x86_64 TRE_ANDROID_GLES30=1 bash tools/android/build_renderer_probe.sh \

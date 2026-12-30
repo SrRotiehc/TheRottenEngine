@@ -1,6 +1,6 @@
 # TheRottenEngine V0.32 · Stella Octangula V2 em português
 
-[Múltiplos scripts, exemplos e Frame Gen da V0.32](STELLA_V2.pt-BR.md) · [Novidades da V0.31](HANA_V2.pt-BR.md)
+[Múltiplos scripts, exemplos e Frame Gen da V0.32](STELLA_V2.pt-BR.md) · [Jogabilidade e recursos gráficos](STELLA_GAMEPLAY.pt-BR.md) · [Mouse 3D, PBR, RT e multiplayer](STELLA_3D_REDE.pt-BR.md) · [Migração da V0.31](HANA_V2.pt-BR.md)
 
 **Nunca usou a TRE?** Comece pelo [guia simplificado de primeiros passos](PRIMEIROS_PASSOS.pt-BR.md).
 
@@ -251,7 +251,7 @@ with TemporaryDirectory() as folder:
     assert progress["fase"] == 2
 ```
 
-Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A Hana recusa a colisão antes de substituir o save anterior. A pasta pai deve existir. Consulte os [códigos de erro](../API.md#error-codes) para distinguir argumentos inválidos, recursos ausentes e falhas de leitura ou escrita.
+Use chaves de texto únicas. `1` e `"1"` viram o mesmo nome no JSON. A engine recusa a colisão antes de substituir o save anterior. A pasta pai deve existir. Consulte os [códigos de erro](../API.md#error-codes) para distinguir argumentos inválidos, recursos ausentes e falhas de leitura ou escrita.
 
 ## Upscaling e Frame Gen
 
@@ -280,7 +280,7 @@ A resolução interna precisa ser menor que a saída para que haja ampliação. 
 be.setFrameInterpolation(True, mode="flow")
 ```
 
-O modo `flow` estima o movimento local e apresenta um quadro intermediário. Os modos `blend` e `guarded` são mais simples. Para movimentos rápidos, compare `pyramid` e `cascade`. Este último reutiliza trajetórias por bloco entre os quadros extras. Não é necessário alterar as chamadas de `render()` ou `flip()`.
+O modo `flow` estima o movimento local e, por padrão, apresenta um quadro intermediário. Os modos `blend` e `guarded` são mais simples. Para movimentos rápidos, compare `pyramid` e `cascade`. O `cascade` reutiliza trajetórias por bloco entre os quadros extras. Em jogos 3D no desktop, teste também `hybrid` para usar o movimento dos objetos e separar o HUD. Não é necessário alterar as chamadas de `render()` ou `flip()`.
 
 Para retornar à resolução nativa e aos filtros padrão:
 
@@ -376,7 +376,7 @@ Para o servidor integrado da V0.32, execute `python tools/examples/multiplayer/s
 
 Para administrar salas sem janela, rode `python tools/networking/tre_host.py --console`. Digite `rooms` para listar partidas, `lock 1` para fechar a sala 1 a novos jogadores, `pause 1` para pausar a lógica da sala, `resume 1` para retomar e `kick 3` para desconectar o jogador 3. O servidor inicia em localhost. Para jogar pela rede, configure os certificados de cliente e servidor descritos no [guia de hospedagem](../tools/networking/HOSTING.md).
 
-Os módulos de rede ficam em `tools/networking`. Copie `tre_net.py`, `tre_host.py` e `tre_physics.py` ao lado do seu jogo. Use o mesmo identificador de corpo nos dois lados. Somente o anfitrião simula o movimento. A sincronização automática segue os quadros da engine e pode ser substituída por atualizações manuais.
+Para essa demonstração de salas e sincronização, use os módulos de `tools/networking`. Copie `tre_net.py`, `tre_host.py` e `tre_physics.py` ao lado do seu jogo. Use o mesmo identificador de corpo nos dois lados. Somente o anfitrião simula o movimento. A sincronização automática segue os quadros da engine e pode ser substituída por atualizações manuais.
 
 ## Diagnóstico
 

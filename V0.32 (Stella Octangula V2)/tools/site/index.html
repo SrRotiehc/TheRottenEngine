@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="TheRottenEngine Hana: a native 2D and 3D game engine for Python. Desktop setup, API documentation and platform status.">
-  <title>TheRottenEngine · Hana</title>
+  <meta name="description" content="TheRottenEngine V0.32 · Stella Octangula V2 is a native 2D and 3D game engine for Python. Desktop setup, API documentation and platform status.">
+  <title>TheRottenEngine · V0.32 · Stella Octangula V2</title>
   <style>
     :root {
       color-scheme: dark;
@@ -117,12 +117,12 @@
 <main id="main" class="wrap">
   <div class="hero">
     <div>
-      <div class="eyebrow">V0.30 · Hana</div>
+      <div class="eyebrow">V0.32 · Stella Octangula V2</div>
       <h1>Small Python code.<br><span>Real game worlds.</span></h1>
       <p class="lead">A native C++ engine for making 2D and 3D games with Python. Build scenes, render models and HUDs, add physics, sound and input without leaving your game script.</p>
       <div class="actions">
         <a href="#start" class="button primary">Get started</a>
-        <a href="../../REFERENCE.md" class="button secondary">All 507 API calls</a>
+        <a href="../../REFERENCE.md" class="button secondary">All 614 API calls</a>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -156,19 +156,22 @@
           <text x="23" y="51" fill="#9df0c7">2D + 3D</text>
         </g>
       </svg>
-      <div class="art-label"><span>Illustration · not a live engine render</span><span>HANA / 0.30</span></div>
+      <div class="art-label"><span>Illustration · not a live engine render</span><span>STELLA / 0.32</span></div>
     </div>
   </div>
   <div class="strip" aria-label="Engine overview">
     <div><strong>Native rendering</strong><span>OpenGL 3.3 core · SDL2</span></div>
-    <div><strong>Python gameplay</strong><span>Standard CPython 3.11–3.15 · x64 desktop</span></div>
+    <div><strong>Python gameplay</strong><span>Standard CPython 3.11–3.15 · x64 and ARM64</span></div>
     <div><strong>MIT engine code</strong><span>Build games for personal or commercial use</span></div>
   </div>
 
   <section id="features">
-    <div class="section-head"><h2>One API, a full scene</h2><p>Hana builds on the desktop TRE APIs with new engine systems and developer tooling.</p></div>
+    <div class="section-head"><h2>One API, a full scene</h2><p>Start with a playable example, then explore the tools behind it.</p></div>
     <div class="grid">
-      <article class="card"><h3>3D rendering &amp; lighting</h3><p>Models, sprites, materials, local and directional lights, shadows, instancing and offscreen cameras.</p></article>
+      <article class="card"><h3>Multiple scripts</h3><p>Split player, camera and world logic across Python modules. Share state and reload scripts during development.</p><a href="../examples/scripts/">Explore the project ↗</a></article>
+      <article class="card"><h3>Upscaling &amp; Frame Gen</h3><p>Try temporal upscaling and six interpolation modes. Compare real and presented frame rates at 2×, 3× and 4×.</p><a href="../examples/orbit/main.py">Play Órbita ↗</a></article>
+      <article class="card"><h3>Multiplayer</h3><p>Run a game and server with TRE. Remote play uses mutual TLS and supports optional NAT-PMP port mapping.</p><a href="../examples/multiplayer/">See both scripts ↗</a></article>
+      <article class="card"><h3>3D rendering &amp; lighting</h3><p>Click and drag models, change materials and compare raster lighting with ray tracing. Try PBR and HDR tone mapping on desktop.</p><a href="../examples/picking/main.py">Explore 3D picking ↗</a></article>
       <article class="card"><h3>2D &amp; HUD</h3><p>HUD geometry, spritesheets, editable text, layers, masks and 2D physics.</p></article>
       <article class="card"><h3>Physics &amp; gameplay</h3><p>Dynamic bodies, collision queries, character controllers, model groups and scene lifecycle tools.</p></article>
       <article class="card"><h3>Sound &amp; media</h3><p>Decoded sounds with spatial playback, per-voice effects, video textures and frame capture.</p></article>
@@ -184,7 +187,7 @@
         <span class="code-title">game.py</span>
         <pre><code><span class="kw">import</span> tre <span class="kw">as</span> be
 
-be.start(<span class="num">960</span>, <span class="num">540</span>, <span class="str">"Hana"</span>)
+be.start(<span class="num">960</span>, <span class="num">540</span>, <span class="str">"Stella Octangula V2"</span>)
 cube = be.loadModel(<span class="str">"cube"</span>, pos=(<span class="num">0</span>, <span class="num">0</span>, <span class="num">-4</span>))
 
 <span class="kw">while</span> be.running() <span class="kw">and not</span> be.keyPressed(<span class="str">"escape"</span>):
@@ -213,13 +216,13 @@ be.quit()</code></pre>
         </tbody>
       </table>
     </div>
-    <p class="note">Video playback and supported media exports additionally use installed FFmpeg/FFprobe. See the <a href="../../README.md">Hana guide</a> for requirements and examples.</p>
+    <p class="note">For native ARM64 Python use the <a href="../../Compilations/arm64/">ARM64 modules</a> and <a href="../../Compilations/arm64/SHA256SUMS">ARM64 checksums</a>. Video playback and supported media exports additionally use installed FFmpeg/FFprobe. See the <a href="../../README.md">V0.32 guide</a> for requirements and examples.</p>
   </section>
 
   <section id="platforms">
     <div class="section-head"><h2>Platform status</h2><p>Desktop is the supported development target. Portability experiments do not imply full compatibility.</p></div>
     <div class="grid">
-      <article class="card"><span class="tag">Desktop target</span><h3>Windows &amp; Linux</h3><p>Native x64 and ARM64 CPython builds, automatic and explicit adapter selection, and an external compatible Mesa option. CI exercises real rendering using software drivers; physical GPU and device behavior still needs hardware testing.</p><a href="../../README.md">Desktop guide ↗</a></article>
+      <article class="card"><span class="tag">Desktop target</span><h3>Windows &amp; Linux</h3><p>Native x64 and ARM64 CPython builds, automatic and explicit adapter selection, and an external compatible Mesa option. CI exercises real rendering using software drivers. Physical GPU and device behavior still needs hardware testing.</p><a href="../../README.md">Desktop guide ↗</a></article>
       <article class="card"><span class="tag experimental">Experimental proof</span><h3>Web browser</h3><p>A separate CPython/WASM and WebGL2 experiment rendered real TRE scenes and accepted basic keyboard input in Chromium. It requires a cooperative browser frame loop and does not provide desktop feature parity.</p><p>Not part of the supported desktop build.</p></article>
       <article class="card"><span class="tag">Android export</span><h3>Android</h3><p>Package embedded Python with ARM64 and x86_64 support. Automated tests check rendering on emulators, including 16 KB pages. Verify controls, GPU behavior and lifecycle on real devices before distributing.</p><a href="../COMPATIBILITY.md#android">Deployment guide ↗</a></article>
     </div>
@@ -227,13 +230,13 @@ be.quit()</code></pre>
   </section>
 
   <section id="build">
-    <div class="section-head"><h2>Build and test locally</h2><p>Run the scripts inside <code>V0.30 (Hana)</code>, after installing the development dependencies listed in the guide.</p></div>
+    <div class="section-head"><h2>Build and test locally</h2><p>Run the scripts inside <code>V0.32 (Stella Octangula V2)</code>, after installing the development dependencies listed in the guide.</p></div>
     <div class="two">
       <div class="code"><span class="code-title">Linux · shell</span>
         <pre><code>python3.12 -m pip install nanobind==3.1.0
 bash Build.sh
-python3.12 -I -S smoke.py
-python3.12 -I -S tests/api.py</code></pre></div>
+python3.12 -ISB smoke.py --events
+python3.12 -ISB tests/api.py</code></pre></div>
       <div class="code"><span class="code-title">Windows · PowerShell</span>
         <pre><code>py -3.12 -m pip install nanobind==3.1.0
 ./Build.ps1
@@ -245,7 +248,7 @@ py -3.12 -ISB tests/api.py</code></pre></div>
       <a href="../../REFERENCE.md">Complete reference</a>
       <a href="../../docs/INPUT.md">Keyboard and input</a>
       <a href="../../docs/GUIA.pt-BR.md" lang="pt-BR">Guia em português</a>
-      <a href="../../API.md">Hana API</a>
+      <a href="../../API.md">V0.32 API</a>
       <a href="../../../API.md">Base API</a>
       <a href="../../CHANGES.md">Changelog</a>
       <a href="../../FEEDBACK.md">Report a reproducible problem</a>
@@ -254,7 +257,7 @@ py -3.12 -ISB tests/api.py</code></pre></div>
 </main>
 <footer>
   <div class="wrap">
-    <p>TheRottenEngine · V0.30 · Hana. Engine source and documentation use the MIT License; bundled third-party components and game assets keep their own terms.</p>
+    <p>TheRottenEngine · V0.32 · Stella Octangula V2. Engine source and documentation use the MIT License. Bundled third-party components and game assets keep their own terms.</p>
     <div class="links"><a href="../../LICENSE">MIT License</a><a href="../../Compilations/THIRD_PARTY_NOTICES.txt">Third-party notices</a>
       <a href="https://github.com/SrRotiehc/TheRottenEngine">Source repository</a></div>
   </div>

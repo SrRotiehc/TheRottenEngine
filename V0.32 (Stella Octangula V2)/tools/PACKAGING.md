@@ -24,7 +24,7 @@ For dynamic roots or names, omit `--scripts` and select the relevant files with 
 
 ## Linux .run on x64 and ARM64
 
-From the Hana version directory:
+Run the following commands from `V0.32 (Stella Octangula V2)`.
 
 ```sh
 python3 tools/package_game.py   --entry /path/to/game/main.py   --asset assets --asset settings.json   --engine Compilations --platform linux --python-version 3.12   --output /path/to/output/MyGame.run
@@ -205,8 +205,7 @@ python -I tools/package_game.py --project MyGame.tre --engine Compilations   --p
 
 Use the analogous Windows arguments (`--platform windows`, trusted
 `--runtime`, optional launcher and `.zip` output). The tool uses the existing
-Hana `openProject()` verifier; no separate ZIP reader or project execution
-is introduced during packaging. `--project` is mutually exclusive with
+TRE `openProject()` verifier. Packaging does not execute the project. `--project` is mutually exclusive with
 `--entry` and does not accept `--asset`, because the archive is already a
 selected project. All its regular files and relative paths, including nested
 entry scripts, are transferred to the bundle. The entry must be Python
@@ -216,9 +215,9 @@ silently replacing it; choose the target engine with `--engine`.
 
 The verifier runs with the host Python and host architecture even when the
 bundle targets a different OS or Python version. If `--engine` contains only
-the target's binaries, specify a separate trusted host Hana compilation
+the target's binaries, specify a separate trusted host TRE compilation
 directory with `--verifier-engine /path/to/host/Compilations`. A current
-Hana verifier that supports the project format is required.
+TRE verifier that supports the project format is required.
 
 On launch, packaged archive entries use the same behavior as
 [run_project.py](run_project.py), including ordinary desktop scripts or an

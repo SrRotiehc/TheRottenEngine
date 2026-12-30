@@ -1,14 +1,16 @@
-# TheRottenEngine V0.30 · API by topic
+# TheRottenEngine V0.32 · Stella Octangula V2 · API by topic
 
-**[Complete V0.30 reference · 511 public calls](V0.30%20%28Hana%29/REFERENCE.md)** · [Keyboard list](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Guia em português](V0.30%20%28Hana%29/docs/GUIA.pt-BR.md)
+**[Complete V0.32 reference · 614 public calls](V0.32%20%28Stella%20Octangula%20V2%29/REFERENCE.md)** · [Keyboard list](V0.32%20%28Stella%20Octangula%20V2%29/docs/INPUT.md#key-names) · [Guia em português](V0.32%20%28Stella%20Octangula%20V2%29/docs/GUIA.pt-BR.md)
 
-This page covers the 241 shared entries. The [Hana API](V0.30%20%28Hana%29/API.md) covers the other 270, including [scenes](V0.30%20%28Hana%29/API.md#scene-lifecycle), [ray queries](V0.30%20%28Hana%29/API.md#physics-and-groups), [controllers](V0.30%20%28Hana%29/API.md#local-game-saves-and-input-devices) and [profiling](V0.30%20%28Hana%29/API.md#performance-controls). See the [V0.30 guide](V0.30%20%28Hana%29/README.md) for full examples. For projects pinned to Black Rainbows, see the [original V0.25 reference](https://github.com/SrRotiehc/TheRottenEngine/blob/df1094a6a0de4f6b862e8a118abb53494d5c8bb9/API.md).
+This page covers the 241 shared entries. The [V0.32 API](V0.32%20%28Stella%20Octangula%20V2%29/API.md) covers the other 373, including [scenes](V0.32%20%28Stella%20Octangula%20V2%29/API.md#scene-lifecycle), [ray queries](V0.32%20%28Stella%20Octangula%20V2%29/API.md#physics-and-groups), [controllers](V0.32%20%28Stella%20Octangula%20V2%29/API.md#local-game-saves-and-input-devices) and [profiling](V0.32%20%28Stella%20Octangula%20V2%29/API.md#performance-controls). See the [V0.32 guide](V0.32%20%28Stella%20Octangula%20V2%29/README.md) for full examples. For projects pinned to Black Rainbows, see the [original V0.25 reference](https://github.com/SrRotiehc/TheRottenEngine/blob/df1094a6a0de4f6b862e8a118abb53494d5c8bb9/API.md).
+
+**Stella Octangula V2** · [Multiple scripts](V0.32%20%28Stella%20Octangula%20V2%29/API.md#multiple-scripts) · [Frame Gen and upscaling](V0.32%20%28Stella%20Octangula%20V2%29/API.md#performance-controls) · [Gameplay, 3D interaction and networking](V0.32%20%28Stella%20Octangula%20V2%29/API.md#stella-gameplay) · [Migration from V0.31](README.md#moving-from-v031)
 
 [Project](README.md) · [V0.25 guide](V0.25%20%28Black%20Rainbows%29/README.md) · [Alphabetical index](#alphabetical-index) · [Compatibility helpers](#compatibility-helpers)
 
 Use `import tre` or `import tre as be`. With the alias, replace `tre.` with `be.` in the calls below. The names `model`, `hud` and `sound` stand for objects returned by `tre.loadModel()`, `tre.loadHud()` and `tre.loadSound()`. The names `font`, `text` and `video` refer to the objects returned by `tre.loadFont()`, `tre.loadText()` and `tre.loadVideo()` or `tre.loadAnimation()`.
 
-The tables below list the shared functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255. Each method counts once across overloads. Text and video inherit two shared methods from `TextureSource`.
+References to Hana in the shared tables identify behavior introduced in that version and retained in V0.32. The tables below list the shared functions and methods by category, sorted by function name. Where a call has several forms, the first usually reads a value and the others change it. Times are in seconds unless marked otherwise. RGB components range from 0 to 255. Each method counts once across overloads. Text and video inherit two shared methods from `TextureSource`.
 
 ## Categories
 
@@ -54,7 +56,7 @@ Model clips use seconds. A node track animates the model visually. Move the phys
 
 ## Audio
 
-`tre.loadSound()` returns reusable audio data. `tre.playSound()` returns a `Playback` handle for one copy. Pause, resume, stop and volume controls accept either that handle or a `Sound` to affect all its active copies. Use `setSoundSource` on a single `Playback`. The camera is the listener for [spatial audio](V0.30%20%28Hana%29/README.md#spatial-audio). Volume ranges from 0 to 1.
+`tre.loadSound()` returns reusable audio data. `tre.playSound()` returns a `Playback` handle for one copy. Pause, resume, stop and volume controls accept either that handle or a `Sound` to affect all its active copies. Use `setSoundSource` on a single `Playback`. The camera is the listener for [spatial audio](V0.32%20%28Stella%20Octangula%20V2%29/README.md#spatial-audio). Volume ranges from 0 to 1.
 
 | Call | What it does |
 | --- | --- |
@@ -78,7 +80,7 @@ Model clips use seconds. A node track animates the model visually. Move the phys
 
 ## Camera
 
-Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking along negative Z. Angles use degrees. Set [effects](V0.30%20%28Hana%29/README.md#camera-effects) before the first draw of each window. Settings persist across frames.
+Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking along negative Z. Angles use degrees. Set [effects](V0.32%20%28Stella%20Octangula%20V2%29/README.md#camera-effects) before the first draw of each window. Settings persist across frames.
 
 | Call | What it does |
 | --- | --- |
@@ -96,7 +98,7 @@ Use the shared `tre.camera` object. The camera starts at `(0, 0, 5)` looking alo
 | <a name="camera-gamma"></a>`tre.camera.gamma()`<br>`tre.camera.gamma(value)` | Sets the gamma correction from 0.1 to 4. Values above 1 lighten midtones. Default 1. |
 | <a name="camera-includehud"></a>`tre.camera.includeHud()`<br>`tre.camera.includeHud(on)` | Includes 2D draws in the camera effects when enabled. Default `False` keeps the HUD sharp. Zoom applies only to 3D. |
 | <a name="camera-isattached"></a>`tre.camera.isAttached()` | Reports whether the camera is still following a loaded model. |
-| <a name="camera-loadfilter"></a>`tre.camera.loadFilter(path, strength=1.0)` | Compiles a local [GLSL filter](V0.30%20%28Hana%29/README.md#write-a-custom-filter) after `start()`. A failed load preserves the current filter. Strength is 0 to 1. |
+| <a name="camera-loadfilter"></a>`tre.camera.loadFilter(path, strength=1.0)` | Compiles a local [GLSL filter](README.md#write-a-custom-filter) after `start()`. A failed load preserves the current filter. Strength is 0 to 1. |
 | <a name="camera-pitch"></a>`tre.camera.pitch()`<br>`tre.camera.pitch(degrees)` | Reads or sets the vertical viewing angle. Use `20` to look down 20° or `340` to look up 20°. The normal rotation mode stops at 89° in either direction. In free mode, pitch wraps through 360°. |
 | <a name="camera-point"></a>`tre.camera.point(distance, yaw=0.0, pitch=0.0)` | Returns a world XYZ tuple at the given distance along the view direction. Offsets are in degrees. Positive yaw looks right and positive pitch looks down. A negative distance goes behind the camera. |
 | <a name="camera-pos"></a>`tre.camera.pos()`<br>`tre.camera.pos(x, y, z)`<br>`tre.camera.pos(xyz)` | Returns the camera’s world position as an XYZ tuple or sets it from three coordinates or one triple. |
@@ -206,7 +208,7 @@ Attach a body to each participating HUD, including floors. Positions use top-lef
 
 ## Input
 
-[All 226 key names](V0.30%20%28Hana%29/docs/INPUT.md#key-names) · [Mouse](V0.30%20%28Hana%29/docs/INPUT.md#mouse) · [Controllers](V0.30%20%28Hana%29/docs/INPUT.md#controllers) · [Touch and sensors](V0.30%20%28Hana%29/docs/INPUT.md#touch-and-sensors)
+[All 226 key names](V0.32%20%28Stella%20Octangula%20V2%29/docs/INPUT.md#key-names) · [Mouse](V0.32%20%28Stella%20Octangula%20V2%29/docs/INPUT.md#mouse) · [Controllers](V0.32%20%28Stella%20Octangula%20V2%29/docs/INPUT.md#controllers) · [Touch and sensors](V0.32%20%28Stella%20Octangula%20V2%29/docs/INPUT.md#touch-and-sensors)
 
 Read input inside the main loop. A press is an event for one frame, while a held state can span many frames. Mouse buttons accept `left`, `middle`, `right`, `x1` and `x2`, or the numbers 1 through 5 in that order.
 

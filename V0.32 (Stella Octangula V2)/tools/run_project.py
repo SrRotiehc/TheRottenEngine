@@ -55,7 +55,7 @@ def load_engine(directory):
             sys.modules.pop("tre",None)
             raise
     if not callable(getattr(module,"openProject",None)) or not callable(getattr(module,"projectInfo",None)):
-        raise RuntimeError("Selected TRE module does not support .tre projects; use a compatible Hana build.")
+        raise RuntimeError("Selected TRE module does not support .tre projects. Use a compatible TRE build.")
     return module
 
 

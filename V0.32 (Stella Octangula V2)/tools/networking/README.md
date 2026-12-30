@@ -1,4 +1,4 @@
-# TRE Hana opt-in multiplayer networking
+# TRE V0.32 · Multiplayer networking
 
 The V0.32 desktop module embeds this transport. Use [startServer and connect](../../docs/STELLA_3D_REDE.pt-BR.md) or run the [two-script game](../examples/multiplayer/). The standalone workflow below is still supported.
 
@@ -19,7 +19,7 @@ network module with all the other `.py` assets when exporting your game.
 
 ## Try two real clients
 
-From `V0.30 (Hana)/tools/networking`:
+Run these commands from `V0.32 (Stella Octangula V2)/tools/networking`.
 
 ```sh
 python3 grid_demo.py

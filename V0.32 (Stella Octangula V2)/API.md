@@ -2,7 +2,7 @@
 
 [Complete reference · 614 public calls](REFERENCE.md) · [Keyboard names and input](docs/INPUT.md) · [Guia em português](docs/GUIA.pt-BR.md) · [Examples and installation](README.md)
 
-TRE preserves the 241 [base entries](../API.md). This page covers the other 306 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
+TRE preserves the 241 [base entries](../API.md). This page covers the other 373 calls and explains changes to shared behavior. For new projects, begin with [the frame loop](#frame-and-coordinate-guide), [loading](#loading), [physics](#physics-and-groups), [controller input](#local-game-saves-and-input-devices) and [errors](#error-codes).
 
 - Use `model.addPhysics("static", collider="mesh")` to follow triangle surfaces on imported or built-in geometry. Rigid transforms and vertex edits update collisions. For holes, stairs, rays, sensors and constraints see [mesh collisions](README.md#mesh-collisions).
 - Use `model.addPhysics("dynamic", "capsule")` for an upright character. The local Y dimension includes both hemispheres.
@@ -12,6 +12,8 @@ TRE preserves the 241 [base entries](../API.md). This page covers the other 306 
 - `tre.lighting.sunColor(rgb)`, `skyColor(rgb)` and `groundColor(rgb)` take an RGB tuple in 0–255. `exposure(0..16)`, `shadows(on)`, `shadowStrength(0..1)` and `shininess(1..512)` update both renderers. [Lighting settings and limitations](docs/REALTIME.md#shared-lighting).
 - `tre.renderStats()` adds `cpuMs`, `gpuMs`, `physicsMs`, `visibleModels`, `culledModels`, `staticUploads`, `drawCalls`, `triangles`, `collisionChecks` and `textureMemoryMB`. Read it after `flip()`. GPU timing reports the latest completed asynchronous query and may initially be zero. CPU time includes reconstruction and intermediate swaps, excluding intentional pacing waits. See [frame generation timings](README.md#frame-generation). Texture storage estimates include framebuffers and exclude driver overhead. Static instance counts reflect whole cells.
 
+
+**New in V0.32** · [Script groups](#multiple-scripts) · [Frame Gen](#tre-setframeinterpolation) · [Gameplay](#stella-gameplay) · [Mouse picking](#tre-pick3d) · [PBR](#tre-setpbr) · [Multiplayer](#tre-startserver)
 
 ## Frame and coordinate guide
 
@@ -55,7 +57,7 @@ A group owns its active members. `member.unload()` removes the member immediatel
 
 ## GPU selection
 
-In Hana the inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", path=None)`. On Linux this requests the system Mesa software renderer (llvmpipe). On Windows use `path` with a trusted absolute path to a compatible Mesa `opengl32.dll`; TRE resolves OpenGL through the selected SDL library. Both modes require OpenGL 3.3 and verify the renderer on startup. Selecting a renderer is only allowed before `start()`. No argument resets the choice before startup and lists adapters; an active context may only list adapters. Mesa is external, not part of the compiled package. After loading an explicit Windows Mesa DLL, restart Python before switching to another renderer or DLL.
+The inherited `tre.setGPU(index=None)` also accepts `tre.setGPU("mesa", path=None)`. On Linux this requests the system Mesa software renderer (llvmpipe). On Windows use `path` with a trusted absolute path to a compatible Mesa `opengl32.dll`; TRE resolves OpenGL through the selected SDL library. Both modes require OpenGL 3.3 and verify the renderer on startup. Selecting a renderer is only allowed before `start()`. No argument resets the choice before startup and lists adapters; an active context may only list adapters. Mesa is external, not part of the compiled package. After loading an explicit Windows Mesa DLL, restart Python before switching to another renderer or DLL.
 
 ## Loading
 
@@ -442,10 +444,14 @@ Set display and lighting controls before submitting a frame. Display settings be
 
 ### Reading timings
 
-`renderStats()` reports `objectLights`, `culledLights`, `interpolatedFrames`, `motionPasses`, `temporalFrames`, `historyResets` and cumulative `cacheEvictions`. `clearCache()` resets the cache counters. `lightingMs` times CPU light selection and tiling. `rayTracingMs` covers scene capture or tracing submitted in the frame. `upscaleMs` covers reconstruction and presentation work, including any intermediate swap. These three timers measure elapsed host time. Asynchronous GPU operations can complete later. `gpuMs` includes final reconstruction when supported. `networkMs` reports the last local tick or received snapshot processing time from the [optional multiplayer module](tools/networking/README.md). It excludes transport latency.
+Compare `realFPS` with `presentFPS` in `tre.renderStats()` after `flip()`. The first counts real presentations. The second includes generated frames. Check `presentIntervalsMs` to see how evenly swaps finish. See the [Frame Gen guide](README.md#frame-generation) for limits and GPU timing.
+
+`renderStats()` also reports `objectLights`, `culledLights`, `interpolatedFrames`, `motionPasses`, `temporalFrames`, `historyResets` and cumulative `cacheEvictions`. `clearCache()` resets the cache counters. `lightingMs` times CPU light selection and tiling. `rayTracingMs` covers scene capture or tracing submitted in the frame. `upscaleMs` covers reconstruction and presentation work, including any intermediate swap. These three timers measure elapsed host time. Asynchronous GPU operations can complete later. `gpuMs` includes final reconstruction when supported. `networkMs` reports the last local tick or received snapshot processing time from the [optional multiplayer module](tools/networking/README.md). It excludes transport latency.
 
 
-## Hana V2 runtime
+<a id="hana-v2-runtime"></a>
+
+## Input, scenes and profiling
 
 [Português e exemplos](docs/HANA_V2.pt-BR.md)
 

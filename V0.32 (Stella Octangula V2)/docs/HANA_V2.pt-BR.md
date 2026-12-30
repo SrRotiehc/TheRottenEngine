@@ -1,12 +1,12 @@
-# V0.31 · Hana V2
+# Migração da V0.31 · Hana V2 para a V0.32 · Stella Octangula V2
 
-A V0.31 da TheRottenEngine está publicada na branch `main`. A [V0.30](../../V0.30%20%28Hana%29/README.md) continua disponível. Os comandos abaixo partem de `V0.31 (Hana V2)` e usam CPython 64 bits com GIL.
+A V0.32 preserva as 540 funções e métodos públicos da V0.31 e adiciona 74. Para migrar um jogo, troque o módulo e atualize as assinaturas do editor. Você pode manter o loop atual e os scripts em um só arquivo. Os comandos abaixo partem de `V0.32 (Stella Octangula V2)` e usam CPython 64 bits com GIL.
 
-[Referência de 540 funções e métodos](../REFERENCE.md) · [Assinaturas para o editor](../tre.pyi) · [Teclas e dispositivos](INPUT.md) · [Começando](PRIMEIROS_PASSOS.pt-BR.md)
+[Referência de 614 funções e métodos](../REFERENCE.md) · [Assinaturas para o editor](../tre.pyi) · [Teclas e dispositivos](INPUT.md) · [Primeiros passos](PRIMEIROS_PASSOS.pt-BR.md) · [Guia original da V0.31](../../V0.31%20%28Hana%20V2%29/docs/HANA_V2.pt-BR.md)
 
 ## Usar a versão correta
 
-A pasta [Compilations](../Compilations/) contém os módulos da V0.31 para Linux e Windows. O [pacote testado da revisão 1aa6641b](https://github.com/SrRotiehc/TheRottenEngine/actions/runs/52588833463/artifacts/18172198259) inclui os módulos e as assinaturas de tipos. O GitHub pode solicitar login e os artefatos expiram. Os mesmos módulos permanecem na branch. O [teste de distribuição](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/hana-v2-packaged.yml?query=branch%3Adev%2Fv0.31) reúne os dois sistemas e as duas arquiteturas no artefato `TRE-V0.31-Hana-V2-Builds` quando os testes dos pacotes passam.
+A pasta [Compilations](../Compilations/) contém os módulos da V0.32 para Linux e Windows. O [teste de distribuição](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-packaged.yml?query=branch%3Amain) reúne os dois sistemas e as duas arquiteturas no pacote `TRE-V0.32-Stella-Octangula-V2-Builds`. Para obter wheels do Linux, veja as [compilações portáteis](https://github.com/SrRotiehc/TheRottenEngine/actions/workflows/stella-v2-portable.yml?query=branch%3Amain). Os artefatos do GitHub Actions expiram e podem exigir login.
 
 No Linux x86_64 use `export PYTHONPATH="$PWD/Compilations"`. No PowerShell x64 use `$env:PYTHONPATH = "$PWD\Compilations"`. Para ARM64, acrescente a subpasta `arm64`. Se baixou a compilação Linux pelo GitHub Actions, a pasta de módulos do arquivo extraído se chama `raw`. É possível instalar a wheel compatível na pasta `wheels`. Os módulos nativos usam um arquivo específico para Python 3.11 e a ABI estável para 3.12–3.15. Mantenha `SDL2.dll` ao lado do módulo no Windows.
 
@@ -18,7 +18,7 @@ python tools/examples/arena.py
 python tools/examples/sala.py
 ```
 
-Confira se aparece `0.31`. Se houver uma cópia antiga de `tre` ao lado do script, ela pode ter preferência sobre o módulo novo. Para o preenchimento automático, mantenha `tre.pyi` junto do módulo ou copie a assinatura da raiz para a pasta do projeto. As wheels geradas pela versão já incorporam os tipos.
+Confira se aparece `0.32` e se o caminho aponta para o arquivo que você acabou de instalar. Se houver uma cópia antiga de `tre` ao lado do script, ela pode ter preferência sobre o módulo novo. Para o preenchimento automático, mantenha `tre.pyi` junto do módulo ou copie a assinatura da raiz para a pasta do projeto. As wheels geradas pela versão já incorporam os tipos.
 
 - [Bola](../tools/examples/bola.py) usa WASD, espaço, controle e toque. R alterna o RT global, U alterna o upscaling temporal e F alterna a interpolação por movimento. A luz e a câmera acompanham a mesma cena.
 - [Plataforma](../tools/examples/plataforma.py) compara a colisão por malha com a caixa que envolve a plataforma. M muda o colisor e espaço solta as três bolas de novo.
@@ -36,7 +36,7 @@ O padrão continua sendo rasterização na resolução da janela. O RT global us
 ```python
 import tre as be
 
-be.start(1920, 1080, "Hana V2", True)
+be.start(1920, 1080, "Stella Octangula V2", True)
 try:
     be.setResolution(1280, 720)
     be.setUpscaling("temporal", sharpness=.25)
@@ -79,14 +79,17 @@ be.setUpscaling("temporal", sharpness=.25, history=.625)
 be.setFrameInterpolation(True, mode="flow")
 ```
 
-A engine compara dois quadros reais em blocos de 6 × 6 pixels da resolução interna. O shader procura correspondências nos dois sentidos, com refinamento de um quarto de pixel. Os dois recursos dividem o mesmo cálculo quando estão ativos na mesma janela. A busca começa em zero e cobre até 15 pixels inteiros por eixo em torno da estimativa inicial. O algoritmo é próprio e roda por shaders, sem modelo de IA ou SDK de fabricante.
+Na combinação de `temporal` com `flow`, a engine compara dois quadros reais em blocos de 6 × 6 pixels da resolução interna. O shader procura correspondências nos dois sentidos, com refinamento de um quarto de pixel. Os dois recursos dividem o mesmo cálculo quando estão ativos na mesma janela. A busca começa em zero e cobre até 15 pixels inteiros por eixo em torno da estimativa inicial. O algoritmo é próprio e roda por shaders, sem modelo de IA ou SDK de fabricante.
 
 - `temporal` traz a imagem anterior para a posição do quadro atual. A contribuição depende da cor, da concordância dos deslocamentos e dos limites de cor da vizinhança atual. `history` vai de 0 a 1 e limita o peso anterior. Use valores menores se perceber rastros. Com 0 a imagem usa apenas o filtro adaptativo. O histórico inclui um quadro interno real e até duas imagens RGBA8 na resolução de saída por janela. Na resolução nativa a ampliação é dispensada.
-- `flow` estima o movimento de regiões diferentes e apresenta um quadro intermediário antes do real. Em correspondências ruins dá preferência ao quadro atual. Continua havendo uma atualização de física e entrada por `flip()`. A sincronização vertical pode reduzir a taxa da simulação. Meça o custo e a latência no seu equipamento.
+- `flow` estima o movimento de regiões diferentes e, com `multiplier=2`, apresenta um quadro intermediário antes do real. Em correspondências ruins dá preferência ao quadro atual. Quadros gerados não executam passos adicionais de física nem de entrada. A sincronização vertical pode reduzir a taxa da simulação. Meça o custo e a latência no seu equipamento.
 - `blend` mantém a mistura simples. `guarded` rejeita amostras com grande divergência de cor ou alfa. Ambos aceitam um vetor global de movimento. Para `flow`, `motion` é uma estimativa inicial opcional limitada a ±15 pixels por eixo.
 - `temporal`, `guarded` e `flow` reiniciam o histórico em saltos grandes de câmera ou zoom. A troca de resolução também o reinicia. Para trocar de cena, teletransportar ou alternar o RT, repita a configuração ativa com `cut=True` uma vez, antes de desenhar. Quando os dois recursos estão ligados, basta reiniciar um deles. Use `be.setFrameInterpolation(False)` para desligar o frame gen e `be.setUpscaling()` para voltar ao bilinear.
+- `pyramid` procura movimento em três escalas. `cascade` acrescenta uma etapa para escolher trajetórias. No desktop, `hybrid` combina movimento dos objetos, profundidade e fluxo óptico e compõe o HUD separadamente.
 
-O HUD já está na imagem apresentada. Movimentos rápidos, superfícies que aparecem atrás de outras e padrões repetidos podem causar rastros ou falhas nas bordas. Para manter a interface fora da reconstrução, processe a textura do mundo separadamente e desenhe o HUD por último.
+Com `be.setFrameInterpolation(True, mode="hybrid", multiplier=3)`, a meta é apresentar duas imagens intermediárias e uma real. O multiplicador aceita 2, 3 ou 4. Compare `realFPS`, `presentFPS` e os intervalos entre apresentações. Consulte os [seis modos e suas limitações](STELLA_V2.pt-BR.md#frame-gen).
+
+Nos modos anteriores ao `hybrid`, o HUD faz parte da imagem interpolada. Movimentos rápidos, superfícies que aparecem atrás de outras e padrões repetidos podem causar rastros ou falhas nas bordas. Para manter a interface fora da reconstrução, processe a textura do mundo separadamente e desenhe o HUD por último.
 
 ```python
 # anterior e atual são texturas RGBA8 completas, com as mesmas dimensões.
@@ -96,7 +99,7 @@ meio = be.interpolateFrames(anterior, atual, t=.5, mode="flow")
 
 As duas chamadas retornam texturas independentes, sem apresentação automática. Em `upscaleTexture`, omita `previous` no primeiro quadro ou após um corte. Use o quadro anterior na resolução de entrada. O deslocamento é medido em pixels de origem, com Y positivo para baixo nas texturas e para cima na janela.
 
-Consulte `be.renderStats()` após `flip()`. `motionPasses` conta os cálculos de movimento, `temporalFrames` conta reconstruções com histórico e `historyResets` conta reinícios. `interpolatedFrames` conta os envios extras e `intermediateSwapMs` mede a espera do envio intermediário. Em uma janela com ambos os recursos ativos e histórico válido, espere 1 em cada um dos dois primeiros contadores e 1 em `interpolatedFrames`.
+Consulte `be.renderStats()` após `flip()`. `motionPasses` conta os cálculos de movimento, `temporalFrames` conta reconstruções com histórico e `historyResets` conta reinícios. `interpolatedFrames` conta os envios extras e `intermediateSwapMs` mede a espera do envio intermediário. Com `flow`, `temporal` e o multiplicador padrão, uma apresentação intermediária só ocorre se houver histórico válido e tempo disponível.
 
 ## Ray tracing e materiais
 
@@ -179,6 +182,8 @@ else:
 
 ## Rede e distribuição
 
+Na V0.32, [servidor](../tools/examples/multiplayer/server.py) e [jogo](../tools/examples/multiplayer/game.py) usam `tre.startServer()` e `tre.connect()`. Rode os dois arquivos em terminais separados para testar localmente. Veja [TLS mútuo e mapeamento de porta por NAT-PMP](STELLA_3D_REDE.pt-BR.md) para conexões remotas.
+
 `PhysicsSync(cliente, adaptive=True, tick_rate=60)` usa o histórico de até 12 estados com o instante de chegada e o tick do servidor. Informe a taxa real do servidor. `sync.track("bola", modelo, reconcile=.35)` aproxima a posição da réplica a cada atualização. Erros grandes usam `snap`. Consulte `sync.stats()` para o atraso, variação, correções e saltos. A autoridade continua no servidor. Evite simular a mesma física de novo na réplica.
 
 ```sh
@@ -188,7 +193,7 @@ python tools/tre_doctor.py --engine Compilations --archive jogo.tre --runtime
 python tools/tre_doctor.py --engine Compilations --archive jogo.tre --smoke
 ```
 
-A inspeção estática lista scripts, importações e avisos de caminhos. `--runtime` abre a janela para identificar o perfil gráfico. `--archive` usa o módulo escolhido e verifica o pacote sem executar o jogo. Só use `--smoke` em pacote confiável. A ferramenta executa o ponto de entrada com esse argumento a partir de outra pasta, com limite de 30 segundos. O jogo deve tratar a opção e terminar sozinho.
+A inspeção estática lista scripts, importações e avisos de caminhos. `--runtime` abre a janela para identificar o perfil gráfico. `--archive` usa o módulo escolhido e verifica o pacote sem executar o jogo. Só use `--smoke` em pacote confiável. A ferramenta executa o ponto de entrada com esse argumento a partir de outra pasta, com limite padrão de 30 segundos. Ajuste o tempo com `--smoke-timeout`. O jogo deve tratar a opção e terminar sozinho.
 
 ## Reprodução das medições
 
@@ -203,4 +208,4 @@ python tools/networking/benchmark_playback.py
 
 O teste de versão usa três processos, cinco aquecimentos e 25 amostras por cenário. A comparação sinaliza para revisão uma piora de p95 superior a 15% em dois dos três processos. Compare apenas a mesma máquina, driver, perfil e versão de Python. Os testes funcionais verificam distâncias, cores, deslocamentos e cortes independentemente dos tempos. O teste de tela mede 720p e 1080p. Use `--transfer rtx` em equipamento RTX compatível para exigir esse backend. `--quick` usa dimensões pequenas para CI.
 
-Consulte as [medições e limites da V0.31](MEDICOES_V2.pt-BR.md).
+Consulte as [medições da V0.32](MEDICOES_STELLA.pt-BR.md) e o [histórico da V0.31](MEDICOES_V2.pt-BR.md).

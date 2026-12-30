@@ -1,6 +1,6 @@
 # V0.32 · Stella Octangula V2
 
-Versão em desenvolvimento na branch `dev/v0.32`. [Módulos de desktop](../Compilations/) · [Exemplo com cinco arquivos](../tools/examples/scripts/) · [API](../REFERENCE.md) · [Benchmark](../tools/benchmark_framegen.py)
+Versão publicada na `main`. [Módulos de desktop](../Compilations/) · [Exemplo com cinco arquivos](../tools/examples/scripts/) · [API](../REFERENCE.md) · [Benchmark](../tools/benchmark_framegen.py)
 
 [Prefabs, passo fixo, recarga de scripts, efeitos de câmera e exemplos](STELLA_GAMEPLAY.pt-BR.md)
 
@@ -53,7 +53,7 @@ def stop(jogo):
     jogo.shared.pop("bola", None)
 ```
 
-Cada módulo precisa ter pelo menos uma das cinco funções. Os nomes dos parâmetros podem mudar. Mantenha a quantidade de argumentos e a ordem.
+Cada módulo precisa ter pelo menos uma das seis funções. Os nomes dos parâmetros podem mudar. Mantenha a quantidade de argumentos e a ordem.
 
 | Função | Momento |
 | --- | --- |
@@ -61,6 +61,7 @@ Cada módulo precisa ter pelo menos uma das cinco funções. Os nomes dos parâm
 | `update(jogo, dt)` | Uma vez por passo normal, com o tempo da simulação em segundos. `be.pause()` suspende essa fase. |
 | `on_event(jogo, nome, dados)` | Recebe os eventos do grupo após os `update` e antes dos `render`, inclusive em pausa. |
 | `render(jogo)` | Uma vez por quadro real, inclusive em pausa. |
+| `fixed_update(jogo, dt)` | Após a apresentação, antes de cada passo automático de física de 1/120 s. Pode ocorrer zero ou várias vezes por quadro real. [Veja o exemplo](STELLA_GAMEPLAY.pt-BR.md). |
 | `stop(jogo)` | Ao remover ou fechar um módulo iniciado. No fechamento do grupo, a ordem é inversa à de registro. |
 
 Só o programa principal deve chamar `start()`, `flip()` e `quit()` da engine. As funções dos scripts rodam dentro de `flip()`, antes da apresentação. Se o programa principal também desenhar, esses desenhos já terão sido enviados quando começar o primeiro `update`. Coloque o desenho da cena nos scripts para que a câmera e as posições sejam atualizadas a tempo.

@@ -6,6 +6,7 @@ on:
       - 'V0.32 (Stella Octangula V2)/**'
       - '!V0.32 (Stella Octangula V2)/**/*.md'
       - 'API.md'
+      - 'V0.32 (Stella Octangula V2)/README.md'
       - 'V0.32 (Stella Octangula V2)/API.md'
       - 'V0.32 (Stella Octangula V2)/REFERENCE.md'
       - 'V0.32 (Stella Octangula V2)/docs/GETTING_STARTED.md'
@@ -37,6 +38,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Check documentation site links
+        run: python -B tests/site_links.py
       - name: Build native module
         run: |
           sudo apt-get update -qq
