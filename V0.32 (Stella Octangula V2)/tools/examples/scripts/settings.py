@@ -1,0 +1,2 @@
+FORCE = 8
+JUMP = 6

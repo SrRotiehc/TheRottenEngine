@@ -1,0 +1,10 @@
+{
+  "model": {
+    "obj": "cube",
+    "scale": [0.34, 0.34, 0.34],
+    "color": [64, 237, 220],
+    "rotation": [35, 45, 20]
+  },
+  "scripts": ["shard"],
+  "data": {"speed": 85.0, "time": 0.0}
+}

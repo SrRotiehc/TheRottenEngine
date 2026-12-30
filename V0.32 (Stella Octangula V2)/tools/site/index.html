@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="TheRottenEngine Hana: a native 2D and 3D game engine for Python. Desktop setup, API documentation and platform status.">
+  <title>TheRottenEngine · Hana</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1016; --panel: #131b24; --panel-hi: #192431; --line: #30404e;
+      --ink: #f1f6fa; --muted: #b0c1ce; --mint: #9df0c7; --blue: #9cc7ff;
+      --amber: #ffcf85; --radius: 1rem; --width: 72rem;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: auto; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 1rem/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    a { color: var(--mint); text-underline-offset: .18em; }
+    a:hover { color: white; }
+    a:focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; border-radius: .2rem; }
+    .wrap { width: min(var(--width),calc(100% - 3rem)); margin-inline: auto; }
+    .skip { position: absolute; left: 1rem; top: -5rem; padding: .6rem 1rem;
+      color: #0c1016; background: var(--mint); z-index: 4; }
+    .skip:focus { top: 1rem; }
+    header { border-bottom: 1px solid var(--line); }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 1.25rem; padding: 1.2rem 0; flex-wrap: wrap; }
+    .wordmark { display: inline-flex; gap: .7rem; align-items: center; text-decoration: none; color: var(--ink); font-weight: 720; }
+    .mark { display: grid; place-items: center; width: 2.1rem; height: 2.1rem;
+      border: 1px solid #679c91; color: var(--mint); background: #1e3736; border-radius: .45rem; font: 600 .9rem ui-monospace,monospace; }
+    nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .8rem 1.3rem; }
+    nav a { color: var(--muted); text-decoration: none; font-weight: 560; font-size: .92rem; }
+    .hero { display: grid; grid-template-columns: 1.1fr .9fr; align-items: center; gap: 3rem; padding: 5rem 0 3.4rem; }
+    .eyebrow { color: var(--mint); font: 650 .8rem/1.5 ui-monospace,monospace; letter-spacing: .095em; text-transform: uppercase; }
+    h1 { font-size: clamp(2.65rem,5.6vw,4.4rem); line-height: 1.03; margin: .75rem 0 1rem; letter-spacing: -.065em; font-weight: 740; }
+    h1 span { color: var(--mint); }
+    .lead { font-size: clamp(1.07rem,2.3vw,1.27rem); color: var(--muted); margin: 0; max-width: 34rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.9rem; }
+    .button { display: inline-flex; align-items: center; justify-content: center; padding: .75rem 1.1rem; min-height: 2.8rem;
+      font-weight: 700; text-decoration: none; border: 1px solid var(--line); border-radius: .55rem; }
+    .primary { background: var(--mint); color: #0c231a; border-color: var(--mint); }
+    .primary:hover { background: #d2ffea; color: #0c231a; }
+    .secondary { color: var(--ink); background: var(--panel); }
+    .secondary:hover { background: var(--panel-hi); }
+    .hero-art { overflow: hidden; border: 1px solid var(--line); background: radial-gradient(ellipse at 60% 35%,#203b43,#101b25 70%);
+      border-radius: 1.2rem; }
+    .hero-art svg { display: block; width: 100%; height: auto; }
+    .art-label { display: flex; justify-content: space-between; gap: .5rem; padding: .75rem 1rem;
+      color: var(--muted); border-top: 1px solid var(--line); font: .72rem/1.4 ui-monospace,monospace; }
+    .strip { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line);
+      overflow: hidden; border-radius: var(--radius); margin-bottom: 4rem; }
+    .strip div { padding: 1.15rem; background: var(--panel); }
+    .strip strong { display: block; color: var(--ink); font-size: 1.02rem; }
+    .strip span { color: var(--muted); font-size: .89rem; }
+    section { padding: 0 0 4rem; scroll-margin-top: 1rem; }
+    .section-head { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    h2 { margin: 0; font: 720 clamp(1.65rem,3.6vw,2.35rem)/1.2 system-ui,sans-serif; letter-spacing: -.04em; }
+    h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+    .section-head p { margin: 0; color: var(--muted); max-width: 35rem; }
+    .grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .9rem; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; }
+    .card p { margin: .4rem 0 0; color: var(--muted); }
+    .card a { display: inline-block; margin-top: .7rem; font-weight: 590; }
+    .tag { display: inline-block; font: 650 .72rem/1.2 ui-monospace,monospace; color: var(--mint);
+      padding: .35rem .45rem; background: #203b31; border: 1px solid #4e806a; border-radius: .4rem; margin-bottom: .75rem; }
+    .experimental { color: var(--amber); background: #3b2e20; border-color: #6d5839; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+    .code { background: #0a131d; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .code-title { display: block; padding: .65rem .95rem; border-bottom: 1px solid var(--line);
+      color: var(--muted); font: .8rem ui-monospace,monospace; }
+    pre { margin: 0; padding: 1rem; overflow: auto; color: #d9e9fa; font: .88rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; tab-size: 4; }
+    code { font-family: ui-monospace,SFMono-Regular,Consolas,monospace; }
+    .kw { color: #c7b2ff; } .str { color: var(--mint); } .num { color: #ffcb8b; }
+    .table-wrap { border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 34rem; text-align: left; background: var(--panel); }
+    th, td { padding: .75rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: .86rem; color: var(--muted); background: var(--panel-hi); }
+    tr:last-child td { border-bottom: 0; }
+    td code { font-size: .81rem; overflow-wrap: anywhere; }
+    .note { color: var(--muted); margin: .9rem 0 0; }
+    .links { display: flex; flex-wrap: wrap; gap: .7rem 1.3rem; margin: 1rem 0 0; }
+    footer { border-top: 1px solid var(--line); color: var(--muted); padding: 1.6rem 0 2.6rem; }
+    footer p { margin: 0; max-width: 45rem; }
+    @media (max-width: 800px) {
+      .hero { grid-template-columns: 1fr; gap: 1.5rem; padding-top: 3rem; }
+      .hero-art { max-width: 40rem; }
+      .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .two { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .wrap { width: calc(100% - 2rem); }
+      .header { gap: .65rem; }
+      nav { width: 100%; }
+      nav ul { gap: .5rem 1rem; }
+      .hero { padding: 2.3rem 0 1.8rem; }
+      .grid, .strip { grid-template-columns: 1fr; }
+      .strip { margin-bottom: 2.8rem; }
+      section { padding-bottom: 2.8rem; }
+      .art-label { font-size: .64rem; }
+      .button { flex: 1 1 100%; }
+    }
+  </style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap header">
+    <a class="wordmark" href="#main"><span class="mark" aria-hidden="true">TRE</span>TheRottenEngine</a>
+    <nav aria-label="Main">
+      <ul><li><a href="#start">Get started</a></li><li><a href="#features">Features</a></li>
+        <li><a href="#platforms">Platforms</a></li><li><a href="#build">Build &amp; test</a></li>
+        <li><a href="https://github.com/SrRotiehc/TheRottenEngine">GitHub ↗</a></li></ul>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <div class="hero">
+    <div>
+      <div class="eyebrow">V0.30 · Hana</div>
+      <h1>Small Python code.<br><span>Real game worlds.</span></h1>
+      <p class="lead">A native C++ engine for making 2D and 3D games with Python. Build scenes, render models and HUDs, add physics, sound and input without leaving your game script.</p>
+      <div class="actions">
+        <a href="#start" class="button primary">Get started</a>
+        <a href="../../REFERENCE.md" class="button secondary">All 507 API calls</a>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 500 350" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="face" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a7e9b7"/><stop offset="1" stop-color="#6dc5c6"/></linearGradient>
+          <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" stroke="#87b6bb" stroke-opacity=".13" fill="none"/></pattern>
+        </defs>
+        <rect width="500" height="350" fill="url(#grid)"/>
+        <path d="M48 252L253 141 456 251 252 330Z" fill="#152c37" stroke="#497684" stroke-width="1.5"/>
+        <g fill="none" stroke="#507b89" opacity=".5">
+          <path d="M98 225L302 306M149 197L353 279M201 169L404 252M98 279L302 169M149 306L353 196M201 330L404 224"/>
+          <path d="M48 252H456" stroke-dasharray="5 5"/>
+        </g>
+        <g stroke="#192e39" stroke-width="2.3" stroke-linejoin="round">
+          <path d="M250 63L345 110 250 163 155 110Z" fill="#dcffb8"/>
+          <path d="M155 110L250 163V273L155 219Z" fill="#527f9a"/>
+          <path d="M250 163L345 110V219L250 273Z" fill="url(#face)"/>
+        </g>
+        <g fill="none" stroke="#d6fff2" stroke-width="1.5" stroke-opacity=".52">
+          <path d="M155 110L250 63 345 110 345 219 250 273 155 219Z"/>
+          <path d="M250 63V163L250 273M155 110L250 163 345 110"/>
+        </g>
+        <g stroke-width="2" stroke-linecap="round">
+          <path d="M250 273L368 273" stroke="#f0a7ac"/><path d="M250 273V176" stroke="#9df0c7"/>
+          <path d="M250 273L195 302" stroke="#9cc7ff"/>
+        </g>
+        <g font-family="monospace" font-size="13" fill="#b8d8e6">
+          <text x="373" y="277" fill="#f0a7ac">X</text><text x="255" y="177" fill="#9df0c7">Y</text>
+          <text x="183" y="314" fill="#9cc7ff">Z</text><text x="23" y="32">SCENE / 01</text>
+          <text x="23" y="51" fill="#9df0c7">2D + 3D</text>
+        </g>
+      </svg>
+      <div class="art-label"><span>Illustration · not a live engine render</span><span>HANA / 0.30</span></div>
+    </div>
+  </div>
+  <div class="strip" aria-label="Engine overview">
+    <div><strong>Native rendering</strong><span>OpenGL 3.3 core · SDL2</span></div>
+    <div><strong>Python gameplay</strong><span>Standard CPython 3.11–3.15 · x64 desktop</span></div>
+    <div><strong>MIT engine code</strong><span>Build games for personal or commercial use</span></div>
+  </div>
+
+  <section id="features">
+    <div class="section-head"><h2>One API, a full scene</h2><p>Hana builds on the desktop TRE APIs with new engine systems and developer tooling.</p></div>
+    <div class="grid">
+      <article class="card"><h3>3D rendering &amp; lighting</h3><p>Models, sprites, materials, local and directional lights, shadows, instancing and offscreen cameras.</p></article>
+      <article class="card"><h3>2D &amp; HUD</h3><p>HUD geometry, spritesheets, editable text, layers, masks and 2D physics.</p></article>
+      <article class="card"><h3>Physics &amp; gameplay</h3><p>Dynamic bodies, collision queries, character controllers, model groups and scene lifecycle tools.</p></article>
+      <article class="card"><h3>Sound &amp; media</h3><p>Decoded sounds with spatial playback, per-voice effects, video textures and frame capture.</p></article>
+      <article class="card"><h3>Input &amp; windows</h3><p>Keyboard, mouse, touch, controller APIs, optional device sensors and multiple desktop windows. Hardware capabilities vary.</p></article>
+      <article class="card"><h3>Game assets &amp; storage</h3><p>Scene assets, local game saves, verified <code>.tre</code> project archives and desktop packaging tools.</p><a href="../PROJECT_FORMAT.md">Project format ↗</a></article>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="section-head"><h2>Start with a cube</h2><p>Copy the matching compiled module beside your script. No extra Python runtime packages are required for the packaged desktop modules.</p></div>
+    <div class="two">
+      <div class="code">
+        <span class="code-title">game.py</span>
+        <pre><code><span class="kw">import</span> tre <span class="kw">as</span> be
+
+be.start(<span class="num">960</span>, <span class="num">540</span>, <span class="str">"Hana"</span>)
+cube = be.loadModel(<span class="str">"cube"</span>, pos=(<span class="num">0</span>, <span class="num">0</span>, <span class="num">-4</span>))
+
+<span class="kw">while</span> be.running() <span class="kw">and not</span> be.keyPressed(<span class="str">"escape"</span>):
+    cube.rotate(y=<span class="num">60</span> * be.deltaTime())
+    cube.render()
+    be.flip()
+
+be.quit()</code></pre>
+      </div>
+      <div class="card">
+        <h3>Pick your compiled module</h3>
+        <p>Use standard, 64-bit CPython with the GIL. Keep the original binary filenames. Verify the archive checksums before running.</p>
+        <div class="actions" style="margin-top:1rem">
+          <a class="button primary" href="../../Compilations/">Compiled modules</a>
+          <a class="button secondary" href="../../Compilations/SHA256SUMS">SHA-256 checksums</a>
+        </div>
+        <p class="note">Windows requires its compatible VC runtime and <code>SDL2.dll</code> beside the module. Linux requires compatible system SDL2, OpenGL, zlib and native runtimes.</p>
+      </div>
+    </div>
+    <div class="table-wrap" style="margin-top:1rem" tabindex="0" role="region" aria-label="Compiled module compatibility table">
+      <table>
+        <thead><tr><th scope="col">CPython</th><th scope="col">Windows x64</th><th scope="col">Linux x86_64</th></tr></thead>
+        <tbody>
+          <tr><td>3.11</td><td><code>tre.cp311-win_amd64.pyd</code> + <code>SDL2.dll</code></td><td><code>tre.cpython-311-x86_64-linux-gnu.so</code></td></tr>
+          <tr><td>3.12–3.15</td><td><code>tre.pyd</code> + <code>SDL2.dll</code></td><td><code>tre.abi3.so</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Video playback and supported media exports additionally use installed FFmpeg/FFprobe. See the <a href="../../README.md">Hana guide</a> for requirements and examples.</p>
+  </section>
+
+  <section id="platforms">
+    <div class="section-head"><h2>Platform status</h2><p>Desktop is the supported development target. Portability experiments do not imply full compatibility.</p></div>
+    <div class="grid">
+      <article class="card"><span class="tag">Desktop target</span><h3>Windows &amp; Linux</h3><p>Native x64 and ARM64 CPython builds, automatic and explicit adapter selection, and an external compatible Mesa option. CI exercises real rendering using software drivers; physical GPU and device behavior still needs hardware testing.</p><a href="../../README.md">Desktop guide ↗</a></article>
+      <article class="card"><span class="tag experimental">Experimental proof</span><h3>Web browser</h3><p>A separate CPython/WASM and WebGL2 experiment rendered real TRE scenes and accepted basic keyboard input in Chromium. It requires a cooperative browser frame loop and does not provide desktop feature parity.</p><p>Not part of the supported desktop build.</p></article>
+      <article class="card"><span class="tag">Android export</span><h3>Android</h3><p>Package embedded Python with ARM64 and x86_64 support. Automated tests check rendering on emulators, including 16 KB pages. Verify controls, GPU behavior and lifecycle on real devices before distributing.</p><a href="../COMPATIBILITY.md#android">Deployment guide ↗</a></article>
+    </div>
+    <p class="note">Local developer wheels and desktop game packaging have distinct goals. See <a href="../WHEELS.md">wheel feasibility</a> and <a href="../PACKAGING.md">desktop packaging</a>. No PyPI publication or public mobile/browser release is implied.</p>
+  </section>
+
+  <section id="build">
+    <div class="section-head"><h2>Build and test locally</h2><p>Run the scripts inside <code>V0.30 (Hana)</code>, after installing the development dependencies listed in the guide.</p></div>
+    <div class="two">
+      <div class="code"><span class="code-title">Linux · shell</span>
+        <pre><code>python3.12 -m pip install nanobind==3.1.0
+bash Build.sh
+python3.12 -I -S smoke.py
+python3.12 -I -S tests/api.py</code></pre></div>
+      <div class="code"><span class="code-title">Windows · PowerShell</span>
+        <pre><code>py -3.12 -m pip install nanobind==3.1.0
+./Build.ps1
+py -3.12 -ISB smoke.py --events
+py -3.12 -ISB tests/api.py</code></pre></div>
+    </div>
+    <div class="links">
+      <a href="../../README.md#build">Build prerequisites</a>
+      <a href="../../REFERENCE.md">Complete reference</a>
+      <a href="../../docs/INPUT.md">Keyboard and input</a>
+      <a href="../../docs/GUIA.pt-BR.md" lang="pt-BR">Guia em português</a>
+      <a href="../../API.md">Hana API</a>
+      <a href="../../../API.md">Base API</a>
+      <a href="../../CHANGES.md">Changelog</a>
+      <a href="../../FEEDBACK.md">Report a reproducible problem</a>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <p>TheRottenEngine · V0.30 · Hana. Engine source and documentation use the MIT License; bundled third-party components and game assets keep their own terms.</p>
+    <div class="links"><a href="../../LICENSE">MIT License</a><a href="../../Compilations/THIRD_PARTY_NOTICES.txt">Third-party notices</a>
+      <a href="https://github.com/SrRotiehc/TheRottenEngine">Source repository</a></div>
+  </div>
+</footer>
+</body>
+</html>
